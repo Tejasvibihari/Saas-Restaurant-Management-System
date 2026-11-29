@@ -2,7 +2,8 @@ import { useCallback, useRef } from "react";
 import { prefersReducedMotion, spawnGradientBurst } from "../lib/gradientBurst";
 
 /**
- * Click-to-expand gradient for any element.
+ * Click "water wave" for any element: one soft ring of color travels from the
+ * cursor to the walls of the element and dissolves.
  *
  *   const burst = useGradientBurst({ opacity: 0.3 });
  *   <div ref={burst.ref} onPointerDown={burst.onPointerDown}
@@ -12,8 +13,8 @@ import { prefersReducedMotion, spawnGradientBurst } from "../lib/gradientBurst";
  * src/components/ui, which already use this hook.
  *
  * Options
- *   opacity   peak opacity (0-1). ~0.3 for large cards, ~0.8 for buttons.
- *   duration  total animation time in ms.
+ *   opacity   peak strength of the wave (0-1). ~0.5 for cards, ~0.9 for buttons.
+ *   duration  ms. Omit to scale automatically with the distance traveled.
  *   ignore    CSS selector. Pointer-downs on matching children inside the
  *             host do NOT trigger the burst (so typing in an input or
  *             pressing an inner button doesn't flash the whole card).
@@ -22,8 +23,8 @@ import { prefersReducedMotion, spawnGradientBurst } from "../lib/gradientBurst";
 export const DEFAULT_IGNORE = "input, textarea, select, button, a, label, [data-no-burst]";
 
 export default function useGradientBurst({
-  opacity = 0.35,
-  duration = 900,
+  opacity = 0.6,
+  duration,
   ignore = DEFAULT_IGNORE,
 } = {}) {
   const ref = useRef(null);

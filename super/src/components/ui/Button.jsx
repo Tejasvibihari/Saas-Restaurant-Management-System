@@ -7,19 +7,19 @@ import Spinner from "./Spinner";
 const VARIANTS = {
   primary: {
     classes: "bg-primary text-app hover:bg-primary/90",
-    burstOpacity: 0.8,
+    burstOpacity: 0.9,
   },
   secondary: {
     classes: "border border-subtle bg-card-2 text-primary hover:bg-elevated",
-    burstOpacity: 0.5,
+    burstOpacity: 0.7,
   },
   ghost: {
     classes: "text-secondary hover:bg-card-2 hover:text-primary",
-    burstOpacity: 0.35,
+    burstOpacity: 0.55,
   },
   danger: {
     classes: "border border-error/30 bg-error/10 text-error hover:bg-error/15",
-    burstOpacity: 0.5,
+    burstOpacity: 0.7,
   },
 };
 
@@ -40,7 +40,7 @@ const SIZES = {
  *                    e.g. ["Signing in…", "Verifying your details…", "Almost there…"]
  *   loadingInterval  ms between messages (default 1800)
  *   loadingLoop      start over after the last message (default: stay on it)
- *   burst            click-gradient effect. true | false | { opacity, duration }
+ *   burst            click water-wave effect. true | false | { opacity, duration }
  *   fullWidth, leftIcon, className, ...any native button prop
  */
 export default function Button({
@@ -66,7 +66,6 @@ export default function Button({
 
   const gradient = useGradientBurst({
     opacity: v.burstOpacity,
-    duration: 800,
     ignore: null,
     ...(typeof burst === "object" ? burst : {}),
   });

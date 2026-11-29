@@ -16,7 +16,7 @@ const PADDING = {
  *   as           element/tag to render (default "div"), e.g. "section"
  *   padding      "none" | "sm" | "md" | "lg"
  *   interactive  adds hover lift + pointer cursor (for clickable cards)
- *   burst        click-gradient effect. true | false | { opacity, duration }
+ *   burst        click water-wave effect. true | false | { opacity, duration }
  *   className, ...any native prop
  *
  * Clicks on inputs, labels, links and inner buttons don't trigger the card
@@ -34,7 +34,7 @@ export default function DashboardCard({
   ...rest
 }) {
   const gradient = useGradientBurst({
-    opacity: 0.3,
+    opacity: 0.5,
     ...(typeof burst === "object" ? burst : {}),
   });
 

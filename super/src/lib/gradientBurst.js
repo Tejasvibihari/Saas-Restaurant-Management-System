@@ -1,12 +1,15 @@
 /**
- * Framework-free core of the click-gradient effect.
- * A soft gradient in a random color starts at the click point, grows until it
- * covers the whole host element, then fades out.
+ * Framework-free core of the click "water wave" effect.
  *
- * The host element must be `position: relative` (or the function sets it),
- * ideally with `isolation: isolate` + `overflow: hidden` so the gradient stays
- * inside rounded corners and behind the host's content. The UI components in
- * src/components/ui already do this.
+ * On click, ONE soft ring of color leaves the cursor in every direction, like
+ * a ripple on water, and travels until it reaches the walls of the host
+ * element, where it dissolves. The ring has a bright, glassy crest with a
+ * short luminous trail behind it.
+ *
+ * The host element must be `position: relative` (the function sets it),
+ * ideally with `isolation: isolate` + `overflow: hidden` so the wave is
+ * clipped by rounded corners and sits behind the host's content. The UI
+ * components in src/components/ui already do this.
  */
 
 // Curated hues keep the colors vivid but harmonious on the dark theme.
@@ -26,19 +29,37 @@ export function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function spawnGradientBurst(host, clientX, clientY, { opacity, duration }) {
+// Where the bright crest sits inside the wave layer (0-1 of its radius).
+const CREST = 0.86;
+
+// Water decelerates gently as it spreads: calm start, long soft landing.
+const WAVE_EASING = "cubic-bezier(0.25, 0.46, 0.45, 0.94)";
+
+/**
+ * @param {HTMLElement} host
+ * @param {number} clientX
+ * @param {number} clientY
+ * @param {{ opacity?: number, duration?: number }} options
+ *   opacity   peak strength of the wave (0-1)
+ *   duration  ms; by default it scales with the distance the wave must
+ *             travel, so big cards and small buttons feel equally fast
+ */
+export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, duration } = {}) {
   const rect = host.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
 
-  // Radius needed to reach the farthest corner from the click point.
-  const radius = Math.hypot(
+  // Distance from the cursor to the farthest corner: the wave must reach it.
+  const reach = Math.hypot(
     Math.max(x, rect.width - x),
     Math.max(y, rect.height - y),
   );
+  // Layer radius so the crest lands exactly on that corner at the end.
+  const radius = (reach / CREST) * 1.02;
+  const ms = duration ?? Math.min(1900, Math.max(800, 600 + reach * 2.2));
 
   const hueA = pickHue();
-  const hueB = (hueA + 40 + Math.random() * 40) % 360;
+  const hueB = (hueA + 35 + Math.random() * 35) % 360;
 
   if (getComputedStyle(host).position === "static") {
     host.style.position = "relative";
@@ -59,27 +80,38 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity, duration }
     zIndex: "-1", // above the host background, below its content
     opacity: "0",
     willChange: "transform, opacity",
+    // Transparent middle -> soft luminous trail -> colored crest with a thin
+    // white highlight (the "glass" edge) -> quick fade just beyond it.
     background:
       `radial-gradient(circle closest-side, ` +
-      `hsl(${hueA} 90% 62% / 0.95) 0%, ` +
-      `hsl(${hueB} 90% 58% / 0.7) 55%, ` +
-      `hsl(${hueB} 90% 58% / 0) 100%)`,
+      `hsl(${hueB} 95% 68% / 0) 0%, ` +
+      `hsl(${hueB} 95% 68% / 0) 36%, ` +
+      `hsl(${hueB} 95% 68% / 0.10) 56%, ` +
+      `hsl(${hueB} 95% 68% / 0.28) 72%, ` +
+      `hsl(${hueA} 95% 66% / 0.70) 82%, ` +
+      `rgb(255 255 255 / 0.80) ${CREST * 100}%, ` +
+      `hsl(${hueA} 95% 66% / 0.30) 91%, ` +
+      `hsl(${hueA} 95% 66% / 0) 97%)`,
   });
   host.appendChild(layer);
 
-  const animation = layer.animate(
-    [
-      {
-        transform: "scale(0)",
-        opacity,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      },
-      { transform: "scale(1)", opacity, offset: 0.55, easing: "ease-in" },
-      { transform: "scale(1)", opacity: 0 },
-    ],
-    { duration, fill: "forwards" },
+  // Size and brightness are animated separately so the wave can decelerate
+  // like water while its brightness fades on a calmer, linear curve.
+  layer.animate(
+    [{ transform: "scale(0.04)" }, { transform: "scale(1)" }],
+    { duration: ms, fill: "forwards", easing: WAVE_EASING },
   );
 
-  animation.onfinish = () => layer.remove();
-  animation.oncancel = () => layer.remove();
+  const fade = layer.animate(
+    [
+      { opacity: 0 },
+      { opacity, offset: 0.08 },
+      { opacity: opacity * 0.85, offset: 0.65 },
+      { opacity: 0 },
+    ],
+    { duration: ms, fill: "forwards", easing: "linear" },
+  );
+
+  fade.onfinish = () => layer.remove();
+  fade.oncancel = () => layer.remove();
 }
