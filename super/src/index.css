@@ -42,6 +42,7 @@
     --animate-rise: rise 480ms var(--ease-out-soft) both;
     --animate-slide-in: slide-in 220ms var(--ease-out-soft) both;
     --animate-spin-fast: spin 700ms linear infinite;
+  --animate-pop: pop 160ms var(--ease-out-soft) both;
 
     @keyframes rise {
         from {
@@ -55,7 +56,18 @@
         }
     }
 
-    @keyframes slide-in {
+    @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes slide-in {
         from {
             opacity: 0;
             transform: translateY(-6px);
@@ -66,6 +78,34 @@
             transform: translateY(0);
         }
     }
+}
+
+/* ------------------------------------------------------------------
+   Light theme
+   Same token names as above, different values. ThemeProvider sets
+   <html data-theme="light|dark">, so every component that uses the
+   tokens (bg-card, text-primary, border-subtle ...) switches automatically.
+   Never hard-code colors in components. Use tokens (or /opacity of them).
+------------------------------------------------------------------- */
+:root[data-theme="light"] {
+  --color-app: #f4f4f6;
+  --color-card: #ffffff;
+  --color-card-2: #f0f0f3;
+  --color-elevated: #ffffff;
+
+  --color-primary: #1d1d1f;
+  --color-secondary: #6b6b70;
+
+  --color-subtle: rgba(0, 0, 0, 0.08);
+  --color-hairline: rgba(0, 0, 0, 0.16);
+
+  --color-accent: #2f6fed;
+  --color-success: #0e9f62;
+  --color-warning: #b7791f;
+  --color-error: #d92d3a;
+
+  --shadow-card: 0 4px 24px rgba(20, 20, 40, 0.05);
+  --shadow-card-hover: 0 12px 36px rgba(20, 20, 40, 0.1);
 }
 
 /* ------------------------------------------------------------------

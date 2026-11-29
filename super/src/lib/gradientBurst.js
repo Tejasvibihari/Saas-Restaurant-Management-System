@@ -61,6 +61,15 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, dura
   const hueA = pickHue();
   const hueB = (hueA + 35 + Math.random() * 35) % 360;
 
+  // On the light theme pastel colors vanish against white surfaces, so the
+  // wave uses deeper colors and a tinted (instead of white) crest.
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  const lumTrail = light ? 56 : 68;
+  const lumCrest = light ? 52 : 66;
+  const crestColor = light
+    ? `hsl(${hueA} 90% 44% / 0.55)`
+    : "rgb(255 255 255 / 0.80)";
+
   if (getComputedStyle(host).position === "static") {
     host.style.position = "relative";
   }
@@ -84,14 +93,14 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, dura
     // white highlight (the "glass" edge) -> quick fade just beyond it.
     background:
       `radial-gradient(circle closest-side, ` +
-      `hsl(${hueB} 95% 68% / 0) 0%, ` +
-      `hsl(${hueB} 95% 68% / 0) 36%, ` +
-      `hsl(${hueB} 95% 68% / 0.10) 56%, ` +
-      `hsl(${hueB} 95% 68% / 0.28) 72%, ` +
-      `hsl(${hueA} 95% 66% / 0.70) 82%, ` +
-      `rgb(255 255 255 / 0.80) ${CREST * 100}%, ` +
-      `hsl(${hueA} 95% 66% / 0.30) 91%, ` +
-      `hsl(${hueA} 95% 66% / 0) 97%)`,
+      `hsl(${hueB} 95% ${lumTrail}% / 0) 0%, ` +
+      `hsl(${hueB} 95% ${lumTrail}% / 0) 36%, ` +
+      `hsl(${hueB} 95% ${lumTrail}% / 0.10) 56%, ` +
+      `hsl(${hueB} 95% ${lumTrail}% / 0.28) 72%, ` +
+      `hsl(${hueA} 95% ${lumCrest}% / 0.70) 82%, ` +
+      `${crestColor} ${CREST * 100}%, ` +
+      `hsl(${hueA} 95% ${lumCrest}% / 0.30) 91%, ` +
+      `hsl(${hueA} 95% ${lumCrest}% / 0) 97%)`,
   });
   host.appendChild(layer);
 

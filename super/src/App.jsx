@@ -1,24 +1,36 @@
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
+import { NAV_ITEMS } from "./config/navigation";
+import DashboardPage from "./features/admin/pages/DashboardPage";
+import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
+import AdminLayout from "./layouts/AdminLayout";
+import ThemeProvider from "./theme/ThemeProvider";
 
-// Temporary placeholder. Replace with your real dashboard route/page.
-function DashboardPlaceholder() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-app px-6 text-primary">
-      Dashboard
-    </main>
-  );
-}
+// Map a path to its real page. Anything not listed here gets a
+// "coming soon" placeholder, so every sidebar item already works.
+const PAGE_ELEMENTS = {
+  "/dashboard": <DashboardPage />,
+  // "/plans": <PlansPage />,
+};
+
+const adminRoutes = NAV_ITEMS.map((item) => ({
+  path: item.to,
+  element: PAGE_ELEMENTS[item.to] ?? <PagePlaceholder item={item} />,
+}));
 
 const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/login" replace /> },
   { path: "/login", element: <LoginPage /> },
-  { path: "/dashboard", element: <DashboardPlaceholder /> },
+  { element: <AdminLayout />, children: adminRoutes },
   { path: "*", element: <Navigate to="/login" replace /> },
 ]);
 
 function App() {
-  return <RouterProvider router={router} />;
+  return (
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>
+  );
 }
 
 export default App;

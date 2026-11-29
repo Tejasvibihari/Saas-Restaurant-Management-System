@@ -53,7 +53,7 @@ export default function DashboardCard({
         "relative isolate overflow-hidden rounded-card border border-subtle bg-card shadow-card",
         PADDING[padding] ?? PADDING.md,
         interactive
-          ? "cursor-pointer transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-white/15 hover:shadow-card-hover"
+          ? "cursor-pointer transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-hairline hover:shadow-card-hover"
           : "",
         className,
       ]
