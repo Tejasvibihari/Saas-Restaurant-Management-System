@@ -25,6 +25,10 @@ app.use((error, request, response, next) => {
             .json({ message: 'An account with this email already exists.' })
     }
 
+    if (error.name === 'ValidationError' || error.name === 'CastError') {
+        return response.status(400).json({ message: error.message })
+    }
+
     const statusCode = error.statusCode ?? error.status
     if (statusCode >= 400 && statusCode < 500) {
         return response.status(statusCode).json({ message: error.message })

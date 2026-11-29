@@ -124,7 +124,6 @@ export async function registerSuperAdmin({
 export async function authenticateSuperAdmin({ email, password, pin }) {
     const credentials = validateCredentials({ email, password, pin })
     ensureJwtSecret()
-    console.log(email, password, pin)
     const superAdmin = await SuperAdmin.findOne({
         email: credentials.email,
     }).select('+passwordHash +loginPinHash')

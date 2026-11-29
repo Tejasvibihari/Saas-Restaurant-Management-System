@@ -3,6 +3,7 @@ import { NAV_ITEMS } from "./config/navigation";
 import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
+import SettingPage from "./features/settings/pages/SettingPage";
 import AdminLayout from "./layouts/AdminLayout";
 import ThemeProvider from "./theme/ThemeProvider";
 
@@ -10,6 +11,7 @@ import ThemeProvider from "./theme/ThemeProvider";
 // "coming soon" placeholder, so every sidebar item already works.
 const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
+  "/settings": <SettingPage />,
   // "/plans": <PlansPage />,
 };
 

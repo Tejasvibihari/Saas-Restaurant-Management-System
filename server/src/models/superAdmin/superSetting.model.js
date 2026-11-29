@@ -237,7 +237,12 @@ superSettingSchema.statics.updateSettings = function updateSettings(patch, admin
             $set: { ...flattenToDotPaths(clean), updatedBy: adminId ?? null },
             $setOnInsert: { key: SINGLETON_KEY },
         },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        {
+            new: true,
+            upsert: true,
+            setDefaultsOnInsert: true,
+            runValidators: true,
+        },
     );
 };
 
