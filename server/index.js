@@ -1,0 +1,63 @@
+import bodyParser from 'body-parser'
+import express from 'express'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { port } from './src/config/env.js'
+import corsMiddleware from './src/config/cors.js'
+import connectDatabase from './src/config/database.js'
+import routes from './src/routes/index.js'
+
+const app = express()
+
+app.use(corsMiddleware)
+app.use(bodyParser.json({ limit: '1mb' }))
+app.use(bodyParser.urlencoded({ extended: false, limit: '1mb' }))
+
+app.use('/api/v1', routes)
+app.use((error, request, response, next) => {
+    if (response.headersSent) {
+        return next(error)
+    }
+
+    if (error.code === 11000) {
+        return response
+            .status(409)
+            .json({ message: 'An account with this email already exists.' })
+    }
+
+    const statusCode = error.statusCode ?? error.status
+    if (statusCode >= 400 && statusCode < 500) {
+        return response.status(statusCode).json({ message: error.message })
+    }
+
+    console.error('Request failed:', error)
+    return response.status(500).json({ message: 'Internal server error.' })
+})
+
+async function startServer() {
+    await connectDatabase()
+
+    const server = app.listen(port, () => {
+        console.log(`Server listening on port ${port}`)
+    })
+
+    server.on('error', (error) => {
+        console.error('HTTP server failed to start:', error)
+        process.exitCode = 1
+    })
+
+    return server
+}
+
+if (
+    process.argv[1] &&
+    fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+) {
+    startServer().catch((error) => {
+        console.error('Server startup failed:', error)
+        process.exitCode = 1
+    })
+}
+
+export { startServer }
+export default app

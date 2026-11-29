@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-
-const API_URL = import.meta.env.VITE_API_URL ?? "";
+import axiosClient, { isAxiosError } from "../../../lib/axiosClient";
 
 /**
  * Talks to the auth API and redirects after a successful sign in.
@@ -14,21 +13,25 @@ export default function useLogin() {
 
   const login = useCallback(
     async ({ email, password, pin }) => {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, password, pin }),
-      });
+      try {
+        await axiosClient.post("/api/v1/super-admin/auth/login", {
+          email,
+          password,
+          pin,
+        });
+      } catch (error) {
+        if (isAxiosError(error)) {
+          const apiMessage = error.response?.data?.message;
+          const fallbackMessage = error.response
+            ? "Incorrect email, password or PIN."
+            : "Unable to reach the server. Check your connection and try again.";
+          throw new Error(
+            typeof apiMessage === "string" ? apiMessage : fallbackMessage,
+          );
+        }
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.message ?? "Incorrect email, password or PIN.");
+        throw error;
       }
-
-      // TODO: pass the response to your existing auth store/context
-      // (token, user, role, branch) before navigating.
-      // const data = await res.json();
 
       navigate(redirectTo, { replace: true });
     },
