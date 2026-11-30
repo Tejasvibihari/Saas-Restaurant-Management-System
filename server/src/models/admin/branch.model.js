@@ -1,0 +1,81 @@
+import mongoose from "mongoose";
+
+/**
+ * Branch: a physical restaurant location owned by an Admin.
+ *
+ * Every restaurant must have at least one branch (created during onboarding,
+ * defaulting to "Main Branch"). Additional branches can be created manually
+ * or automatically by the admin, subject to the plan's `max_branches` limit.
+ *
+ * Management:
+ *   - managerType === "owner": the Admin manages this branch directly (`managerId` is null).
+ *   - managerType === "assigned": a separate BranchManager account manages this branch.
+ */
+
+const { Schema } = mongoose;
+
+const branchSchema = new Schema(
+    {
+        adminId: {
+            type: Schema.Types.ObjectId,
+            ref: "Admin",
+            required: true,
+            index: true,
+        },
+        name: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 120,
+            default: "Main Branch",
+        },
+        isMainBranch: {
+            type: Boolean,
+            default: false,
+        },
+        address: {
+            line1: { type: String, trim: true, maxlength: 200, default: "" },
+            line2: { type: String, trim: true, maxlength: 200, default: "" },
+            city: { type: String, trim: true, maxlength: 80, default: "" },
+            state: { type: String, trim: true, maxlength: 80, default: "" },
+            country: { type: String, trim: true, maxlength: 80, default: "" },
+            postalCode: { type: String, trim: true, maxlength: 20, default: "" },
+            fullAddress: { type: String, trim: true, maxlength: 400, default: "" },
+        },
+        contactNumber: {
+            type: String,
+            required: true,
+            trim: true,
+            maxlength: 20,
+        },
+
+        /* Branch Manager Assignment */
+        managerType: {
+            type: String,
+            enum: ["owner", "assigned"],
+            default: "owner",
+        },
+        /** Populated only when managerType === "assigned". */
+        managerId: {
+            type: Schema.Types.ObjectId,
+            ref: "BranchManager",
+            default: null,
+        },
+
+        status: {
+            type: String,
+            enum: ["active", "inactive"],
+            default: "active",
+        },
+    },
+    {
+        timestamps: true,
+        collection: "branches",
+    },
+);
+
+branchSchema.index({ adminId: 1, isMainBranch: -1, createdAt: 1 });
+
+const Branch = mongoose.models.Branch || mongoose.model("Branch", branchSchema);
+
+export default Branch;

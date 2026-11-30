@@ -35,6 +35,20 @@ const CREST = 0.86;
 // Water decelerates gently as it spreads: calm start, long soft landing.
 const WAVE_EASING = "cubic-bezier(0.25, 0.46, 0.45, 0.94)";
 
+let waveConfig = {
+  waveEnabled: true,
+  waveOpacity: 0.6,
+  waveMode: "random",
+  waveColor: "#8ab4ff",
+  waveGradient: { colors: ["#8ab4ff", "#a78bfa"], angle: 135 },
+};
+
+/** Updates the live click-wave appearance settings from AdminSetting. */
+export function setWaveConfig(next) {
+  if (!next || typeof next !== "object") return;
+  waveConfig = { ...waveConfig, ...next };
+}
+
 /**
  * @param {HTMLElement} host
  * @param {number} clientX
@@ -45,6 +59,8 @@ const WAVE_EASING = "cubic-bezier(0.25, 0.46, 0.45, 0.94)";
  *             travel, so big cards and small buttons feel equally fast
  */
 export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, duration } = {}) {
+  if (waveConfig.waveEnabled === false) return;
+
   const rect = host.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
@@ -58,17 +74,33 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, dura
   const radius = (reach / CREST) * 1.02;
   const ms = duration ?? Math.min(1900, Math.max(800, 600 + reach * 2.2));
 
-  const hueA = pickHue();
-  const hueB = (hueA + 35 + Math.random() * 35) % 360;
-
-  // On the light theme pastel colors vanish against white surfaces, so the
-  // wave uses deeper colors and a tinted (instead of white) crest.
   const light = document.documentElement.getAttribute("data-theme") === "light";
   const lumTrail = light ? 56 : 68;
   const lumCrest = light ? 52 : 66;
+
+  let colorA;
+  let colorB;
+  if (waveConfig.waveMode === "solid" && waveConfig.waveColor) {
+    colorA = waveConfig.waveColor;
+    colorB = waveConfig.waveColor;
+  } else if (
+    waveConfig.waveMode === "gradient" &&
+    Array.isArray(waveConfig.waveGradient?.colors) &&
+    waveConfig.waveGradient.colors.length > 0
+  ) {
+    colorA = waveConfig.waveGradient.colors[0];
+    colorB = waveConfig.waveGradient.colors[1] ?? colorA;
+  } else {
+    const hueA = pickHue();
+    const hueB = (hueA + 35 + Math.random() * 35) % 360;
+    colorA = `hsl(${hueA} 95% ${lumCrest}%)`;
+    colorB = `hsl(${hueB} 95% ${lumTrail}%)`;
+  }
+
   const crestColor = light
-    ? `hsl(${hueA} 90% 44% / 0.55)`
+    ? `color-mix(in srgb, ${colorA} 55%, transparent)`
     : "rgb(255 255 255 / 0.80)";
+  const effectiveOpacity = Math.min(1, Math.max(0, opacity * ((waveConfig.waveOpacity ?? 0.6) / 0.6)));
 
   if (getComputedStyle(host).position === "static") {
     host.style.position = "relative";
@@ -93,14 +125,14 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, dura
     // white highlight (the "glass" edge) -> quick fade just beyond it.
     background:
       `radial-gradient(circle closest-side, ` +
-      `hsl(${hueB} 95% ${lumTrail}% / 0) 0%, ` +
-      `hsl(${hueB} 95% ${lumTrail}% / 0) 36%, ` +
-      `hsl(${hueB} 95% ${lumTrail}% / 0.10) 56%, ` +
-      `hsl(${hueB} 95% ${lumTrail}% / 0.28) 72%, ` +
-      `hsl(${hueA} 95% ${lumCrest}% / 0.70) 82%, ` +
+      `transparent 0%, ` +
+      `transparent 36%, ` +
+      `color-mix(in srgb, ${colorB} 10%, transparent) 56%, ` +
+      `color-mix(in srgb, ${colorB} 28%, transparent) 72%, ` +
+      `color-mix(in srgb, ${colorA} 70%, transparent) 82%, ` +
       `${crestColor} ${CREST * 100}%, ` +
-      `hsl(${hueA} 95% ${lumCrest}% / 0.30) 91%, ` +
-      `hsl(${hueA} 95% ${lumCrest}% / 0) 97%)`,
+      `color-mix(in srgb, ${colorA} 30%, transparent) 91%, ` +
+      `transparent 97%)`,
   });
   host.appendChild(layer);
 
@@ -114,8 +146,8 @@ export function spawnGradientBurst(host, clientX, clientY, { opacity = 0.6, dura
   const fade = layer.animate(
     [
       { opacity: 0 },
-      { opacity, offset: 0.08 },
-      { opacity: opacity * 0.85, offset: 0.65 },
+      { opacity: effectiveOpacity, offset: 0.08 },
+      { opacity: effectiveOpacity * 0.85, offset: 0.65 },
       { opacity: 0 },
     ],
     { duration: ms, fill: "forwards", easing: "linear" },
