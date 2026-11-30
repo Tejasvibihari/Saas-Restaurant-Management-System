@@ -3,14 +3,18 @@ import { NAV_ITEMS } from "./config/navigation";
 import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
+import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import AdminLayout from "./layouts/AdminLayout";
+import ConfirmProvider from "./components/ui/ConfirmProvider";
+import ToastProvider from "./components/ui/ToastProvider";
 import ThemeProvider from "./theme/ThemeProvider";
 
 // Map a path to its real page. Anything not listed here gets a
 // "coming soon" placeholder, so every sidebar item already works.
 const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
+  "/features": <FeaturesPage />,
   "/settings": <SettingPage />,
   // "/plans": <PlansPage />,
 };
@@ -30,7 +34,11 @@ const router = createBrowserRouter([
 function App() {
   return (
     <ThemeProvider>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 }
