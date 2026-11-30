@@ -2,6 +2,7 @@ import express from 'express'
 import { requireSuperAdmin } from '../../../middleware/requireSuperAdmin.js'
 import {
     createPlan,
+    deletePlan,
     getPlan,
     getPlans,
     updatePlan,
@@ -14,5 +15,6 @@ router.get('/', getPlans)
 router.post('/', createPlan)
 router.get('/:id', getPlan)
 router.patch('/:id', updatePlan)
+router.delete('/:id', deletePlan)
 
 export default router

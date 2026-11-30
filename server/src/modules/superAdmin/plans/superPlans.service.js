@@ -352,3 +352,69 @@ export async function updatePlan(id, body, adminId) {
     }
     return plan.populate(FEATURE_POPULATE)
 }
+
+export async function deletePlan(id) {
+    assertObjectId(id, 'plan id')
+    const plan = await Plan.findById(id)
+    if (!plan) throw new HttpError(404, 'Plan not found.')
+
+    const settings = await SuperSetting.findOne({ key: 'global' }).select('onboarding.defaultPlanId')
+    if (String(settings?.onboarding?.defaultPlanId ?? '') === String(plan._id)) {
+        throw new HttpError(
+            409,
+            'This plan is the platform default for new restaurants. Choose another default plan in settings before deleting it.',
+        )
+    }
+
+    await plan.deleteOne()
+}
+
+/**
+ * Creates (and optionally overwrites) plans from seed/import data.
+ *
+ * @param {object[]} items
+ * @param {object}   options
+ * @param {boolean}  options.overwrite  false (default): existing slugs are skipped.
+ *                                      true: existing plans are updated to match `items`.
+ * @returns {{ created: string[], updated: string[], skipped: string[] }}
+ */
+export async function importPlans(items, { overwrite = false } = {}, adminId = null) {
+    if (!Array.isArray(items) || items.length === 0) {
+        throw new HttpError(400, '"plans" must be a non-empty list.')
+    }
+
+    const created = []
+    const updated = []
+    const skipped = []
+
+    for (const item of items) {
+        const data = parsePlanInput(item, { mode: 'create' })
+        if (!data.slug) {
+            throw new HttpError(400, 'Could not build a slug from "name"; provide "slug".')
+        }
+
+        const existing = await Plan.findOne({ slug: data.slug })
+        if (existing) {
+            if (!overwrite) {
+                skipped.push(data.slug)
+                continue
+            }
+            const current = new Set(existing.features.map((entry) => String(entry.feature)))
+            const resolvedFeatures = await resolvePlanFeatures(item.features ?? [], current)
+            const { pricing, ...fields } = data
+            existing.set({ ...fields, features: resolvedFeatures, updatedBy: adminId })
+            for (const [cycle, amount] of Object.entries(pricing ?? {})) {
+                existing.set(`pricing.${cycle}`, amount)
+            }
+            await existing.save()
+            updated.push(data.slug)
+            continue
+        }
+
+        data.features = await resolvePlanFeatures(item.features ?? [])
+        await Plan.create({ ...data, createdBy: adminId, updatedBy: adminId })
+        created.push(data.slug)
+    }
+
+    return { created, updated, skipped }
+}

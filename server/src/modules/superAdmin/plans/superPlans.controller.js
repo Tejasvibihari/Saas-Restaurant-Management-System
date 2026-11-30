@@ -23,3 +23,8 @@ export async function updatePlan(request, response) {
     )
     response.json({ plan, entitlements: plan.toEntitlements() })
 }
+
+export async function deletePlan(request, response) {
+    await planService.deletePlan(request.params.id)
+    response.json({ message: 'Plan deleted.' })
+}

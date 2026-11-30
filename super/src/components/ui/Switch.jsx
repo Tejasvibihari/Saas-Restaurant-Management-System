@@ -7,7 +7,7 @@ function Track({ on, busy }) {
     <span
       aria-hidden="true"
       className={cx(
-        "relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
+        "relative block h-6 w-11 shrink-0 rounded-full transition-colors duration-200",
         on ? "bg-accent" : "bg-secondary/35",
       )}
     >
@@ -56,7 +56,7 @@ export default function Switch({
         burst={inactive ? false : { opacity: 0.55 }}
         onClick={toggle}
         className={cx(
-          "rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+          "inline-flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-card",
           "disabled:cursor-not-allowed disabled:opacity-50",
           busy && "cursor-progress",
           className,

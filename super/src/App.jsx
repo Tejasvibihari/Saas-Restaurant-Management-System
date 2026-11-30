@@ -4,6 +4,7 @@ import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
+import PlansPage from "./features/plans/pages/PlansPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import AdminLayout from "./layouts/AdminLayout";
 import ConfirmProvider from "./components/ui/ConfirmProvider";
@@ -15,8 +16,8 @@ import ThemeProvider from "./theme/ThemeProvider";
 const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
   "/features": <FeaturesPage />,
+  "/plans": <PlansPage />,
   "/settings": <SettingPage />,
-  // "/plans": <PlansPage />,
 };
 
 const adminRoutes = NAV_ITEMS.map((item) => ({
