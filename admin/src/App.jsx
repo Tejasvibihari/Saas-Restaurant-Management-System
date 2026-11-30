@@ -1,10 +1,15 @@
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { NAV_ITEMS } from "./config/navigation";
+import {
+  ProtectedRoute,
+  PublicOnlyRoute,
+} from "./features/auth/components/RouteGuards";
+import LoginPage from "./features/auth/pages/LoginPage";
+import SignupPage from "./features/auth/pages/SignupPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import AdminLayout from "./layouts/AdminLayout";
-import ThemeProvider from "./theme/ThemeProvider";
 
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
@@ -18,21 +23,29 @@ const adminRoutes = NAV_ITEMS.map((item) => ({
 
 const router = createBrowserRouter([
   {
-    element: <AdminLayout />,
+    element: <PublicOnlyRoute />,
     children: [
-      ...adminRoutes,
-      { path: "/dashboard", element: <Navigate to="/" replace /> },
+      { path: "/login", element: <LoginPage /> },
+      { path: "/signup", element: <SignupPage /> },
+    ],
+  },
+  {
+    element: <ProtectedRoute />,
+    children: [
+      {
+        element: <AdminLayout />,
+        children: [
+          ...adminRoutes,
+          { path: "/dashboard", element: <Navigate to="/" replace /> },
+        ],
+      },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
 function App() {
-  return (
-    <ThemeProvider>
-      <RouterProvider router={router} />
-    </ThemeProvider>
-  );
+  return <RouterProvider router={router} />;
 }
 
 export default App;

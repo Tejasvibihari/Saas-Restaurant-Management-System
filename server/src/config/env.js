@@ -9,6 +9,12 @@ const port = Number(process.env.PORT || 3000)
 const mongoUri = process.env.MONGODB_URI
 const superAdminSignupPin = process.env.SUPER_ADMIN_SIGNUP_PIN
 const jwtSecret = process.env.JWT_SECRET
+const googleClientId = process.env.GOOGLE_CLIENT_ID || ''
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || ''
+const googleRedirectUri =
+  process.env.GOOGLE_REDIRECT_URI ||
+  `http://localhost:${port}/api/v1/admin/auth/google/callback`
+const adminClientUrl = process.env.ADMIN_CLIENT_URL || 'http://localhost:5173'
 const corsOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -22,4 +28,14 @@ if (!mongoUri) {
   throw new Error('MONGODB_URI must be set in server/.env')
 }
 
-export { port, mongoUri, corsOrigins, superAdminSignupPin, jwtSecret }
+export {
+  port,
+  mongoUri,
+  corsOrigins,
+  superAdminSignupPin,
+  jwtSecret,
+  googleClientId,
+  googleClientSecret,
+  googleRedirectUri,
+  adminClientUrl,
+}

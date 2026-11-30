@@ -1,100 +1,92 @@
 import { useCallback, useEffect, useState } from "react";
 import useTheme from "../../../hooks/useTheme";
-import { setWaveConfig } from "../../../lib/gradientBurst";
-import { readStorage, writeStorage } from "../../../lib/storage";
-import { DEFAULTS, toDraft } from "./settingsModel";
-
-const STORAGE_KEY = "admin_settings_v1";
-
-function loadStoredSettings() {
-  const raw = readStorage(STORAGE_KEY, null);
-  if (!raw) return { ...structuredClone(DEFAULTS), updatedAt: null };
-  try {
-    const parsed = JSON.parse(raw);
-    return { ...toDraft(parsed), updatedAt: parsed.updatedAt ?? null };
-  } catch {
-    return { ...structuredClone(DEFAULTS), updatedAt: null };
-  }
-}
-
-function applyAppearanceToDocument(appearance) {
-  if (!appearance) return;
-  const root = document.documentElement;
-  if (appearance.primaryColor) {
-    root.style.setProperty("--color-accent", appearance.primaryColor);
-  }
-  setWaveConfig({
-    waveEnabled: appearance.waveEnabled,
-    waveOpacity: appearance.waveOpacity,
-    waveMode: appearance.waveMode,
-    waveColor: appearance.waveColor,
-    waveGradient: appearance.waveGradient,
-  });
-}
+import apiClient from "../../../lib/apiClient";
+import { applyAppearance } from "../applyAppearance";
+import { toDraft } from "./settingsModel";
 
 /**
- * Manages AdminSetting state (backed by localStorage until API auth is wired)
- * and applies appearance tokens (primaryColor, wave config, theme) live.
+ * Loads and updates AdminSetting from `/api/v1/admin/settings` (MongoDB).
  */
 export default function useAdminSettings() {
   const { setTheme } = useTheme();
-  const [settings, setSettings] = useState(loadStoredSettings);
+  const [settings, setSettings] = useState(null);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [error, setError] = useState("");
   const [save, setSave] = useState({ status: "idle", error: null });
 
+  const load = useCallback(async () => {
+    setStatus("loading");
+    setError("");
+    try {
+      const data = await apiClient.get("/api/v1/admin/settings");
+      const normalized = {
+        ...toDraft(data?.settings),
+        updatedAt: data?.settings?.updatedAt ?? null,
+      };
+      setSettings(normalized);
+      setStatus("ready");
+      applyAppearance(normalized.appearance);
+    } catch (err) {
+      setError(err?.message || "Couldn't load settings.");
+      setStatus("error");
+    }
+  }, []);
+
   useEffect(() => {
-    applyAppearanceToDocument(settings.appearance);
-  }, [settings.appearance]);
+    // oxlint-disable-next-line react/set-state-in-effect -- fetch settings on mount
+    load();
+  }, [load]);
 
   const saveSettings = useCallback(
     async (patch) => {
       setSave({ status: "saving", error: null });
       try {
-        const next = {
-          ...toDraft({
-            ...settings,
-            ...patch,
-            appearance: { ...settings.appearance, ...patch.appearance },
-            general: { ...settings.general, ...patch.general },
-            notifications: {
-              ...settings.notifications,
-              ...patch.notifications,
-              events: {
-                ...settings.notifications?.events,
-                ...patch.notifications?.events,
-              },
-            },
-            operations: { ...settings.operations, ...patch.operations },
-            security: { ...settings.security, ...patch.security },
-            billing: { ...settings.billing, ...patch.billing },
-          }),
-          updatedAt: new Date().toISOString(),
+        const data = await apiClient.patch("/api/v1/admin/settings", patch);
+        const normalized = {
+          ...toDraft(data?.settings),
+          updatedAt: data?.settings?.updatedAt ?? null,
         };
-
-        writeStorage(STORAGE_KEY, JSON.stringify(next));
-        setSettings(next);
-
-        if (patch.appearance?.theme && patch.appearance.theme !== "system") {
-          setTheme(patch.appearance.theme);
-        }
-
+        setSettings(normalized);
+        applyAppearance(
+          normalized.appearance,
+          patch.appearance?.theme ? setTheme : undefined,
+        );
         setSave({ status: "saved", error: null });
       } catch (err) {
-        setSave({ status: "error", error: err?.message || "Couldn't save settings." });
+        setSave({
+          status: "error",
+          error: err?.message || "Couldn't save settings.",
+        });
       }
     },
-    [settings, setTheme],
+    [setTheme],
   );
 
-  const resetDefaults = useCallback(() => {
-    const next = { ...structuredClone(DEFAULTS), updatedAt: new Date().toISOString() };
-    writeStorage(STORAGE_KEY, JSON.stringify(next));
-    setSettings(next);
-    setSave({ status: "saved", error: null });
-  }, []);
+  const resetDefaults = useCallback(async () => {
+    setSave({ status: "saving", error: null });
+    try {
+      const data = await apiClient.post("/api/v1/admin/settings/reset");
+      const normalized = {
+        ...toDraft(data?.settings),
+        updatedAt: data?.settings?.updatedAt ?? null,
+      };
+      setSettings(normalized);
+      applyAppearance(normalized.appearance, setTheme);
+      setSave({ status: "saved", error: null });
+    } catch (err) {
+      setSave({
+        status: "error",
+        error: err?.message || "Couldn't reset settings.",
+      });
+    }
+  }, [setTheme]);
 
   return {
     settings,
+    status,
+    error,
     save,
+    reload: load,
     saveSettings,
     resetDefaults,
   };

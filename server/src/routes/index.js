@@ -1,4 +1,6 @@
 import express from 'express'
+import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
+import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
 import superFeaturesRoutes from '../modules/superAdmin/features/superFeatures.routes.js'
 import superPlansRoutes from '../modules/superAdmin/plans/superPlans.routes.js'
@@ -6,6 +8,8 @@ import superSettingsRoutes from '../modules/superAdmin/settings/superSettings.ro
 
 const router = express.Router()
 
+router.use('/admin/auth', adminAuthRoutes)
+router.use('/admin/settings', adminSettingsRoutes)
 router.use('/super-admin/auth', superAuthRoutes)
 router.use('/super-admin/settings', superSettingsRoutes)
 router.use('/super-admin/features', superFeaturesRoutes)

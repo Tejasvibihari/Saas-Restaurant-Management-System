@@ -4,13 +4,17 @@ import Sidebar from "../components/layout/Sidebar";
 import TopNav from "../components/layout/TopNav";
 import { APP_NAME } from "../config/brand";
 import { findNavItem } from "../config/navigation";
+import useAuth from "../features/auth/hooks/useAuth";
+import { applyAppearance } from "../features/settings/applyAppearance";
+import useTheme from "../hooks/useTheme";
+import apiClient from "../lib/apiClient";
 import { readStorage, writeStorage } from "../lib/storage";
 
 const COLLAPSE_KEY = "sidebar-collapsed";
 
-const DEFAULT_USER = {
+const FALLBACK_USER = {
   name: "Restaurant Admin",
-  role: "Admin",
+  role: "Owner",
   email: "",
   avatarUrl: "",
 };
@@ -20,6 +24,34 @@ const DEFAULT_USER = {
  */
 export default function AdminLayout() {
   const { pathname } = useLocation();
+  const { user, logout } = useAuth();
+  const { setTheme } = useTheme();
+
+  // Hydrate saved primaryColor, wave config, and theme from MongoDB on login.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
+    apiClient
+      .get("/api/v1/admin/settings")
+      .then((data) => {
+        if (!cancelled && data?.settings?.appearance) {
+          applyAppearance(data.settings.appearance, setTheme);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, setTheme]);
+
+  const currentUser = user
+    ? {
+        name: user.name || user.email || "Restaurant Admin",
+        role: "Owner",
+        email: user.email || "",
+        avatarUrl: user.avatarUrl || "",
+      }
+    : FALLBACK_USER;
 
   const [collapsed, setCollapsed] = useState(
     () => readStorage(COLLAPSE_KEY) === "1",
@@ -66,9 +98,10 @@ export default function AdminLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNav
-          user={DEFAULT_USER}
+          user={currentUser}
           notifications={[]}
           onOpenMenu={() => setMobileOpen(true)}
+          onSignOut={logout}
         />
 
         <main className="flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
