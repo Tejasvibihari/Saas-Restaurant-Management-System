@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
+    "seed:features": "node src/seeds/seedFeatures.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {
