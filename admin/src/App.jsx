@@ -1,13 +1,14 @@
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { NAV_ITEMS } from "./config/navigation";
 import {
+  OnboardingRoute,
   ProtectedRoute,
   PublicOnlyRoute,
 } from "./features/auth/components/RouteGuards";
 import LoginPage from "./features/auth/pages/LoginPage";
-import SignupPage from "./features/auth/pages/SignupPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
+import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import AdminLayout from "./layouts/AdminLayout";
 
@@ -26,8 +27,12 @@ const router = createBrowserRouter([
     element: <PublicOnlyRoute />,
     children: [
       { path: "/login", element: <LoginPage /> },
-      { path: "/signup", element: <SignupPage /> },
+      { path: "/signup", element: <OnboardingPage /> },
     ],
+  },
+  {
+    element: <OnboardingRoute />,
+    children: [{ path: "/onboarding", element: <OnboardingPage /> }],
   },
   {
     element: <ProtectedRoute />,

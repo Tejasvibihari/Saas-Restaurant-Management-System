@@ -24,7 +24,7 @@
     --color-subtle: rgba(255, 255, 255, 0.08);
 
     /* Accent + semantic */
-    --color-accent: #8ab4ff;
+    --color-accent: #165823;
     --color-success: #39d98a;
     --color-warning: #f5b942;
     --color-error: #ff5d65;
@@ -110,7 +110,7 @@
   --color-subtle: rgba(0, 0, 0, 0.08);
   --color-hairline: rgba(0, 0, 0, 0.16);
 
-  --color-accent: #2f6fed;
+  --color-accent: #165823;
   --color-success: #0e9f62;
   --color-warning: #b7791f;
   --color-error: #d92d3a;
@@ -137,7 +137,7 @@
     }
 
     ::selection {
-        background: rgba(138, 180, 255, 0.3);
+        background: rgba(22, 88, 35, 0.3);
     }
 }
 

@@ -37,6 +37,7 @@ const WAVE_MODES = [
 ];
 
 const COLOR_PRESETS = [
+  "#165823",
   "#8ab4ff",
   "#39d98a",
   "#f5b942",

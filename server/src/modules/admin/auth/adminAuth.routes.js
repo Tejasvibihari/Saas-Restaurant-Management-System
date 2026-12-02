@@ -9,6 +9,9 @@ import {
     logout,
     me,
     signUp,
+    signupComplete,
+    signupOtp,
+    signupVerify,
 } from './adminAuth.controller.js'
 
 const router = express.Router()
@@ -22,6 +25,9 @@ const authRateLimit = rateLimit({
 })
 
 router.post('/signup', authRateLimit, signUp)
+router.post('/signup/otp', authRateLimit, signupOtp)
+router.post('/signup/verify', authRateLimit, signupVerify)
+router.post('/signup/complete', authRateLimit, signupComplete)
 router.post('/login', authRateLimit, login)
 router.post('/google', authRateLimit, googleAuth)
 router.get('/google', googleRedirect)

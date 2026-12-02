@@ -11,11 +11,11 @@ export const DEFAULTS = {
   appearance: {
     theme: "dark",
     cuisineTheme: "custom",
-    primaryColor: "#8ab4ff",
+    primaryColor: "#165823",
     waveEnabled: true,
     waveOpacity: 0.6,
     waveMode: "random",
-    waveColor: "#8ab4ff",
+    waveColor: "#165823",
     waveGradient: {
       colors: ["#8ab4ff", "#a78bfa"],
       angle: 135,

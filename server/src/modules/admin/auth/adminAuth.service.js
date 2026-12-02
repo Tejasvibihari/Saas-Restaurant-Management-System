@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../../config/env.js'
 import Admin from '../../../models/admin/admin.model.js'
 import AdminSetting from '../../../models/admin/adminSetting.model.js'
+import SignupOtp from '../../../models/admin/signupOtp.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { HttpError } from '../../../utils/http.js'
@@ -309,4 +311,185 @@ export async function exchangeGoogleCode(code) {
     })
 
     return upsertGoogleAdmin(profile)
+}
+
+/* -------------------------------------------------------------------
+   OTP Signup Flow (email or mobile -> verify OTP -> set password)
+-------------------------------------------------------------------- */
+
+const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
+
+function normalizeIdentifier(identifier) {
+    if (!identifier || typeof identifier !== 'object') {
+        throw new HttpError(400, 'Email or mobile number is required.')
+    }
+    const { type, value } = identifier
+    if (type === 'email') {
+        return { type: 'email', value: validateEmail(value) }
+    }
+    if (type === 'phone') {
+        if (typeof value !== 'string' || !PHONE_PATTERN.test(value.trim())) {
+            throw new HttpError(400, 'A valid mobile number is required.')
+        }
+        return { type: 'phone', value: value.trim().replace(/\s+/g, '') }
+    }
+    throw new HttpError(400, 'Identifier type must be "email" or "phone".')
+}
+
+function hashOtp(code) {
+    return crypto.createHash('sha256').update(String(code)).digest('hex')
+}
+
+export async function requestSignupOtp({ name, identifier }) {
+    if (name !== undefined && (typeof name !== 'string' || name.trim().length > 100)) {
+        throw new HttpError(400, 'Name must be 100 characters or fewer.')
+    }
+
+    const normalized = normalizeIdentifier(identifier)
+    if (await Admin.exists({ [normalized.type]: normalized.value })) {
+        throw new HttpError(
+            409,
+            normalized.type === 'email'
+                ? 'An account with this email already exists.'
+                : 'An account with this mobile number already exists.',
+        )
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000))
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000)
+
+    await SignupOtp.findOneAndUpdate(
+        { type: normalized.type, value: normalized.value },
+        {
+            $set: {
+                codeHash: hashOtp(code),
+                attempts: 0,
+                verifiedAt: null,
+                expiresAt,
+            },
+        },
+        { upsert: true, new: true },
+    )
+
+    if (process.env.NODE_ENV !== 'production') {
+        console.info(`[Admin Signup OTP] ${normalized.type}=${normalized.value} code=${code}`)
+    }
+
+    return { resendInSeconds: 30 }
+}
+
+export async function verifySignupOtp({ identifier, code }) {
+    ensureJwtSecret()
+    const normalized = normalizeIdentifier(identifier)
+
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
+        throw new HttpError(400, 'Enter the 6-digit verification code.')
+    }
+
+    const record = await SignupOtp.findOne({
+        type: normalized.type,
+        value: normalized.value,
+    })
+
+    if (!record || record.expiresAt <= new Date()) {
+        throw new HttpError(400, 'Verification code has expired. Request a new one.')
+    }
+
+    if (record.attempts >= 5) {
+        throw new HttpError(429, 'Too many incorrect attempts. Request a new code.')
+    }
+
+    const expected = Buffer.from(record.codeHash, 'hex')
+    const candidate = Buffer.from(hashOtp(code.trim()), 'hex')
+    const matches =
+        expected.length === candidate.length &&
+        crypto.timingSafeEqual(expected, candidate)
+
+    if (!matches) {
+        record.attempts += 1
+        await record.save()
+        throw new HttpError(400, 'That code is incorrect. Please try again.')
+    }
+
+    record.verifiedAt = new Date()
+    await record.save()
+
+    const verificationToken = jwt.sign(
+        {
+            purpose: 'admin_signup',
+            type: normalized.type,
+            value: normalized.value,
+        },
+        jwtSecret,
+        { expiresIn: '15m' },
+    )
+
+    return { verificationToken }
+}
+
+export async function completeOtpSignup({
+    name,
+    identifier,
+    verificationToken,
+    password,
+}) {
+    ensureJwtSecret()
+    const normalized = normalizeIdentifier(identifier)
+    const validPassword = validatePassword(password)
+
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
+        throw new HttpError(400, 'Full name is required (100 characters or fewer).')
+    }
+
+    if (typeof verificationToken !== 'string' || !verificationToken) {
+        throw new HttpError(401, 'Verification token is required.')
+    }
+
+    let payload
+    try {
+        payload = jwt.verify(verificationToken, jwtSecret, { algorithms: ['HS256'] })
+    } catch {
+        throw new HttpError(401, 'Verification expired. Please verify your code again.')
+    }
+
+    if (
+        payload?.purpose !== 'admin_signup' ||
+        payload.type !== normalized.type ||
+        payload.value !== normalized.value
+    ) {
+        throw new HttpError(401, 'Verification token does not match this account.')
+    }
+
+    if (await Admin.exists({ [normalized.type]: normalized.value })) {
+        throw new HttpError(409, 'An account with this contact already exists.')
+    }
+
+    const [passwordHash, subscription] = await Promise.all([
+        bcrypt.hash(validPassword, SALT_ROUNDS),
+        resolveDefaultSubscription(),
+    ])
+
+    const admin = await Admin.create({
+        name: name.trim(),
+        [normalized.type]: normalized.value,
+        passwordHash,
+        authProviders: ['local'],
+        emailVerified: normalized.type === 'email',
+        phoneVerified: normalized.type === 'phone',
+        onboarding: {
+            isComplete: false,
+            currentStep: 'restaurant',
+            menuSetupChoice: null,
+        },
+        lastLoginAt: new Date(),
+        lastLoginProvider: 'local',
+        ...(subscription ? { subscription } : {}),
+    })
+
+    await Promise.all([
+        AdminSetting.getForAdmin(admin._id),
+        SignupOtp.deleteMany({ type: normalized.type, value: normalized.value }),
+    ])
+
+    return { admin, token: createToken(admin) }
 }

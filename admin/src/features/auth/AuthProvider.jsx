@@ -59,6 +59,15 @@ export default function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  /**
+   * Replaces the session user with a fresh payload (used by onboarding, where
+   * every step response returns the updated `user`).
+   */
+  const applyUser = useCallback((next) => {
+    setUser(next ?? null);
+    setStatus(next ? "authenticated" : "unauthenticated");
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await apiClient.post("/api/v1/admin/auth/logout");
@@ -78,8 +87,9 @@ export default function AuthProvider({ children }) {
       loginWithGoogle,
       logout,
       refresh,
+      applyUser,
     }),
-    [user, status, login, signup, loginWithGoogle, logout, refresh],
+    [user, status, login, signup, loginWithGoogle, logout, refresh, applyUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

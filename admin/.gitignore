@@ -11,8 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
-admin.zip
-
+*.zip
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

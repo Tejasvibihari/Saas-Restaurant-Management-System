@@ -60,7 +60,7 @@ const adminSettingSchema = new Schema(
                 ],
                 default: "custom",
             },
-            primaryColor: { type: String, default: "#8ab4ff" },
+            primaryColor: { type: String, default: "#165823" },
             waveEnabled: { type: Boolean, default: true },
             waveOpacity: { type: Number, default: 0.6 },
             /**
@@ -74,9 +74,9 @@ const adminSettingSchema = new Schema(
                 enum: ["random", "solid", "gradient"],
                 default: "random",
             },
-            waveColor: { type: String, default: "#8ab4ff" },
+            waveColor: { type: String, default: "#165823" },
             waveGradient: {
-                colors: { type: [String], default: ["#8ab4ff", "#a78bfa"] },
+                colors: { type: [String], default: ["#165823", "#a78bfa"] },
                 angle: { type: Number, default: 135 },
             },
             sidebarCollapsed: { type: Boolean, default: false },

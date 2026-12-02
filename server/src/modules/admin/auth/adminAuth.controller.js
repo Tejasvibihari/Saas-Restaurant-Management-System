@@ -3,8 +3,11 @@ import {
     authenticateAdmin,
     authenticateWithGoogle,
     buildGoogleOAuthUrl,
+    completeOtpSignup,
     exchangeGoogleCode,
     registerAdmin,
+    requestSignupOtp,
+    verifySignupOtp,
 } from './adminAuth.service.js'
 
 const AUTH_COOKIE = 'adminToken'
@@ -100,4 +103,24 @@ export async function logout(_request, response) {
 
 export async function me(request, response) {
     response.json({ user: request.admin.toPublic() })
+}
+
+export async function signupOtp(request, response) {
+    const result = await requestSignupOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function signupVerify(request, response) {
+    const result = await verifySignupOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function signupComplete(request, response) {
+    const { admin, token } = await completeOtpSignup(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.status(201).json({
+        message: 'Admin account created.',
+        user: admin.toPublic(),
+    })
 }

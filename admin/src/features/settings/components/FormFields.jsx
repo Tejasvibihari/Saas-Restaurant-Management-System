@@ -273,7 +273,7 @@ export function SegmentedField({ form, path, label, hint, options, className }) 
 export function ColorField({ form, path, label, hint, presets = [], className }) {
   const id = useId();
   const { value, error, changed, onValue } = useBound(form, path);
-  const safeHex = /^#[0-9a-fA-F]{6}$/.test(String(value)) ? value : "#8ab4ff";
+  const safeHex = /^#[0-9a-fA-F]{6}$/.test(String(value)) ? value : "#165823";
 
   return (
     <Shell id={id} label={label} hint={hint} error={error} changed={changed} className={className}>
