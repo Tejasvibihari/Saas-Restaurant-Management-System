@@ -6,6 +6,7 @@ import LoginPage from "./features/auth/pages/LoginPage";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
 import PlansPage from "./features/plans/pages/PlansPage";
 import SettingPage from "./features/settings/pages/SettingPage";
+import UsersPage from "./features/users/pages/UsersPage";
 import AdminLayout from "./layouts/AdminLayout";
 import ConfirmProvider from "./components/ui/ConfirmProvider";
 import ToastProvider from "./components/ui/ToastProvider";
@@ -17,6 +18,7 @@ const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
   "/features": <FeaturesPage />,
   "/plans": <PlansPage />,
+  "/users": <UsersPage />,
   "/settings": <SettingPage />,
 };
 
