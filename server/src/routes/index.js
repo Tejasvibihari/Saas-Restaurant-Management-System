@@ -1,0 +1,26 @@
+import express from 'express'
+import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
+import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
+import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
+import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
+import superFeaturesRoutes from '../modules/superAdmin/features/superFeatures.routes.js'
+import superPlansRoutes from '../modules/superAdmin/plans/superPlans.routes.js'
+import superSettingsRoutes from '../modules/superAdmin/settings/superSettings.routes.js'
+import superUsersRoutes from '../modules/superAdmin/users/superUsers.routes.js'
+
+const router = express.Router()
+
+router.use('/admin/auth', adminAuthRoutes)
+router.use('/admin/onboarding', adminOnboardingRoutes)
+router.use('/admin/settings', adminSettingsRoutes)
+router.use('/super-admin/auth', superAuthRoutes)
+router.use('/super-admin/settings', superSettingsRoutes)
+router.use('/super-admin/features', superFeaturesRoutes)
+router.use('/super-admin/plans', superPlansRoutes)
+router.use('/super-admin/users', superUsersRoutes)
+
+router.get('/health', (request, response) => {
+    response.json({ status: 'ok' })
+})
+
+export default router

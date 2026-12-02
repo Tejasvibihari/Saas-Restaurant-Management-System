@@ -1,0 +1,364 @@
+{
+    "features": [
+        {
+            "key": "dine_in",
+            "name": "Dine-in",
+            "description": "Take orders from customers seated inside the restaurant.",
+            "category": "service",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "takeaway",
+            "name": "Takeaway",
+            "description": "Let customers order ahead and pick the food up at the branch.",
+            "category": "service",
+            "valueType": "boolean",
+            "sortOrder": 20
+        },
+        {
+            "key": "delivery",
+            "name": "Delivery",
+            "description": "Deliver orders to the customer's address.",
+            "category": "service",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "max_branches",
+            "name": "Number of branches",
+            "description": "How many branches one restaurant owner can run under a single account.",
+            "category": "branch",
+            "valueType": "limit",
+            "unit": "branches",
+            "sortOrder": 10
+        },
+        {
+            "key": "shared_menu",
+            "name": "Shared menu across branches",
+            "description": "Maintain one menu centrally and use it in several branches.",
+            "category": "branch",
+            "valueType": "boolean",
+            "sortOrder": 20
+        },
+        {
+            "key": "branch_specific_menu",
+            "name": "Separate menu per branch",
+            "description": "Each branch keeps its own independent menu.",
+            "category": "branch",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "branch_menu_overrides",
+            "name": "Per-branch price and availability",
+            "description": "Keep a shared menu but change price or availability for individual branches.",
+            "category": "branch",
+            "valueType": "boolean",
+            "dependsOn": [
+                "shared_menu"
+            ],
+            "sortOrder": 40
+        },
+        {
+            "key": "branch_admins",
+            "name": "Branch managers",
+            "description": "Create a separate manager login for each branch.",
+            "category": "branch",
+            "valueType": "boolean",
+            "sortOrder": 50
+        },
+        {
+            "key": "max_menu_items",
+            "name": "Menu items",
+            "description": "Maximum number of menu items per restaurant (or per branch with separate menus).",
+            "category": "menu",
+            "valueType": "limit",
+            "unit": "items",
+            "sortOrder": 10
+        },
+        {
+            "key": "item_variants_addons",
+            "name": "Variants and add-ons",
+            "description": "Sizes, variants, add-ons and modifiers on menu items.",
+            "category": "menu",
+            "valueType": "boolean",
+            "sortOrder": 20
+        },
+        {
+            "key": "qr_menu",
+            "name": "QR code menu",
+            "description": "Digital menu customers open by scanning a QR code.",
+            "category": "menu",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "time_based_menus",
+            "name": "Time-based menus",
+            "description": "Show menus or items only during set hours, such as breakfast or lunch.",
+            "category": "menu",
+            "valueType": "boolean",
+            "sortOrder": 40
+        },
+        {
+            "key": "max_orders_per_month",
+            "name": "Orders per month",
+            "description": "Maximum number of orders processed per month.",
+            "category": "orders",
+            "valueType": "limit",
+            "unit": "orders",
+            "sortOrder": 10
+        },
+        {
+            "key": "table_management",
+            "name": "Table management",
+            "description": "Floor plan, table status and table-wise ordering.",
+            "category": "orders",
+            "valueType": "boolean",
+            "dependsOn": [
+                "dine_in"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "kitchen_display",
+            "name": "Kitchen display",
+            "description": "Live order screen for the kitchen.",
+            "category": "orders",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "takeaway_scheduling",
+            "name": "Scheduled pickup",
+            "description": "Customers choose a pickup time when ordering takeaway.",
+            "category": "orders",
+            "valueType": "boolean",
+            "dependsOn": [
+                "takeaway"
+            ],
+            "sortOrder": 40
+        },
+        {
+            "key": "delivery_zones",
+            "name": "Delivery zones and charges",
+            "description": "Define delivery areas, minimum order values and delivery charges.",
+            "category": "orders",
+            "valueType": "boolean",
+            "dependsOn": [
+                "delivery"
+            ],
+            "sortOrder": 50
+        },
+        {
+            "key": "delivery_tracking",
+            "name": "Delivery tracking",
+            "description": "Track the delivery status of each order.",
+            "category": "orders",
+            "valueType": "boolean",
+            "dependsOn": [
+                "delivery"
+            ],
+            "sortOrder": 60
+        },
+        {
+            "key": "online_payments",
+            "name": "Online payments",
+            "description": "Accept card, UPI and wallet payments through a payment gateway.",
+            "category": "payments",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "split_bills",
+            "name": "Split bills",
+            "description": "Split a table's bill between guests.",
+            "category": "payments",
+            "valueType": "boolean",
+            "dependsOn": [
+                "dine_in"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "tax_invoicing",
+            "name": "Tax invoices",
+            "description": "Generate GST/VAT-compliant invoices and tax summaries.",
+            "category": "payments",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "discounts_coupons",
+            "name": "Discounts and coupons",
+            "description": "Create discount rules and coupon codes.",
+            "category": "payments",
+            "valueType": "boolean",
+            "sortOrder": 40
+        },
+        {
+            "key": "max_staff",
+            "name": "Staff accounts",
+            "description": "Maximum number of staff logins.",
+            "category": "staff",
+            "valueType": "limit",
+            "unit": "staff accounts",
+            "sortOrder": 10
+        },
+        {
+            "key": "role_permissions",
+            "name": "Role-based permissions",
+            "description": "Control what each staff role can see and do.",
+            "category": "staff",
+            "valueType": "boolean",
+            "sortOrder": 20
+        },
+        {
+            "key": "inventory_management",
+            "name": "Inventory management",
+            "description": "Track ingredient and stock levels.",
+            "category": "inventory",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "low_stock_alerts",
+            "name": "Low stock alerts",
+            "description": "Get notified when stock runs low.",
+            "category": "inventory",
+            "valueType": "boolean",
+            "dependsOn": [
+                "inventory_management"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "customer_database",
+            "name": "Customer database",
+            "description": "Keep customer profiles and order history.",
+            "category": "customers",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "loyalty_program",
+            "name": "Loyalty program",
+            "description": "Reward repeat customers with points.",
+            "category": "customers",
+            "valueType": "boolean",
+            "dependsOn": [
+                "customer_database"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "feedback_reviews",
+            "name": "Customer feedback",
+            "description": "Collect ratings and feedback after an order.",
+            "category": "customers",
+            "valueType": "boolean",
+            "sortOrder": 30
+        },
+        {
+            "key": "sms_notifications",
+            "name": "SMS notifications",
+            "description": "Send order updates and offers by SMS.",
+            "category": "marketing",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "whatsapp_notifications",
+            "name": "WhatsApp notifications",
+            "description": "Send order updates and offers on WhatsApp.",
+            "category": "marketing",
+            "valueType": "boolean",
+            "sortOrder": 20
+        },
+        {
+            "key": "basic_reports",
+            "name": "Basic reports",
+            "description": "Daily and monthly sales summaries.",
+            "category": "reports",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "advanced_reports",
+            "name": "Advanced reports",
+            "description": "Item-wise, category-wise and staff-wise analytics.",
+            "category": "reports",
+            "valueType": "boolean",
+            "dependsOn": [
+                "basic_reports"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "multi_branch_reports",
+            "name": "Consolidated branch reports",
+            "description": "Compare and combine reports across all branches.",
+            "category": "reports",
+            "valueType": "boolean",
+            "dependsOn": [
+                "basic_reports"
+            ],
+            "sortOrder": 30
+        },
+        {
+            "key": "data_export",
+            "name": "Data export",
+            "description": "Export reports and records to CSV or Excel.",
+            "category": "reports",
+            "valueType": "boolean",
+            "sortOrder": 40
+        },
+        {
+            "key": "api_access",
+            "name": "API access",
+            "description": "Programmatic access to the restaurant's data.",
+            "category": "integrations",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "custom_branding",
+            "name": "Custom branding",
+            "description": "Use the restaurant's own logo and colours on customer pages.",
+            "category": "branding",
+            "valueType": "boolean",
+            "sortOrder": 10
+        },
+        {
+            "key": "custom_domain",
+            "name": "Custom domain",
+            "description": "Serve the ordering site from the restaurant's own domain.",
+            "category": "branding",
+            "valueType": "boolean",
+            "dependsOn": [
+                "custom_branding"
+            ],
+            "sortOrder": 20
+        },
+        {
+            "key": "remove_platform_branding",
+            "name": "Remove platform branding",
+            "description": "Hide the platform's name and logo from customer pages.",
+            "category": "branding",
+            "valueType": "boolean",
+            "dependsOn": [
+                "custom_branding"
+            ],
+            "sortOrder": 30
+        },
+        {
+            "key": "priority_support",
+            "name": "Priority support",
+            "description": "Faster responses from the support team.",
+            "category": "support",
+            "valueType": "boolean",
+            "sortOrder": 10
+        }
+    ]
+}

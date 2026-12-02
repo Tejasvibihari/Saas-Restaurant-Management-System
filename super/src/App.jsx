@@ -1,21 +1,49 @@
+import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
+import { NAV_ITEMS } from "./config/navigation";
+import DashboardPage from "./features/admin/pages/DashboardPage";
+import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
+import LoginPage from "./features/auth/pages/LoginPage";
+import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
+import PlansPage from "./features/plans/pages/PlansPage";
+import SettingPage from "./features/settings/pages/SettingPage";
+import UsersPage from "./features/users/pages/UsersPage";
+import AdminLayout from "./layouts/AdminLayout";
+import ConfirmProvider from "./components/ui/ConfirmProvider";
+import ToastProvider from "./components/ui/ToastProvider";
+import ThemeProvider from "./theme/ThemeProvider";
+
+// Map a path to its real page. Anything not listed here gets a
+// "coming soon" placeholder, so every sidebar item already works.
+const PAGE_ELEMENTS = {
+  "/dashboard": <DashboardPage />,
+  "/features": <FeaturesPage />,
+  "/plans": <PlansPage />,
+  "/users": <UsersPage />,
+  "/settings": <SettingPage />,
+};
+
+const adminRoutes = NAV_ITEMS.map((item) => ({
+  path: item.to,
+  element: PAGE_ELEMENTS[item.to] ?? <PagePlaceholder item={item} />,
+}));
+
+const router = createBrowserRouter([
+  { path: "/", element: <Navigate to="/login" replace /> },
+  { path: "/login", element: <LoginPage /> },
+  { element: <AdminLayout />, children: adminRoutes },
+  { path: "*", element: <Navigate to="/login" replace /> },
+]);
+
 function App() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-slate-100">
-      <section className="w-full max-w-xl rounded-3xl border border-slate-800 bg-slate-900 p-10 shadow-2xl shadow-black/30">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-indigo-400">
-          Restaurant Management System
-        </p>
-        <h1 className="text-4xl font-bold tracking-tight">Super workspace</h1>
-        <p className="mt-4 leading-7 text-slate-400">
-          Your React app is ready. Start building the super administrator
-          experience here.
-        </p>
-        <div className="mt-8 inline-flex rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300">
-          React + Tailwind CSS
-        </div>
-      </section>
-    </main>
-  )
+    <ThemeProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </ToastProvider>
+    </ThemeProvider>
+  );
 }
 
-export default App
+export default App;

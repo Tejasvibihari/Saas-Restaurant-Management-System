@@ -1,0 +1,126 @@
+import { adminClientUrl } from '../../../config/env.js'
+import {
+    authenticateAdmin,
+    authenticateWithGoogle,
+    buildGoogleOAuthUrl,
+    completeOtpSignup,
+    exchangeGoogleCode,
+    registerAdmin,
+    requestSignupOtp,
+    verifySignupOtp,
+} from './adminAuth.service.js'
+
+const AUTH_COOKIE = 'adminToken'
+const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000
+
+function setAuthCookie(response, token) {
+    response.cookie(AUTH_COOKIE, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: TOKEN_MAX_AGE,
+        path: '/',
+    })
+}
+
+function clearAuthCookie(response) {
+    response.clearCookie(AUTH_COOKIE, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+    })
+}
+
+function sanitizeRedirect(raw) {
+    if (typeof raw !== 'string') return '/'
+    const trimmed = raw.trim()
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/'
+    return trimmed
+}
+
+export async function signUp(request, response) {
+    const { admin, token } = await registerAdmin(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.status(201).json({
+        message: 'Admin account created.',
+        user: admin.toPublic(),
+    })
+}
+
+export async function login(request, response) {
+    const { admin, token } = await authenticateAdmin(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.json({
+        message: 'Login successful.',
+        user: admin.toPublic(),
+    })
+}
+
+export async function googleAuth(request, response) {
+    const { admin, token, isNew } = await authenticateWithGoogle(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.status(isNew ? 201 : 200).json({
+        message: isNew ? 'Admin account created with Google.' : 'Google login successful.',
+        user: admin.toPublic(),
+    })
+}
+
+export async function googleRedirect(request, response) {
+    const redirect = sanitizeRedirect(request.query.redirect)
+    const url = buildGoogleOAuthUrl(redirect)
+    response.redirect(url)
+}
+
+export async function googleCallback(request, response) {
+    const { code, state, error } = request.query
+    const redirect = sanitizeRedirect(state)
+
+    if (error || typeof code !== 'string' || !code) {
+        return response.redirect(
+            `${adminClientUrl}/login?error=${encodeURIComponent('Google sign-in was cancelled.')}`,
+        )
+    }
+
+    try {
+        const { token } = await exchangeGoogleCode(code)
+        setAuthCookie(response, token)
+        return response.redirect(`${adminClientUrl}${redirect}`)
+    } catch (err) {
+        return response.redirect(
+            `${adminClientUrl}/login?error=${encodeURIComponent(err.message || 'Google sign-in failed.')}`,
+        )
+    }
+}
+
+export async function logout(_request, response) {
+    clearAuthCookie(response)
+    response.json({ message: 'Logged out.' })
+}
+
+export async function me(request, response) {
+    response.json({ user: request.admin.toPublic() })
+}
+
+export async function signupOtp(request, response) {
+    const result = await requestSignupOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function signupVerify(request, response) {
+    const result = await verifySignupOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function signupComplete(request, response) {
+    const { admin, token } = await completeOtpSignup(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.status(201).json({
+        message: 'Admin account created.',
+        user: admin.toPublic(),
+    })
+}
