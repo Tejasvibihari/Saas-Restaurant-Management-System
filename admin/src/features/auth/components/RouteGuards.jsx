@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import Spinner from "../../../components/ui/Spinner";
 import needsOnboarding from "../../onboarding/lib/needsOnboarding";
 import useAuth from "../hooks/useAuth";
+import { canAccessPath } from "../permissions";
 
 function FullPageSpinner() {
   return (
@@ -29,6 +30,10 @@ export function ProtectedRoute() {
 
   if (needsOnboarding(user)) {
     return <Navigate to="/onboarding" replace />;
+  }
+
+  if (!canAccessPath(user, location.pathname)) {
+    return <Navigate to="/" replace />;
   }
 
   return <Outlet />;

@@ -8,12 +8,18 @@ import {
 import LoginPage from "./features/auth/pages/LoginPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
+import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
+import StaffPage from "./features/staff/pages/StaffPage";
+import TablesPage from "./features/tables/pages/TablesPage";
 import AdminLayout from "./layouts/AdminLayout";
 
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
+  "/tables": <TablesPage />,
+  "/menu": <MenuPage />,
+  "/staff": <StaffPage />,
   "/settings": <SettingsPage />,
 };
 

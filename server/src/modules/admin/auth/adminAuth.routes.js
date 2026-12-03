@@ -1,6 +1,6 @@
 import express from 'express'
 import rateLimit from 'express-rate-limit'
-import { requireAdmin } from '../../../middleware/requireAdmin.js'
+import { requireSession } from '../../../middleware/requireAdmin.js'
 import {
     googleAuth,
     googleCallback,
@@ -12,6 +12,7 @@ import {
     signupComplete,
     signupOtp,
     signupVerify,
+    staffLogin,
 } from './adminAuth.controller.js'
 
 const router = express.Router()
@@ -29,10 +30,11 @@ router.post('/signup/otp', authRateLimit, signupOtp)
 router.post('/signup/verify', authRateLimit, signupVerify)
 router.post('/signup/complete', authRateLimit, signupComplete)
 router.post('/login', authRateLimit, login)
+router.post('/staff-login', authRateLimit, staffLogin)
 router.post('/google', authRateLimit, googleAuth)
 router.get('/google', googleRedirect)
 router.get('/google/callback', googleCallback)
 router.post('/logout', logout)
-router.get('/me', requireAdmin, me)
+router.get('/me', requireSession, me)
 
 export default router

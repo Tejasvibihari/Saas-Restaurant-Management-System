@@ -1,7 +1,10 @@
 import express from 'express'
 import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
+import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
 import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
+import adminStaffRoutes from '../modules/admin/staff/adminStaff.routes.js'
+import adminTablesRoutes from '../modules/admin/tables/adminTables.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
 import superFeaturesRoutes from '../modules/superAdmin/features/superFeatures.routes.js'
 import superPlansRoutes from '../modules/superAdmin/plans/superPlans.routes.js'
@@ -10,14 +13,21 @@ import superUsersRoutes from '../modules/superAdmin/users/superUsers.routes.js'
 
 const router = express.Router()
 
-router.use('/admin/auth', adminAuthRoutes)
-router.use('/admin/onboarding', adminOnboardingRoutes)
-router.use('/admin/settings', adminSettingsRoutes)
+
 router.use('/super-admin/auth', superAuthRoutes)
 router.use('/super-admin/settings', superSettingsRoutes)
 router.use('/super-admin/features', superFeaturesRoutes)
 router.use('/super-admin/plans', superPlansRoutes)
 router.use('/super-admin/users', superUsersRoutes)
+
+// Admin Routes 
+router.use('/admin/auth', adminAuthRoutes)
+router.use('/admin/menu', adminMenuRoutes)
+router.use('/admin/onboarding', adminOnboardingRoutes)
+router.use('/admin/settings', adminSettingsRoutes)
+router.use('/admin/staff', adminStaffRoutes)
+router.use('/admin/tables', adminTablesRoutes)
+
 
 router.get('/health', (request, response) => {
     response.json({ status: 'ok' })

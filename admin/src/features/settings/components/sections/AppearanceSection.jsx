@@ -4,12 +4,12 @@ import BentoCard from "../BentoCard";
 import {
   ColorField,
   FieldGrid,
+  LogoField,
   NumberField,
   SegmentedField,
   SelectField,
   SubHeading,
   SwitchField,
-  TextField,
   ToggleGrid,
   WaveGradientField,
 } from "../FormFields";
@@ -164,17 +164,35 @@ export default function AppearanceSection({ form, changes, className }) {
           />
         </ToggleGrid>
         <FieldGrid className="mt-4">
-          <TextField
+          <LogoField
             form={form}
-            path="appearance.logoUrl"
-            label="Brand logo URL"
-            placeholder="https://example.com/logo.png"
+            path="appearance.squareLogoUrl"
+            label="Square logo (1:1)"
+            ratio="1:1"
+            hint="Used for app icons, sidebar badge, and receipts."
           />
-          <TextField
+          <LogoField
+            form={form}
+            path="appearance.horizontalLogoUrl"
+            label="Horizontal logo"
+            ratio="16:9"
+            hint="Wide landscape format for navbar headers, menus, and banners."
+          />
+          <LogoField
+            form={form}
+            path="appearance.iconLogoUrl"
+            label="Icon only (1:1)"
+            ratio="1:1"
+            outputSize={512}
+            hint="Compact mark without text for collapsed sidebar and badges."
+          />
+          <LogoField
             form={form}
             path="appearance.faviconUrl"
-            label="Favicon URL"
-            placeholder="https://example.com/favicon.ico"
+            label="Browser favicon (1:1)"
+            ratio="1:1"
+            outputSize={256}
+            hint="Small 1:1 icon shown in browser tabs."
           />
         </FieldGrid>
       </div>

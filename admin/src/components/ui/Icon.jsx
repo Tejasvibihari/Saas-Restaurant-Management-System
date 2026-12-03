@@ -162,6 +162,18 @@ const ICONS = {
       <path d="M4 21c.8-4 3.8-6 8-6s7.2 2 8 6" />
     </>
   ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v5M12 16.5v.5" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4M12 8.5v.5" />
+    </>
+  ),
 };
 
 export default function Icon({ name, className = "size-5", ...rest }) {

@@ -8,11 +8,13 @@ import {
     jwtSecret,
 } from '../../../config/env.js'
 import Admin from '../../../models/admin/admin.model.js'
-import AdminSetting from '../../../models/admin/adminSetting.model.js'
+import BranchManager from '../../../models/admin/branchManager.model.js'
+import BranchStaff from '../../../models/admin/branchStaff.model.js'
 import SignupOtp from '../../../models/admin/signupOtp.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { HttpError } from '../../../utils/http.js'
+import { getAdminSettings } from '../settings/adminSettings.service.js'
 
 const SALT_ROUNDS = 12
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -117,7 +119,7 @@ export async function registerAdmin({ name, email, password }) {
         ...(subscription ? { subscription } : {}),
     })
 
-    await AdminSetting.getForAdmin(admin._id)
+    await getAdminSettings(admin._id)
 
     return { admin, token: createToken(admin) }
 }
@@ -252,7 +254,7 @@ async function upsertGoogleAdmin(profile) {
         ...(subscription ? { subscription } : {}),
     })
 
-    await AdminSetting.getForAdmin(admin._id)
+    await getAdminSettings(admin._id)
 
     return { admin, token: createToken(admin), isNew: true }
 }
@@ -311,6 +313,92 @@ export async function exchangeGoogleCode(code) {
     })
 
     return upsertGoogleAdmin(profile)
+}
+
+/* -------------------------------------------------------------------
+   Staff & Branch Manager Mobile + PIN Login
+-------------------------------------------------------------------- */
+
+export async function authenticateStaffOrManager({ phone, pin }) {
+    ensureJwtSecret()
+    const cleanedPhone =
+        typeof phone === 'string' ? phone.trim().replace(/\s+/g, '') : ''
+    if (!cleanedPhone || !PHONE_PATTERN.test(cleanedPhone)) {
+        throw new HttpError(400, 'Enter a valid mobile number.')
+    }
+
+    const cleanedPin = typeof pin === 'string' ? pin.trim() : ''
+    if (!/^\d{6}$/.test(cleanedPin)) {
+        throw new HttpError(400, 'Enter your 6-digit login PIN.')
+    }
+
+    // Check BranchStaff first, then BranchManager
+    const staff = await BranchStaff.findOne({ phone: cleanedPhone }).select('+pinHash')
+    if (staff) {
+        if (staff.status === 'suspended' || staff.status === 'inactive') {
+            throw new HttpError(403, 'Your staff account is inactive or suspended.')
+        }
+        if (!staff.pinHash || !(await bcrypt.compare(cleanedPin, staff.pinHash))) {
+            throw new HttpError(401, 'Invalid mobile number or PIN.')
+        }
+        staff.lastLoginAt = new Date()
+        await staff.save()
+
+        const token = jwt.sign(
+            {
+                role: staff.role,
+                userType: 'staff',
+                adminId: String(staff.adminId),
+                branchId: String(staff.branchId),
+            },
+            jwtSecret,
+            { subject: staff.id, expiresIn: '7d' },
+        )
+
+        return {
+            user: { ...staff.toPublic(), userType: 'staff' },
+            token,
+        }
+    }
+
+    const manager = await BranchManager.findOne({
+        phone: cleanedPhone,
+        inviteStatus: { $ne: 'revoked' },
+    }).select('+pinHash')
+    if (manager) {
+        if (manager.status === 'suspended') {
+            throw new HttpError(403, 'Your manager account is suspended.')
+        }
+        if (!manager.pinHash || !(await bcrypt.compare(cleanedPin, manager.pinHash))) {
+            throw new HttpError(401, 'Invalid mobile number or PIN.')
+        }
+        manager.lastLoginAt = new Date()
+        manager.status = 'active'
+        manager.inviteStatus = 'accepted'
+        await manager.save()
+
+        const token = jwt.sign(
+            {
+                role: manager.role,
+                userType: 'branch_manager',
+                adminId: String(manager.adminId),
+                branchId: String(manager.branchId),
+            },
+            jwtSecret,
+            { subject: manager.id, expiresIn: '7d' },
+        )
+
+        return {
+            user: {
+                ...manager.toPublic(),
+                userType: 'branch_manager',
+                permissions: ['*'],
+            },
+            token,
+        }
+    }
+
+    throw new HttpError(401, 'Invalid mobile number or PIN.')
 }
 
 /* -------------------------------------------------------------------
@@ -487,7 +575,7 @@ export async function completeOtpSignup({
     })
 
     await Promise.all([
-        AdminSetting.getForAdmin(admin._id),
+        getAdminSettings(admin._id),
         SignupOtp.deleteMany({ type: normalized.type, value: normalized.value }),
     ])
 

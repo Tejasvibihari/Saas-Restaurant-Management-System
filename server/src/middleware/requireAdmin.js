@@ -1,6 +1,8 @@
 import jwt from 'jsonwebtoken'
 import { jwtSecret } from '../config/env.js'
 import Admin from '../models/admin/admin.model.js'
+import BranchManager from '../models/admin/branchManager.model.js'
+import BranchStaff from '../models/admin/branchStaff.model.js'
 
 const AUTH_COOKIE = 'adminToken'
 
@@ -27,52 +29,144 @@ function getAuthToken(request) {
     }
 }
 
-export async function requireAdmin(request, response, next) {
+async function resolveSession(request, response) {
     const token = getAuthToken(request)
     if (!token) {
-        return response.status(401).json({ message: 'Authentication required.' })
+        response.status(401).json({ message: 'Authentication required.' })
+        return null
     }
 
     if (typeof jwtSecret !== 'string' || Buffer.byteLength(jwtSecret) < 32) {
-        return response
-            .status(503)
-            .json({ message: 'Authentication is not configured.' })
+        response.status(503).json({ message: 'Authentication is not configured.' })
+        return null
     }
 
     let payload
     try {
         payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] })
     } catch {
-        return response
+        response
             .status(401)
             .json({ message: 'Your session is invalid or has expired.' })
+        return null
     }
 
     if (
         typeof payload !== 'object' ||
-        payload.role !== 'admin' ||
         typeof payload.sub !== 'string' ||
         typeof payload.exp !== 'number' ||
         !/^[a-f\d]{24}$/i.test(payload.sub)
     ) {
-        return response
+        response
             .status(401)
             .json({ message: 'Your session is invalid or has expired.' })
+        return null
     }
 
-    const admin = await Admin.findById(payload.sub)
-    if (!admin || admin.role !== 'admin') {
-        return response
-            .status(401)
-            .json({ message: 'Your session is invalid or has expired.' })
+    const userType = payload.userType || 'admin'
+
+    if (userType === 'admin' && payload.role === 'admin') {
+        const admin = await Admin.findById(payload.sub)
+        if (!admin || admin.role !== 'admin') {
+            response
+                .status(401)
+                .json({ message: 'Your session is invalid or has expired.' })
+            return null
+        }
+        if (admin.status === 'suspended') {
+            response.status(403).json({ message: 'Your account has been suspended.' })
+            return null
+        }
+        return {
+            userType: 'admin',
+            admin,
+            authUser: { ...admin.toPublic(), userType: 'admin' },
+            permissions: ['*'],
+            branchId: null,
+        }
     }
 
-    if (admin.status === 'suspended') {
+    if (userType === 'branch_manager') {
+        const manager = await BranchManager.findById(payload.sub)
+        if (!manager || manager.status === 'suspended') {
+            response
+                .status(401)
+                .json({ message: 'Your session is invalid or has expired.' })
+            return null
+        }
+        const admin = await Admin.findById(manager.adminId)
+        if (!admin || admin.status === 'suspended') {
+            response.status(403).json({ message: 'Owner account is unavailable.' })
+            return null
+        }
+        return {
+            userType: 'branch_manager',
+            admin,
+            authUser: {
+                ...manager.toPublic(),
+                userType: 'branch_manager',
+                permissions: ['*'],
+            },
+            permissions: ['*'],
+            branchId: manager.branchId,
+        }
+    }
+
+    if (userType === 'staff') {
+        const staff = await BranchStaff.findById(payload.sub)
+        if (!staff || staff.status === 'suspended' || staff.status === 'inactive') {
+            response
+                .status(401)
+                .json({ message: 'Your session is invalid or has expired.' })
+            return null
+        }
+        const admin = await Admin.findById(staff.adminId)
+        if (!admin || admin.status === 'suspended') {
+            response.status(403).json({ message: 'Owner account is unavailable.' })
+            return null
+        }
+        return {
+            userType: 'staff',
+            admin,
+            authUser: {
+                ...staff.toPublic(),
+                userType: 'staff',
+            },
+            permissions: staff.permissions ?? [],
+            branchId: staff.branchId,
+        }
+    }
+
+    response.status(401).json({ message: 'Your session is invalid or has expired.' })
+    return null
+}
+
+/** Allows any authenticated Owner, Branch Manager, or Branch Staff. */
+export async function requireSession(request, response, next) {
+    const session = await resolveSession(request, response)
+    if (!session) return undefined
+
+    request.admin = session.admin
+    request.authUser = session.authUser
+    request.userType = session.userType
+    request.branchId = session.branchId
+    request.permissions = session.permissions
+    return next()
+}
+
+/** Strictly requires the Restaurant Owner (Admin) account. */
+export async function requireAdmin(request, response, next) {
+    const session = await resolveSession(request, response)
+    if (!session) return undefined
+
+    if (session.userType !== 'admin') {
         return response
             .status(403)
-            .json({ message: 'Your account has been suspended.' })
+            .json({ message: 'Only the restaurant owner can access this section.' })
     }
 
-    request.admin = admin
+    request.admin = session.admin
+    request.authUser = session.authUser
+    request.userType = session.userType
     return next()
 }

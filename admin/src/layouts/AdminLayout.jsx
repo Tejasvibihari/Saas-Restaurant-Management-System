@@ -27,9 +27,11 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const { setTheme } = useTheme();
 
-  // Hydrate saved primaryColor, wave config, and theme from MongoDB on login.
+  const isOwner = user?.userType === "admin" || (!user?.userType && user?.role === "admin");
+
+  // Hydrate saved primaryColor, wave config, and theme from MongoDB on owner login.
   useEffect(() => {
-    if (!user?.id) return undefined;
+    if (!user?.id || !isOwner) return undefined;
     let cancelled = false;
     apiClient
       .get("/api/v1/admin/settings")
@@ -42,13 +44,20 @@ export default function AdminLayout() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, setTheme]);
+  }, [user?.id, isOwner, setTheme]);
+
+  const roleDisplay =
+    user?.userType === "branch_manager"
+      ? "Branch Manager"
+      : user?.userType === "staff"
+        ? (user.role || "Staff").replace("_", " ")
+        : "Owner";
 
   const currentUser = user
     ? {
-        name: user.name || user.email || "Restaurant Admin",
-        role: "Owner",
-        email: user.email || "",
+        name: user.name || user.email || user.phone || "Restaurant Admin",
+        role: roleDisplay,
+        email: user.email || user.phone || "",
         avatarUrl: user.avatarUrl || "",
       }
     : FALLBACK_USER;

@@ -67,6 +67,14 @@ const branchSchema = new Schema(
             enum: ["active", "inactive"],
             default: "active",
         },
+
+        /* Geo-fencing for Dine-in QR orders */
+        geofence: {
+            enabled: { type: Boolean, default: false },
+            latitude: { type: Number, default: null },
+            longitude: { type: Number, default: null },
+            radiusMeters: { type: Number, min: 10, max: 5000, default: 100 },
+        },
     },
     {
         timestamps: true,

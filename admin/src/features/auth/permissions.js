@@ -1,0 +1,32 @@
+const ROUTE_PERMISSIONS = {
+  "/": null, // Dashboard visible to all signed-in roles
+  "/orders": ["orders.view", "orders.create", "orders.update_status", "kitchen.kds"],
+  "/tables": ["tables.manage"],
+  "/menu": ["menu.view", "menu.availability"],
+  "/inventory": ["inventory.view", "inventory.update"],
+  "/staff": ["staff.view", "staff.manage"],
+  "/reports": "__manager_or_owner__",
+  "/settings": "__owner_only__",
+};
+
+export function canAccessPath(user, pathname) {
+  if (!user) return false;
+  const userType = user.userType || (user.role === "admin" ? "admin" : "staff");
+  if (userType === "admin") return true;
+
+  const matchedKey = Object.keys(ROUTE_PERMISSIONS).find((key) =>
+    key === "/" ? pathname === "/" : pathname === key || pathname.startsWith(`${key}/`),
+  );
+
+  if (!matchedKey) return true;
+  const rule = ROUTE_PERMISSIONS[matchedKey];
+
+  if (rule === null) return true;
+  if (rule === "__owner_only__") return false;
+  if (rule === "__manager_or_owner__") return userType === "branch_manager";
+
+  if (userType === "branch_manager") return true;
+
+  const perms = Array.isArray(user.permissions) ? user.permissions : [];
+  return rule.some((p) => perms.includes(p));
+}

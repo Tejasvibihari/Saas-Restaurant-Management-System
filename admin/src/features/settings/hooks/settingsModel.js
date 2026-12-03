@@ -23,6 +23,9 @@ export const DEFAULTS = {
     sidebarCollapsed: false,
     compactMode: false,
     logoUrl: "",
+    squareLogoUrl: "",
+    horizontalLogoUrl: "",
+    iconLogoUrl: "",
     faviconUrl: "",
   },
   general: {

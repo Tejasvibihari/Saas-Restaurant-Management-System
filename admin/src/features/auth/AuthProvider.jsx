@@ -38,6 +38,16 @@ export default function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const staffLogin = useCallback(async ({ phone, pin }) => {
+    const data = await apiClient.post("/api/v1/admin/auth/staff-login", {
+      phone,
+      pin,
+    });
+    setUser(data.user);
+    setStatus("authenticated");
+    return data.user;
+  }, []);
+
   const signup = useCallback(async ({ name, email, password }) => {
     const data = await apiClient.post("/api/v1/admin/auth/signup", {
       name,
@@ -83,13 +93,14 @@ export default function AuthProvider({ children }) {
       status,
       isAuthenticated: status === "authenticated",
       login,
+      staffLogin,
       signup,
       loginWithGoogle,
       logout,
       refresh,
       applyUser,
     }),
-    [user, status, login, signup, loginWithGoogle, logout, refresh, applyUser],
+    [user, status, login, staffLogin, signup, loginWithGoogle, logout, refresh, applyUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
