@@ -11,10 +11,12 @@ import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
 import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
+import TablesPage from "./features/tables/pages/TablesPage";
 import AdminLayout from "./layouts/AdminLayout";
 
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
+  "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/settings": <SettingsPage />,
 };
