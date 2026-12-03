@@ -11,8 +11,8 @@ import { UPLOADS_ROOT } from './src/services/upload.service.js'
 const app = express()
 
 app.use(corsMiddleware)
-app.use(bodyParser.json({ limit: '2mb' }))
-app.use(bodyParser.urlencoded({ extended: false, limit: '2mb' }))
+app.use(bodyParser.json({ limit: '15mb' }))
+app.use(bodyParser.urlencoded({ extended: false, limit: '15mb' }))
 
 app.use('/uploads', express.static(UPLOADS_ROOT))
 app.use('/api/v1', routes)
@@ -32,7 +32,8 @@ app.use((error, request, response, next) => {
     }
 
     const statusCode = error.statusCode ?? error.status
-    if (statusCode >= 400 && statusCode < 500) {
+    if (statusCode >= 400 && statusCode < 600) {
+        if (statusCode >= 500) console.error('Upstream/service error:', error)
         return response.status(statusCode).json({ message: error.message })
     }
 

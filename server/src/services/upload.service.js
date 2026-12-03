@@ -59,6 +59,52 @@ export async function saveBase64Image(dataUrl, { folder = 'general', prefix = 'i
 }
 
 /**
+ * Downloads a remote http(s) image and saves it locally into `server/uploads/<folder>/`.
+ * Returns `/uploads/...` on success, or `null` if the remote fetch fails.
+ */
+export async function saveRemoteImage(imageUrl, { folder = 'general', prefix = 'img' } = {}) {
+    if (typeof imageUrl !== 'string' || !/^https?:\/\//i.test(imageUrl.trim())) {
+        return null
+    }
+
+    try {
+        const res = await fetch(imageUrl.trim(), {
+            signal: AbortSignal.timeout(8000),
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+        })
+        if (!res.ok) return null
+
+        const contentType = (res.headers.get('content-type') || '')
+            .split(';')[0]
+            .trim()
+            .toLowerCase()
+        const ext = MIME_TO_EXT[contentType]
+        if (!ext) return null
+
+        const arrayBuf = await res.arrayBuffer()
+        const buffer = Buffer.from(arrayBuf)
+        if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+            return null
+        }
+
+        const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '')
+        const targetDir = path.resolve(UPLOADS_ROOT, safeFolder)
+        if (!targetDir.startsWith(UPLOADS_ROOT)) return null
+
+        await fs.mkdir(targetDir, { recursive: true })
+
+        const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'img'
+        const filename = `${safePrefix}-${crypto.randomUUID()}.${ext}`
+        await fs.writeFile(path.join(targetDir, filename), buffer)
+
+        const urlFolder = safeFolder ? `${safeFolder.replace(/\\/g, '/')}/` : ''
+        return `/uploads/${urlFolder}${filename}`
+    } catch {
+        return null
+    }
+}
+
+/**
  * Deletes a previously uploaded `/uploads/...` file from disk.
  * Ignores external URLs and missing files.
  */

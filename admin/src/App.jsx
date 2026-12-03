@@ -8,12 +8,14 @@ import {
 import LoginPage from "./features/auth/pages/LoginPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
+import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import AdminLayout from "./layouts/AdminLayout";
 
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
+  "/menu": <MenuPage />,
   "/settings": <SettingsPage />,
 };
 

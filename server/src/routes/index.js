@@ -1,5 +1,6 @@
 import express from 'express'
 import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
+import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
 import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
@@ -19,6 +20,7 @@ router.use('/super-admin/users', superUsersRoutes)
 
 // Admin Routes 
 router.use('/admin/auth', adminAuthRoutes)
+router.use('/admin/menu', adminMenuRoutes)
 router.use('/admin/onboarding', adminOnboardingRoutes)
 router.use('/admin/settings', adminSettingsRoutes)
 
