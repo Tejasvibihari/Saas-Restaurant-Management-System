@@ -8,11 +8,11 @@ import {
     jwtSecret,
 } from '../../../config/env.js'
 import Admin from '../../../models/admin/admin.model.js'
-import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import SignupOtp from '../../../models/admin/signupOtp.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { HttpError } from '../../../utils/http.js'
+import { getAdminSettings } from '../settings/adminSettings.service.js'
 
 const SALT_ROUNDS = 12
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -117,7 +117,7 @@ export async function registerAdmin({ name, email, password }) {
         ...(subscription ? { subscription } : {}),
     })
 
-    await AdminSetting.getForAdmin(admin._id)
+    await getAdminSettings(admin._id)
 
     return { admin, token: createToken(admin) }
 }
@@ -252,7 +252,7 @@ async function upsertGoogleAdmin(profile) {
         ...(subscription ? { subscription } : {}),
     })
 
-    await AdminSetting.getForAdmin(admin._id)
+    await getAdminSettings(admin._id)
 
     return { admin, token: createToken(admin), isNew: true }
 }
@@ -487,7 +487,7 @@ export async function completeOtpSignup({
     })
 
     await Promise.all([
-        AdminSetting.getForAdmin(admin._id),
+        getAdminSettings(admin._id),
         SignupOtp.deleteMany({ type: normalized.type, value: normalized.value }),
     ])
 

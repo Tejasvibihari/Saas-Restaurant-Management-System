@@ -10,14 +10,18 @@ import superUsersRoutes from '../modules/superAdmin/users/superUsers.routes.js'
 
 const router = express.Router()
 
-router.use('/admin/auth', adminAuthRoutes)
-router.use('/admin/onboarding', adminOnboardingRoutes)
-router.use('/admin/settings', adminSettingsRoutes)
+
 router.use('/super-admin/auth', superAuthRoutes)
 router.use('/super-admin/settings', superSettingsRoutes)
 router.use('/super-admin/features', superFeaturesRoutes)
 router.use('/super-admin/plans', superPlansRoutes)
 router.use('/super-admin/users', superUsersRoutes)
+
+// Admin Routes 
+router.use('/admin/auth', adminAuthRoutes)
+router.use('/admin/onboarding', adminOnboardingRoutes)
+router.use('/admin/settings', adminSettingsRoutes)
+
 
 router.get('/health', (request, response) => {
     response.json({ status: 'ok' })

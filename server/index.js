@@ -6,13 +6,15 @@ import { port } from './src/config/env.js'
 import corsMiddleware from './src/config/cors.js'
 import connectDatabase from './src/config/database.js'
 import routes from './src/routes/index.js'
+import { UPLOADS_ROOT } from './src/services/upload.service.js'
 
 const app = express()
 
 app.use(corsMiddleware)
-app.use(bodyParser.json({ limit: '1mb' }))
-app.use(bodyParser.urlencoded({ extended: false, limit: '1mb' }))
+app.use(bodyParser.json({ limit: '2mb' }))
+app.use(bodyParser.urlencoded({ extended: false, limit: '2mb' }))
 
+app.use('/uploads', express.static(UPLOADS_ROOT))
 app.use('/api/v1', routes)
 app.use((error, request, response, next) => {
     if (response.headersSent) {

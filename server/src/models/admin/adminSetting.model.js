@@ -1,36 +1,14 @@
 import mongoose from "mongoose";
-import { flattenToDotPaths } from "../superAdmin/superSetting.model.js";
 
 /**
- * AdminSetting: per-admin configuration for the restaurant owner's dashboard
- * and default preferences across their branches.
+ * AdminSetting: per-admin configuration schema for the restaurant owner's
+ * dashboard and default preferences across their branches.
  *
  * Exactly ONE document exists per Admin (keyed by unique `adminId`).
- *
- * Usage
- *   const settings = await AdminSetting.getForAdmin(adminId);
- *   await AdminSetting.updateForAdmin(adminId, {
- *       appearance: { primaryColor: "#ff6b6b", waveColor: "#4ecdc4" },
- *   });
+ * All query, validation, and update logic lives in `adminSettings.service.js`.
  */
 
 const { Schema } = mongoose;
-
-const SECTIONS = [
-    "appearance",
-    "general",
-    "notifications",
-    "operations",
-    "security",
-    "billing",
-];
-
-const isPlainObject = (value) =>
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    !(value instanceof Date) &&
-    !(value instanceof mongoose.Types.ObjectId);
 
 const adminSettingSchema = new Schema(
     {
@@ -82,6 +60,9 @@ const adminSettingSchema = new Schema(
             sidebarCollapsed: { type: Boolean, default: false },
             compactMode: { type: Boolean, default: false },
             logoUrl: { type: String },
+            squareLogoUrl: { type: String, default: "" },
+            horizontalLogoUrl: { type: String, default: "" },
+            iconLogoUrl: { type: String, default: "" },
             faviconUrl: { type: String },
         },
 
@@ -139,46 +120,6 @@ const adminSettingSchema = new Schema(
         collection: "admin_settings",
     },
 );
-
-/* -------------------------------------------------------------------
-   Statics
--------------------------------------------------------------------- */
-
-/** Returns the settings document for an admin, creating defaults on first use. */
-adminSettingSchema.statics.getForAdmin = function getForAdmin(adminId) {
-    return this.findOneAndUpdate(
-        { adminId },
-        { $setOnInsert: { adminId } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
-    );
-};
-
-/**
- * Partially updates an admin's settings. Only passed fields are modified.
- *
- * @param {string|mongoose.Types.ObjectId} adminId
- * @param {object} patch e.g. { appearance: { primaryColor: "#ff6b6b" } }
- */
-adminSettingSchema.statics.updateForAdmin = function updateForAdmin(adminId, patch) {
-    const clean = {};
-    for (const section of SECTIONS) {
-        if (isPlainObject(patch?.[section])) clean[section] = patch[section];
-    }
-
-    return this.findOneAndUpdate(
-        { adminId },
-        {
-            $set: flattenToDotPaths(clean),
-            $setOnInsert: { adminId },
-        },
-        {
-            new: true,
-            upsert: true,
-            setDefaultsOnInsert: true,
-            runValidators: true,
-        },
-    );
-};
 
 /* -------------------------------------------------------------------
    Instance methods

@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useId, useState } from "react";
+import ImageUpload from "../../../components/ui/ImageUpload";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
 import Icon from "../../../components/ui/Icon";
 import Pressable from "../../../components/ui/Pressable";
@@ -419,6 +420,46 @@ export function WaveGradientField({ form, className }) {
           </div>
         </div>
       </div>
+    </Shell>
+  );
+}
+
+/**
+ * Settings-bound wrapper around the reusable <ImageUpload /> cropper component.
+ */
+export function LogoField({
+  form,
+  path,
+  label,
+  hint,
+  ratio = "1:1",
+  outputSize = 800,
+  className,
+}) {
+  const id = useId();
+  const { value, error, changed, onValue } = useBound(form, path);
+  const [uploadError, setUploadError] = useState("");
+  const displayError = uploadError || error;
+
+  return (
+    <Shell
+      id={id}
+      label={label}
+      hint={hint}
+      error={displayError}
+      changed={changed}
+      className={className}
+    >
+      <ImageUpload
+        id={id}
+        value={value}
+        onChange={onValue}
+        ratio={ratio}
+        label={label}
+        outputSize={outputSize}
+        invalid={Boolean(displayError)}
+        onError={setUploadError}
+      />
     </Shell>
   );
 }

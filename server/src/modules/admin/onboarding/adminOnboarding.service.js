@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
-import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import { HttpError } from '../../../utils/http.js'
+import { updateAdminSettings } from '../settings/adminSettings.service.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -285,7 +285,7 @@ export async function saveThemeStep(admin, body = {}) {
         appearancePatch.primaryColor = body.primaryColor.trim()
     }
 
-    await AdminSetting.updateForAdmin(admin._id, { appearance: appearancePatch })
+    await updateAdminSettings(admin._id, { appearance: appearancePatch })
 
     if (!admin.onboarding) admin.onboarding = {}
     admin.onboarding.currentStep = 'completed'
