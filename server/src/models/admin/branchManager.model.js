@@ -49,6 +49,10 @@ const branchManagerSchema = new Schema(
             type: String,
             select: false,
         },
+        pinHash: {
+            type: String,
+            select: false,
+        },
         role: {
             type: String,
             enum: ["branch_manager"],

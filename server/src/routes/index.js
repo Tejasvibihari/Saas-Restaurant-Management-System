@@ -3,6 +3,7 @@ import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
 import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
 import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
+import adminStaffRoutes from '../modules/admin/staff/adminStaff.routes.js'
 import adminTablesRoutes from '../modules/admin/tables/adminTables.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
 import superFeaturesRoutes from '../modules/superAdmin/features/superFeatures.routes.js'
@@ -24,6 +25,7 @@ router.use('/admin/auth', adminAuthRoutes)
 router.use('/admin/menu', adminMenuRoutes)
 router.use('/admin/onboarding', adminOnboardingRoutes)
 router.use('/admin/settings', adminSettingsRoutes)
+router.use('/admin/staff', adminStaffRoutes)
 router.use('/admin/tables', adminTablesRoutes)
 
 

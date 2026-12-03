@@ -1,6 +1,8 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { APP_NAME, APP_ROLE } from "../../config/brand";
 import { NAV_GROUPS } from "../../config/navigation";
+import useAuth from "../../features/auth/hooks/useAuth";
+import { canAccessPath } from "../../features/auth/permissions";
 import cx from "../../lib/cx";
 import BrandLogo from "../ui/BrandLogo";
 import Icon from "../ui/Icon";
@@ -69,6 +71,12 @@ export default function Sidebar({
   mobileOpen,
   onCloseMobile,
 }) {
+  const { user } = useAuth();
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => canAccessPath(user, item.to)),
+  })).filter((group) => group.items.length > 0);
+
   return (
     <>
       {/* Mobile overlay */}
@@ -117,7 +125,7 @@ export default function Sidebar({
 
         {/* Navigation */}
         <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4">
-          {NAV_GROUPS.map((group, index) => (
+          {visibleGroups.map((group, index) => (
             <div key={group.label} className="space-y-1">
               {/* Group heading, or a thin divider when collapsed */}
               <p

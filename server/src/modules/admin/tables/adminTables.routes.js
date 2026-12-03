@@ -1,5 +1,5 @@
 import express from 'express'
-import { requireAdmin } from '../../../middleware/requireAdmin.js'
+import { requireSession } from '../../../middleware/requireAdmin.js'
 import {
     bulkCreateTables,
     bulkDeleteTables,
@@ -13,7 +13,7 @@ import {
 
 const router = express.Router()
 
-router.use(requireAdmin)
+router.use(requireSession)
 
 router.get('/', getOverview)
 router.post('/', createTable)

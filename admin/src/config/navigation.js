@@ -49,9 +49,9 @@ export const NAV_GROUPS = [
     items: [
       {
         to: "/staff",
-        label: "Staff",
+        label: "Branches & Staff",
         icon: "users",
-        description: "Team members, roles, and shift permissions.",
+        description: "Branches, 1-to-1 managers, team roles, and permissions.",
       },
       {
         to: "/reports",

@@ -1,6 +1,7 @@
 import { adminClientUrl } from '../../../config/env.js'
 import {
     authenticateAdmin,
+    authenticateStaffOrManager,
     authenticateWithGoogle,
     buildGoogleOAuthUrl,
     completeOtpSignup,
@@ -102,7 +103,17 @@ export async function logout(_request, response) {
 }
 
 export async function me(request, response) {
-    response.json({ user: request.admin.toPublic() })
+    response.json({ user: request.authUser ?? request.admin.toPublic() })
+}
+
+export async function staffLogin(request, response) {
+    const { user, token } = await authenticateStaffOrManager(request.body ?? {})
+    setAuthCookie(response, token)
+
+    response.json({
+        message: 'Login successful.',
+        user,
+    })
 }
 
 export async function signupOtp(request, response) {

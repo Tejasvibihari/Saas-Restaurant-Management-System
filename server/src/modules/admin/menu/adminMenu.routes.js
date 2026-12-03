@@ -1,5 +1,5 @@
 import express from 'express'
-import { requireAdmin } from '../../../middleware/requireAdmin.js'
+import { requireSession } from '../../../middleware/requireAdmin.js'
 import {
     bulkDeleteItems,
     bulkImport,
@@ -19,7 +19,7 @@ import {
 
 const router = express.Router()
 
-router.use(requireAdmin)
+router.use(requireSession)
 
 router.get('/categories', getCategories)
 router.post('/categories', createCategory)

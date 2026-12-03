@@ -1,4 +1,6 @@
 import Admin from '../../../models/admin/admin.model.js'
+import Feature from '../../../models/superAdmin/features.model.js'
+import Plan from '../../../models/superAdmin/plans.model.js'
 import {
     assertObjectId,
     escapeRegExp,
@@ -148,6 +150,111 @@ export async function updateUserStatus(id, status) {
     if (!admin) {
         throw new HttpError(404, 'User not found.')
     }
+
+    return admin.toPublic()
+}
+
+const VALID_BILLING_CYCLES = ['free', 'monthly', 'yearly']
+
+export async function updateUserSubscription(id, body = {}) {
+    assertObjectId(id, 'user id')
+    const admin = await Admin.findById(id)
+    if (!admin) {
+        throw new HttpError(404, 'User not found.')
+    }
+
+    const nextSub = {
+        planId: admin.subscription?.planId ?? null,
+        planName: admin.subscription?.planName ?? '',
+        planSlug: admin.subscription?.planSlug ?? '',
+        billingCycle: admin.subscription?.billingCycle ?? 'free',
+        status: admin.subscription?.status ?? 'none',
+        trialEndsAt: admin.subscription?.trialEndsAt ?? null,
+        currentPeriodStart: admin.subscription?.currentPeriodStart ?? null,
+        currentPeriodEnd: admin.subscription?.currentPeriodEnd ?? null,
+        features: admin.subscription?.features?.map((f) => f.toObject()) ?? [],
+    }
+
+    if (body.planId !== undefined) {
+        if (body.planId === null || body.planId === '') {
+            nextSub.planId = null
+            nextSub.planName = ''
+            nextSub.planSlug = ''
+        } else {
+            assertObjectId(body.planId, 'planId')
+            const plan = await Plan.findById(body.planId).populate('features.feature')
+            if (!plan) throw new HttpError(404, 'Selected plan not found.')
+
+            nextSub.planId = plan._id
+            nextSub.planName = plan.name
+            nextSub.planSlug = plan.slug
+
+            // If caller didn't send custom features, apply the plan's features
+            if (!Array.isArray(body.features)) {
+                nextSub.features = plan.features
+                    .filter((item) => item.feature?.key)
+                    .map((item) => ({
+                        featureId: item.feature._id,
+                        key: item.feature.key,
+                        name: item.feature.name ?? '',
+                        valueType: item.feature.valueType ?? 'boolean',
+                        enabled: Boolean(item.enabled),
+                        limit: item.limit ?? null,
+                    }))
+            }
+        }
+    }
+
+    if (body.status !== undefined) {
+        if (!VALID_SUBSCRIPTION_STATUSES.includes(body.status)) {
+            throw new HttpError(400, 'Invalid subscription status.')
+        }
+        nextSub.status = body.status
+    }
+
+    if (body.billingCycle !== undefined) {
+        if (!VALID_BILLING_CYCLES.includes(body.billingCycle)) {
+            throw new HttpError(400, 'Invalid billing cycle.')
+        }
+        nextSub.billingCycle = body.billingCycle
+    }
+
+    if (Array.isArray(body.features)) {
+        const featureIds = body.features
+            .map((f) => f?.featureId)
+            .filter((fid) => typeof fid === 'string' && /^[a-f\d]{24}$/i.test(fid))
+        const dbFeatures = await Feature.find({ _id: { $in: featureIds } }).lean()
+        const featureMap = new Map(dbFeatures.map((f) => [String(f._id), f]))
+
+        const normalized = []
+        const seen = new Set()
+        for (const item of body.features) {
+            if (!item || typeof item !== 'object') continue
+            const dbFeat = featureMap.get(String(item.featureId))
+            if (!dbFeat || seen.has(String(dbFeat._id))) continue
+            seen.add(String(dbFeat._id))
+
+            const limit =
+                dbFeat.valueType === 'limit'
+                    ? item.limit === null || item.limit === '' || item.limit === undefined
+                        ? null
+                        : Math.max(0, parseInt(item.limit, 10) || 0)
+                    : null
+
+            normalized.push({
+                featureId: dbFeat._id,
+                key: dbFeat.key,
+                name: dbFeat.name,
+                valueType: dbFeat.valueType,
+                enabled: Boolean(item.enabled),
+                limit,
+            })
+        }
+        nextSub.features = normalized
+    }
+
+    admin.subscription = nextSub
+    await admin.save()
 
     return admin.toPublic()
 }

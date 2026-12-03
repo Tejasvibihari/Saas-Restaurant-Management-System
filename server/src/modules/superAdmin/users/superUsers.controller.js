@@ -17,3 +17,11 @@ export async function updateUserStatus(request, response) {
     )
     response.json({ message: 'User status updated.', user })
 }
+
+export async function updateUserSubscription(request, response) {
+    const user = await userService.updateUserSubscription(
+        request.params.id,
+        request.body ?? {},
+    )
+    response.json({ message: 'User plan & features updated.', user })
+}

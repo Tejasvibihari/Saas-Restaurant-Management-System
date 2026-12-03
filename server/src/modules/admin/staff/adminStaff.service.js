@@ -1,0 +1,454 @@
+import crypto from 'node:crypto'
+import bcrypt from 'bcrypt'
+import Branch from '../../../models/admin/branch.model.js'
+import BranchManager from '../../../models/admin/branchManager.model.js'
+import BranchStaff, { STAFF_ROLES } from '../../../models/admin/branchStaff.model.js'
+import {
+    assertObjectId,
+    escapeRegExp,
+    HttpError,
+    parseStringQuery,
+} from '../../../utils/http.js'
+import {
+    ROLE_DEFAULT_PERMISSIONS,
+    sanitizePermissions,
+    STAFF_PERMISSION_CATALOG,
+} from './staffPermissions.js'
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
+const PIN_PATTERN = /^\d{6}$/
+export const DEFAULT_STAFF_PIN = '801109'
+
+function parsePin(rawPin) {
+    if (rawPin === undefined || rawPin === null || rawPin === '') {
+        return DEFAULT_STAFF_PIN
+    }
+    const pin = String(rawPin).trim()
+    if (!PIN_PATTERN.test(pin)) {
+        throw new HttpError(400, 'Login PIN must be exactly 6 digits.')
+    }
+    return pin
+}
+
+function parseContact(contact = {}, { requirePhone = false } = {}) {
+    const rawEmail = typeof contact.email === 'string' ? contact.email.trim().toLowerCase() : ''
+    const rawPhone = typeof contact.phone === 'string' ? contact.phone.trim().replace(/\s+/g, '') : ''
+
+    if (requirePhone && !rawPhone) {
+        throw new HttpError(400, 'Mobile number is required.')
+    }
+    if (!rawEmail && !rawPhone) {
+        throw new HttpError(400, 'Email or mobile number is required.')
+    }
+    if (rawEmail && !EMAIL_PATTERN.test(rawEmail)) {
+        throw new HttpError(400, 'Enter a valid email address.')
+    }
+    if (rawPhone && !PHONE_PATTERN.test(rawPhone)) {
+        throw new HttpError(400, 'Enter a valid mobile number.')
+    }
+
+    return {
+        ...(rawEmail ? { email: rawEmail } : {}),
+        ...(rawPhone ? { phone: rawPhone } : {}),
+    }
+}
+
+async function assertManagerAvailable({ email, phone }, excludeBranchId = null) {
+    const or = []
+    if (email) or.push({ email })
+    if (phone) or.push({ phone })
+    if (or.length === 0) return
+
+    const existing = await BranchManager.findOne({
+        $or: or,
+        ...(excludeBranchId ? { branchId: { $ne: excludeBranchId } } : {}),
+        inviteStatus: { $ne: 'revoked' },
+    })
+    if (existing) {
+        throw new HttpError(
+            409,
+            'This manager is already assigned to another branch. Each manager can manage only one branch.',
+        )
+    }
+}
+
+/* -------------------------------------------------------------------
+   Branches & 1:1 Manager Assignment
+-------------------------------------------------------------------- */
+
+export async function listBranchesWithSummary(adminId) {
+    const [branches, managers, staffCounts] = await Promise.all([
+        Branch.find({ adminId }).sort({ isMainBranch: -1, createdAt: 1 }).lean(),
+        BranchManager.find({ adminId, inviteStatus: { $ne: 'revoked' } }).lean(),
+        BranchStaff.aggregate([
+            { $match: { adminId } },
+            { $group: { _id: '$branchId', count: { $sum: 1 } } },
+        ]),
+    ])
+
+    const managerByBranch = new Map(managers.map((m) => [String(m.branchId), m]))
+    const countByBranch = new Map(staffCounts.map((s) => [String(s._id), s.count]))
+
+    return branches.map((b) => {
+        const mgr = managerByBranch.get(String(b._id))
+        return {
+            ...b,
+            id: b._id,
+            staffCount: countByBranch.get(String(b._id)) ?? 0,
+            manager: mgr
+                ? {
+                      id: mgr._id,
+                      name: mgr.name,
+                      email: mgr.email ?? null,
+                      phone: mgr.phone ?? null,
+                      inviteStatus: mgr.inviteStatus,
+                      status: mgr.status,
+                  }
+                : null,
+        }
+    })
+}
+
+export async function createBranch(admin, body = {}) {
+    const adminId = admin._id
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name || name.length > 120) {
+        throw new HttpError(400, 'Branch name is required (max 120 characters).')
+    }
+
+    const contactNumber =
+        typeof body.contactNumber === 'string' ? body.contactNumber.trim() : ''
+    if (!contactNumber) {
+        throw new HttpError(400, 'Branch contact number is required.')
+    }
+
+    const existingCount = await Branch.countDocuments({ adminId })
+    const maxBranches = admin.getFeatureLimit?.('max_branches')
+    if (typeof maxBranches === 'number' && maxBranches > 0 && existingCount >= maxBranches) {
+        throw new HttpError(
+            403,
+            `Your current plan allows up to ${maxBranches} ${maxBranches === 1 ? 'branch' : 'branches'}. Upgrade your plan to add more.`,
+        )
+    }
+
+    const ownerAlreadyManagesOne = await Branch.exists({
+        adminId,
+        managerType: 'owner',
+    })
+
+    const requestedType = body.managerType === 'owner' ? 'owner' : 'assigned'
+    if (requestedType === 'owner' && ownerAlreadyManagesOne) {
+        throw new HttpError(
+            400,
+            'You already manage another branch. Assign a dedicated branch manager for this branch.',
+        )
+    }
+
+    let contact = null
+    let managerName = ''
+    if (requestedType === 'assigned') {
+        const mgr = body.manager ?? {}
+        managerName = typeof mgr.name === 'string' ? mgr.name.trim() : ''
+        if (!managerName || managerName.length > 100) {
+            throw new HttpError(400, 'Branch manager name is required.')
+        }
+        contact = parseContact(mgr, { requirePhone: true })
+        await assertManagerAvailable(contact)
+    }
+
+    const rawAddr = body.address
+    const address =
+        typeof rawAddr === 'string'
+            ? { fullAddress: rawAddr.trim().slice(0, 400) }
+            : {
+                  fullAddress: String(rawAddr?.fullAddress ?? '').trim().slice(0, 400),
+                  city: String(rawAddr?.city ?? '').trim().slice(0, 80),
+                  country: String(rawAddr?.country ?? '').trim().slice(0, 80),
+              }
+
+    const branch = await Branch.create({
+        adminId,
+        name,
+        isMainBranch: existingCount === 0,
+        address,
+        contactNumber,
+        managerType: requestedType,
+        managerId: null,
+    })
+
+    if (requestedType === 'assigned') {
+        const rawToken = crypto.randomBytes(24).toString('hex')
+        const inviteTokenHash = crypto
+            .createHash('sha256')
+            .update(rawToken)
+            .digest('hex')
+
+        const pinHash = await bcrypt.hash(parsePin(body.manager?.pin), 12)
+        const manager = await BranchManager.create({
+            adminId,
+            branchId: branch._id,
+            name: managerName,
+            ...contact,
+            pinHash,
+            inviteStatus: 'accepted',
+            inviteTokenHash,
+            inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            status: 'active',
+        })
+        branch.managerId = manager._id
+        await branch.save()
+    }
+
+    const list = await listBranchesWithSummary(adminId)
+    return list.find((b) => String(b._id) === String(branch._id))
+}
+
+export async function updateBranchManager(adminId, branchId, body = {}) {
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    const nextType = body.managerType === 'owner' ? 'owner' : 'assigned'
+
+    if (nextType === 'owner') {
+        const ownerManagesOther = await Branch.exists({
+            adminId,
+            managerType: 'owner',
+            _id: { $ne: branch._id },
+        })
+        if (ownerManagesOther) {
+            throw new HttpError(
+                400,
+                'You are already managing another branch. Assign a dedicated manager instead.',
+            )
+        }
+
+        branch.managerType = 'owner'
+        branch.managerId = null
+        await branch.save()
+
+        await BranchManager.updateMany(
+            { adminId, branchId: branch._id, inviteStatus: { $ne: 'revoked' } },
+            { $set: { inviteStatus: 'revoked' } },
+        )
+    } else {
+        const mgr = body.manager ?? {}
+        const managerName = typeof mgr.name === 'string' ? mgr.name.trim() : ''
+        if (!managerName || managerName.length > 100) {
+            throw new HttpError(400, 'Branch manager name is required.')
+        }
+        const contact = parseContact(mgr, { requirePhone: true })
+        await assertManagerAvailable(contact, branch._id)
+
+        const rawToken = crypto.randomBytes(24).toString('hex')
+        const inviteTokenHash = crypto
+            .createHash('sha256')
+            .update(rawToken)
+            .digest('hex')
+        const pinHash = await bcrypt.hash(parsePin(mgr.pin), 12)
+
+        let manager = await BranchManager.findOne({ adminId, branchId: branch._id })
+        if (manager) {
+            manager.name = managerName
+            manager.email = contact.email ?? undefined
+            manager.phone = contact.phone ?? undefined
+            manager.pinHash = pinHash
+            manager.inviteStatus = 'accepted'
+            manager.inviteTokenHash = inviteTokenHash
+            manager.inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+            manager.status = 'active'
+            await manager.save()
+        } else {
+            manager = await BranchManager.create({
+                adminId,
+                branchId: branch._id,
+                name: managerName,
+                ...contact,
+                pinHash,
+                inviteStatus: 'accepted',
+                inviteTokenHash,
+                inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                status: 'active',
+            })
+        }
+
+        branch.managerType = 'assigned'
+        branch.managerId = manager._id
+        await branch.save()
+    }
+
+    const list = await listBranchesWithSummary(adminId)
+    return list.find((b) => String(b._id) === String(branch._id))
+}
+
+export async function deleteBranch(adminId, branchId) {
+    assertObjectId(branchId, 'branchId')
+    const count = await Branch.countDocuments({ adminId })
+    if (count <= 1) {
+        throw new HttpError(400, 'Every restaurant must have at least one branch.')
+    }
+
+    const deleted = await Branch.findOneAndDelete({ _id: branchId, adminId })
+    if (!deleted) throw new HttpError(404, 'Branch not found.')
+
+    await Promise.all([
+        BranchManager.deleteMany({ adminId, branchId }),
+        BranchStaff.deleteMany({ adminId, branchId }),
+    ])
+}
+
+/* -------------------------------------------------------------------
+   Branch-Scoped Staff & Permissions
+-------------------------------------------------------------------- */
+
+export function getStaffMetadata() {
+    return {
+        roles: STAFF_ROLES,
+        permissions: STAFF_PERMISSION_CATALOG,
+        roleDefaults: ROLE_DEFAULT_PERMISSIONS,
+    }
+}
+
+export async function listBranchStaff(adminId, branchId, query = {}) {
+    assertObjectId(branchId, 'branchId')
+    const branchExists = await Branch.exists({ _id: branchId, adminId })
+    if (!branchExists) throw new HttpError(404, 'Branch not found.')
+
+    const search = parseStringQuery(query.search, 'search')
+    const role = parseStringQuery(query.role, 'role')
+    const status = parseStringQuery(query.status, 'status')
+
+    const filter = { adminId, branchId }
+    if (search) {
+        const rx = new RegExp(escapeRegExp(search), 'i')
+        filter.$or = [{ name: rx }, { email: rx }, { phone: rx }]
+    }
+    if (role && role !== 'all') {
+        if (!STAFF_ROLES.includes(role)) {
+            throw new HttpError(400, `Invalid staff role "${role}".`)
+        }
+        filter.role = role
+    }
+    if (status && status !== 'all') {
+        filter.status = status
+    }
+
+    const staff = await BranchStaff.find(filter).sort({ createdAt: -1 })
+    return staff.map((s) => s.toPublic())
+}
+
+export async function createBranchStaff(admin, branchId, body = {}) {
+    const adminId = admin._id
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name || name.length > 100) {
+        throw new HttpError(400, 'Staff member name is required (max 100 characters).')
+    }
+
+    const maxStaff = admin.getFeatureLimit?.('max_staff')
+    if (typeof maxStaff === 'number' && maxStaff > 0) {
+        const totalStaff = await BranchStaff.countDocuments({ adminId })
+        if (totalStaff >= maxStaff) {
+            throw new HttpError(
+                403,
+                `Your current plan allows up to ${maxStaff} staff members.`,
+            )
+        }
+    }
+
+    const contact = parseContact(body, { requirePhone: true })
+    const conflictOr = []
+    if (contact.email) conflictOr.push({ email: contact.email })
+    if (contact.phone) conflictOr.push({ phone: contact.phone })
+    if (await BranchStaff.exists({ $or: conflictOr })) {
+        throw new HttpError(409, 'A staff member with this email or phone already exists.')
+    }
+
+    const role = STAFF_ROLES.includes(body.role) ? body.role : 'waiter'
+    const permissions = sanitizePermissions(role, body.permissions)
+    const pinHash = await bcrypt.hash(parsePin(body.pin), 12)
+
+    const staff = await BranchStaff.create({
+        adminId,
+        branchId: branch._id,
+        name,
+        ...contact,
+        pinHash,
+        role,
+        permissions,
+        employmentType: ['full_time', 'part_time', 'contract'].includes(
+            body.employmentType,
+        )
+            ? body.employmentType
+            : 'full_time',
+        inviteStatus: 'accepted',
+        status: 'active',
+    })
+
+    return staff.toPublic()
+}
+
+export async function updateBranchStaff(adminId, staffId, body = {}) {
+    assertObjectId(staffId, 'staffId')
+    const staff = await BranchStaff.findOne({ _id: staffId, adminId })
+    if (!staff) throw new HttpError(404, 'Staff member not found.')
+
+    if (body.name !== undefined) {
+        const name = typeof body.name === 'string' ? body.name.trim() : ''
+        if (!name || name.length > 100) {
+            throw new HttpError(400, 'Staff name is required.')
+        }
+        staff.name = name
+    }
+
+    if (body.role !== undefined) {
+        if (!STAFF_ROLES.includes(body.role)) {
+            throw new HttpError(400, 'Invalid staff role.')
+        }
+        staff.role = body.role
+    }
+
+    if (body.permissions !== undefined) {
+        staff.permissions = sanitizePermissions(staff.role, body.permissions)
+    }
+
+    if (body.employmentType !== undefined) {
+        if (!['full_time', 'part_time', 'contract'].includes(body.employmentType)) {
+            throw new HttpError(400, 'Invalid employmentType.')
+        }
+        staff.employmentType = body.employmentType
+    }
+
+    if (body.status !== undefined) {
+        if (!['invited', 'active', 'inactive', 'suspended'].includes(body.status)) {
+            throw new HttpError(400, 'Invalid status.')
+        }
+        staff.status = body.status
+    }
+
+    if (body.pin !== undefined && body.pin !== '') {
+        staff.pinHash = await bcrypt.hash(parsePin(body.pin), 12)
+    }
+
+    await staff.save()
+    return staff.toPublic()
+}
+
+export async function deleteBranchStaff(adminId, staffId) {
+    assertObjectId(staffId, 'staffId')
+    const deleted = await BranchStaff.findOneAndDelete({ _id: staffId, adminId })
+    if (!deleted) throw new HttpError(404, 'Staff member not found.')
+}
+
+export async function bulkDeleteBranchStaff(adminId, staffIds) {
+    if (!Array.isArray(staffIds) || staffIds.length === 0) {
+        throw new HttpError(400, 'Select at least one staff member to delete.')
+    }
+    for (const id of staffIds) assertObjectId(id, 'staffId')
+    const res = await BranchStaff.deleteMany({ _id: { $in: staffIds }, adminId })
+    return { deletedCount: res.deletedCount ?? 0 }
+}
