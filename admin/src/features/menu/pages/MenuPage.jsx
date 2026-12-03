@@ -19,6 +19,9 @@ import { getDisplayPricing } from "../menuPricing";
 export default function MenuPage() {
   const confirm = useConfirm();
   const {
+    branches,
+    activeBranchId,
+    selectBranch,
     categories,
     items,
     status,
@@ -144,6 +147,24 @@ export default function MenuPage() {
         description="Build categories, customizable dishes, combo deals, and timed offers."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {branches.length > 1 && (
+              <select
+                value={activeBranchId}
+                onChange={(e) => {
+                  setSelectedCategoryId("all");
+                  setSelectedIds([]);
+                  selectBranch(e.target.value);
+                }}
+                aria-label="Select branch"
+                className="h-9 rounded-full border border-subtle bg-card px-3 text-xs font-medium text-primary outline-none"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} {b.isMainBranch ? "(Main)" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button
               variant="secondary"
               size="sm"

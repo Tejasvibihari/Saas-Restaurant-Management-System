@@ -56,6 +56,7 @@ export default function UsersTable({
   updatingId,
   onSort,
   onView,
+  onEditSubscription,
   onToggleStatus,
 }) {
   return (
@@ -201,6 +202,13 @@ export default function UsersTable({
                         onClick={() => onView(user)}
                       >
                         View
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onEditSubscription(user)}
+                      >
+                        Plan &amp; Features
                       </Button>
                       <Button
                         variant={isSuspended ? "secondary" : "danger"}

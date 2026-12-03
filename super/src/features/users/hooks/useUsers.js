@@ -135,6 +135,32 @@ export default function useUsers() {
     [toast],
   );
 
+  const updateUserSubscription = useCallback(
+    async (userId, payload) => {
+      setUpdatingId(userId);
+      try {
+        const { data } = await axiosClient.patch(
+          `/api/v1/super-admin/users/${userId}/subscription`,
+          payload,
+        );
+        if (data?.user) {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === userId ? data.user : u)),
+          );
+        }
+        toast.success("Plan & features updated.");
+        return data?.user;
+      } catch (err) {
+        const msg = readError(err, "Couldn't update plan & features.");
+        toast.error(msg);
+        throw new Error(msg);
+      } finally {
+        setUpdatingId(null);
+      }
+    },
+    [toast],
+  );
+
   return {
     query,
     users,
@@ -147,5 +173,6 @@ export default function useUsers() {
     toggleSort,
     resetFilters,
     updateUserStatus,
+    updateUserSubscription,
   };
 }

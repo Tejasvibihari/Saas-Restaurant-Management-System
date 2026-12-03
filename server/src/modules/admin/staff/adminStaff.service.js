@@ -14,6 +14,8 @@ import {
     sanitizePermissions,
     STAFF_PERMISSION_CATALOG,
 } from './staffPermissions.js'
+import { copyMenuFromMainBranch } from '../menu/adminMenu.service.js'
+import { bulkCreateTables, createTable } from '../tables/adminTables.service.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
@@ -77,9 +79,10 @@ async function assertManagerAvailable({ email, phone }, excludeBranchId = null) 
    Branches & 1:1 Manager Assignment
 -------------------------------------------------------------------- */
 
-export async function listBranchesWithSummary(adminId) {
+export async function listBranchesWithSummary(adminId, actorBranchId = null) {
+    const branchFilter = actorBranchId ? { adminId, _id: actorBranchId } : { adminId }
     const [branches, managers, staffCounts] = await Promise.all([
-        Branch.find({ adminId }).sort({ isMainBranch: -1, createdAt: 1 }).lean(),
+        Branch.find(branchFilter).sort({ isMainBranch: -1, createdAt: 1 }).lean(),
         BranchManager.find({ adminId, inviteStatus: { $ne: 'revoked' } }).lean(),
         BranchStaff.aggregate([
             { $match: { adminId } },
@@ -200,6 +203,30 @@ export async function createBranch(admin, body = {}) {
         await branch.save()
     }
 
+    if (body.copyMenuFromMainBranch === true) {
+        await copyMenuFromMainBranch(adminId, branch._id)
+    }
+
+    if (body.tables?.enabled) {
+        const count = parseInt(body.tables.count, 10) || 0
+        if (count > 0) {
+            await bulkCreateTables(adminId, {
+                branchId: branch._id,
+                prefix: body.tables.prefix,
+                startNumber: body.tables.startNumber,
+                count,
+                area: body.tables.area,
+                capacity: body.tables.capacity,
+            })
+        }
+        if (body.tables.createTakeaway === true) {
+            await createTable(adminId, {
+                branchId: branch._id,
+                orderType: 'takeaway',
+            })
+        }
+    }
+
     const list = await listBranchesWithSummary(adminId)
     return list.find((b) => String(b._id) === String(branch._id))
 }
@@ -276,6 +303,30 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
         branch.managerType = 'assigned'
         branch.managerId = manager._id
         await branch.save()
+    }
+
+    if (body.copyMenuFromMainBranch === true) {
+        await copyMenuFromMainBranch(adminId, branch._id)
+    }
+
+    if (body.tables?.enabled) {
+        const count = parseInt(body.tables.count, 10) || 0
+        if (count > 0) {
+            await bulkCreateTables(adminId, {
+                branchId: branch._id,
+                prefix: body.tables.prefix,
+                startNumber: body.tables.startNumber,
+                count,
+                area: body.tables.area,
+                capacity: body.tables.capacity,
+            })
+        }
+        if (body.tables.createTakeaway === true) {
+            await createTable(adminId, {
+                branchId: branch._id,
+                orderType: 'takeaway',
+            })
+        }
     }
 
     const list = await listBranchesWithSummary(adminId)

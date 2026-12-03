@@ -10,6 +10,7 @@ import UserDetailModal from "../components/UserDetailModal";
 import UserFilters from "../components/UserFilters";
 import UserPagination from "../components/UserPagination";
 import UsersTable from "../components/UsersTable";
+import UserSubscriptionModal from "../components/UserSubscriptionModal";
 import useUsers from "../hooks/useUsers";
 
 export default function UsersPage() {
@@ -26,9 +27,11 @@ export default function UsersPage() {
     toggleSort,
     resetFilters,
     updateUserStatus,
+    updateUserSubscription,
   } = useUsers();
 
   const [selectedUser, setSelectedUser] = useState(null);
+  const [subModalUser, setSubModalUser] = useState(null);
 
   const handleToggleStatus = async (user) => {
     const isSuspended = user.status === "suspended";
@@ -116,6 +119,7 @@ export default function UsersPage() {
             updatingId={updatingId}
             onSort={toggleSort}
             onView={setSelectedUser}
+            onEditSubscription={setSubModalUser}
             onToggleStatus={handleToggleStatus}
           />
           <UserPagination
@@ -129,6 +133,15 @@ export default function UsersPage() {
         user={selectedUser}
         onClose={() => setSelectedUser(null)}
       />
+
+      {subModalUser && (
+        <UserSubscriptionModal
+          open={Boolean(subModalUser)}
+          user={subModalUser}
+          onClose={() => setSubModalUser(null)}
+          onSave={updateUserSubscription}
+        />
+      )}
     </>
   );
 }

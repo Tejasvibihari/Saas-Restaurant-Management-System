@@ -1,3 +1,4 @@
+import Branch from '../../../models/admin/branch.model.js'
 import MenuCategory from '../../../models/admin/menuCategory.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import {
@@ -67,14 +68,124 @@ async function resolveItemImage(nextUrl, prevUrl) {
 }
 
 /* -------------------------------------------------------------------
+   Branch Resolution & Menu Cloning
+-------------------------------------------------------------------- */
+
+export async function resolveMenuBranch(adminId, requestedBranchId, actorBranchId = null) {
+    const targetId = actorBranchId || requestedBranchId
+    if (targetId) {
+        assertObjectId(String(targetId), 'branchId')
+        const branch = await Branch.findOne({ _id: targetId, adminId })
+        if (!branch) throw new HttpError(404, 'Branch not found.')
+        if (branch.isMainBranch) {
+            await Promise.all([
+                MenuCategory.updateMany({ adminId, branchId: null }, { $set: { branchId: branch._id } }),
+                MenuItem.updateMany({ adminId, branchId: null }, { $set: { branchId: branch._id } }),
+            ])
+        }
+        return branch
+    }
+
+    let branch = await Branch.findOne({ adminId }).sort({ isMainBranch: -1, createdAt: 1 })
+    if (!branch) {
+        branch = await Branch.create({
+            adminId,
+            name: 'Main Branch',
+            isMainBranch: true,
+            contactNumber: '0000000000',
+            managerType: 'owner',
+        })
+    }
+
+    await Promise.all([
+        MenuCategory.updateMany({ adminId, branchId: null }, { $set: { branchId: branch._id } }),
+        MenuItem.updateMany({ adminId, branchId: null }, { $set: { branchId: branch._id } }),
+    ])
+
+    return branch
+}
+
+export async function copyMenuFromMainBranch(adminId, targetBranchId) {
+    const mainBranch = await Branch.findOne({ adminId }).sort({ isMainBranch: -1, createdAt: 1 })
+    if (!mainBranch || String(mainBranch._id) === String(targetBranchId)) {
+        return { categoriesCopied: 0, itemsCopied: 0 }
+    }
+
+    const [sourceCategories, sourceItems] = await Promise.all([
+        MenuCategory.find({
+            adminId,
+            $or: [{ branchId: mainBranch._id }, { branchId: null }],
+        }).lean(),
+        MenuItem.find({
+            adminId,
+            $or: [{ branchId: mainBranch._id }, { branchId: null }],
+        }).lean(),
+    ])
+
+    const catMap = new Map()
+    for (const cat of sourceCategories) {
+        const created = await MenuCategory.create({
+            adminId,
+            branchId: targetBranchId,
+            name: cat.name,
+            slug: cat.slug,
+            description: cat.description ?? '',
+            imageUrl: cat.imageUrl ?? '',
+            sortOrder: cat.sortOrder ?? 0,
+            isActive: cat.isActive !== false,
+        })
+        catMap.set(String(cat._id), created)
+    }
+
+    if (sourceItems.length > 0) {
+        await MenuItem.insertMany(
+            sourceItems.map((it) => {
+                const mappedCat = it.categoryId ? catMap.get(String(it.categoryId)) : null
+                return {
+                    adminId,
+                    branchId: targetBranchId,
+                    categoryId: mappedCat?._id ?? null,
+                    category: mappedCat?.name ?? it.category ?? null,
+                    name: it.name,
+                    description: it.description ?? '',
+                    imageUrl: it.imageUrl ?? '',
+                    foodType: it.foodType ?? 'veg',
+                    price: it.price ?? 0,
+                    prepTimeMinutes: it.prepTimeMinutes ?? 15,
+                    tags: it.tags ?? [],
+                    isFeatured: Boolean(it.isFeatured),
+                    // Independent branch availability: always start available in the new branch
+                    isAvailable: true,
+                    variants: (it.variants ?? []).map((v) => ({
+                        name: v.name,
+                        price: v.price,
+                        isDefault: Boolean(v.isDefault),
+                        isAvailable: true,
+                    })),
+                    customizationGroups: it.customizationGroups ?? [],
+                    isCombo: Boolean(it.isCombo),
+                    comboItems: it.comboItems ?? [],
+                    discount: it.discount ?? { enabled: false },
+                }
+            }),
+        )
+    }
+
+    return {
+        categoriesCopied: sourceCategories.length,
+        itemsCopied: sourceItems.length,
+    }
+}
+
+/* -------------------------------------------------------------------
    Categories
 -------------------------------------------------------------------- */
 
-export async function listCategories(adminId) {
+export async function listCategories(adminId, branchId) {
     const [categories, counts] = await Promise.all([
-        MenuCategory.find({ adminId }).sort({ sortOrder: 1, name: 1 }),
+        MenuCategory.find({ adminId, branchId }).sort({ sortOrder: 1, name: 1 }),
         MenuItem.aggregate([
-            { $match: { adminId } },
+            { $match: { adminId, branchId } },
             { $group: { _id: '$categoryId', count: { $sum: 1 } } },
         ]),
     ])
@@ -86,19 +197,20 @@ export async function listCategories(adminId) {
     }))
 }
 
-export async function createCategory(adminId, body = {}) {
+export async function createCategory(adminId, branchId, body = {}) {
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > 80) {
         throw new HttpError(400, 'Category name is required (max 80 characters).')
     }
 
     const slug = toSlug(name)
-    if (await MenuCategory.exists({ adminId, slug })) {
-        throw new HttpError(409, `Category "${name}" already exists.`)
+    if (await MenuCategory.exists({ adminId, branchId, slug })) {
+        throw new HttpError(409, `Category "${name}" already exists in this branch.`)
     }
 
     const category = await MenuCategory.create({
         adminId,
+        branchId,
         name,
         slug,
         description:
@@ -112,9 +224,13 @@ export async function createCategory(adminId, body = {}) {
     return { ...category.toClient(), itemCount: 0 }
 }
 
-export async function updateCategory(adminId, categoryId, body = {}) {
+export async function updateCategory(adminId, categoryId, body = {}, actorBranchId = null) {
     assertObjectId(categoryId, 'category id')
-    const category = await MenuCategory.findOne({ _id: categoryId, adminId })
+    const category = await MenuCategory.findOne({
+        _id: categoryId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!category) {
         throw new HttpError(404, 'Category not found.')
     }
@@ -128,6 +244,7 @@ export async function updateCategory(adminId, categoryId, body = {}) {
         const slug = toSlug(name)
         const conflict = await MenuCategory.findOne({
             adminId,
+            branchId: category.branchId,
             slug,
             _id: { $ne: category._id },
         })
@@ -168,11 +285,12 @@ export async function updateCategory(adminId, categoryId, body = {}) {
     return { ...category.toClient(), itemCount }
 }
 
-export async function deleteCategory(adminId, categoryId) {
+export async function deleteCategory(adminId, categoryId, actorBranchId = null) {
     assertObjectId(categoryId, 'category id')
     const category = await MenuCategory.findOneAndDelete({
         _id: categoryId,
         adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
     })
     if (!category) {
         throw new HttpError(404, 'Category not found.')
@@ -183,7 +301,7 @@ export async function deleteCategory(adminId, categoryId) {
     )
 }
 
-export async function seedDefaultCategories(adminId) {
+export async function seedDefaultCategories(adminId, branchId) {
     const presets = [
         { name: 'Starter', sortOrder: 1 },
         { name: 'Main Course', sortOrder: 2 },
@@ -196,10 +314,11 @@ export async function seedDefaultCategories(adminId) {
     for (const preset of presets) {
         const slug = toSlug(preset.name)
         await MenuCategory.findOneAndUpdate(
-            { adminId, slug },
+            { adminId, branchId, slug },
             {
                 $setOnInsert: {
                     adminId,
+                    branchId,
                     name: preset.name,
                     slug,
                     sortOrder: preset.sortOrder,
@@ -210,7 +329,7 @@ export async function seedDefaultCategories(adminId) {
         )
     }
 
-    return listCategories(adminId)
+    return listCategories(adminId, branchId)
 }
 
 /* -------------------------------------------------------------------
@@ -322,16 +441,16 @@ function normalizeDiscount(raw) {
     }
 }
 
-async function resolveCategory(adminId, categoryId, categoryName) {
+async function resolveCategory(adminId, branchId, categoryId, categoryName) {
     if (categoryId) {
         assertObjectId(categoryId, 'categoryId')
-        const cat = await MenuCategory.findOne({ _id: categoryId, adminId })
-        if (!cat) throw new HttpError(400, 'Selected category does not exist.')
+        const cat = await MenuCategory.findOne({ _id: categoryId, adminId, branchId })
+        if (!cat) throw new HttpError(400, 'Selected category does not exist in this branch.')
         return { categoryId: cat._id, category: cat.name }
     }
     if (typeof categoryName === 'string' && categoryName.trim()) {
         const trimmed = categoryName.trim().slice(0, 80)
-        const cat = await MenuCategory.findOne({ adminId, slug: toSlug(trimmed) })
+        const cat = await MenuCategory.findOne({ adminId, branchId, slug: toSlug(trimmed) })
         return {
             categoryId: cat?._id ?? null,
             category: cat?.name ?? trimmed,
@@ -340,7 +459,7 @@ async function resolveCategory(adminId, categoryId, categoryName) {
     return { categoryId: null, category: null }
 }
 
-export async function listItems(adminId, query = {}) {
+export async function listItems(adminId, branchId, query = {}) {
     const search = parseStringQuery(query.search, 'search')
     const categoryId = parseStringQuery(query.categoryId, 'categoryId')
     const foodType = parseStringQuery(query.foodType, 'foodType')
@@ -348,7 +467,7 @@ export async function listItems(adminId, query = {}) {
     const hasOffer = parseBooleanQuery(query.hasOffer, 'hasOffer')
     const isAvailable = parseBooleanQuery(query.isAvailable, 'isAvailable')
 
-    const filter = { adminId }
+    const filter = { adminId, branchId }
 
     if (search) {
         const rx = new RegExp(escapeRegExp(search), 'i')
@@ -372,7 +491,7 @@ export async function listItems(adminId, query = {}) {
     return items.map((item) => item.toClient())
 }
 
-export async function createItem(adminId, body = {}) {
+export async function createItem(adminId, branchId, body = {}) {
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > 120) {
         throw new HttpError(400, 'Dish name is required (max 120 characters).')
@@ -392,12 +511,13 @@ export async function createItem(adminId, body = {}) {
         : 'veg'
 
     const [{ categoryId, category }, { imageUrl }] = await Promise.all([
-        resolveCategory(adminId, body.categoryId, body.category),
+        resolveCategory(adminId, branchId, body.categoryId, body.category),
         resolveItemImage(body.imageUrl, ''),
     ])
 
     const item = await MenuItem.create({
         adminId,
+        branchId,
         categoryId,
         category,
         name,
@@ -421,9 +541,13 @@ export async function createItem(adminId, body = {}) {
     return item.toClient()
 }
 
-export async function updateItem(adminId, itemId, body = {}) {
+export async function updateItem(adminId, itemId, body = {}, actorBranchId = null) {
     assertObjectId(itemId, 'item id')
-    const item = await MenuItem.findOne({ _id: itemId, adminId })
+    const item = await MenuItem.findOne({
+        _id: itemId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!item) {
         throw new HttpError(404, 'Menu item not found.')
     }
@@ -480,7 +604,7 @@ export async function updateItem(adminId, itemId, body = {}) {
         item.discount = normalizeDiscount(body.discount)
     }
     if (body.categoryId !== undefined || body.category !== undefined) {
-        const cat = await resolveCategory(adminId, body.categoryId, body.category)
+        const cat = await resolveCategory(adminId, item.branchId, body.categoryId, body.category)
         item.categoryId = cat.categoryId
         item.category = cat.category
     }
@@ -498,9 +622,13 @@ export async function updateItem(adminId, itemId, body = {}) {
     return item.toClient()
 }
 
-export async function deleteItem(adminId, itemId) {
+export async function deleteItem(adminId, itemId, actorBranchId = null) {
     assertObjectId(itemId, 'item id')
-    const item = await MenuItem.findOneAndDelete({ _id: itemId, adminId })
+    const item = await MenuItem.findOneAndDelete({
+        _id: itemId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!item) {
         throw new HttpError(404, 'Menu item not found.')
     }
@@ -509,7 +637,7 @@ export async function deleteItem(adminId, itemId) {
     }
 }
 
-export async function bulkDeleteItems(adminId, itemIds) {
+export async function bulkDeleteItems(adminId, itemIds, actorBranchId = null) {
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
         throw new HttpError(400, 'Select at least one menu item to delete.')
     }
@@ -517,16 +645,18 @@ export async function bulkDeleteItems(adminId, itemIds) {
         assertObjectId(id, 'item id')
     }
 
-    const items = await MenuItem.find({
+    const filter = {
         _id: { $in: itemIds },
         adminId,
-    }).select('imageUrl')
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    }
+    const items = await MenuItem.find(filter).select('imageUrl')
 
     if (items.length === 0) {
         return { deletedCount: 0 }
     }
 
-    await MenuItem.deleteMany({ _id: { $in: itemIds }, adminId })
+    await MenuItem.deleteMany(filter)
 
     const files = items
         .map((it) => it.imageUrl)
@@ -1049,7 +1179,7 @@ export async function extractMenuFromFile(body = {}) {
     }
 }
 
-export async function bulkImportMenu(adminId, body = {}) {
+export async function bulkImportMenu(adminId, branchId, body = {}) {
     const rawCategories = Array.isArray(body.categories) ? body.categories : []
     const rawItems = Array.isArray(body.items) ? body.items : []
 
@@ -1071,10 +1201,11 @@ export async function bulkImportMenu(adminId, body = {}) {
     let importedCategoriesCount = 0
     for (const catName of allCategoryNames) {
         const slug = toSlug(catName)
-        let cat = await MenuCategory.findOne({ adminId, slug })
+        let cat = await MenuCategory.findOne({ adminId, branchId, slug })
         if (!cat) {
             cat = await MenuCategory.create({
                 adminId,
+                branchId,
                 name: catName.slice(0, 80),
                 slug,
                 sortOrder: order++,
@@ -1108,6 +1239,7 @@ export async function bulkImportMenu(adminId, body = {}) {
 
         const created = await MenuItem.create({
             adminId,
+            branchId,
             categoryId: catDoc?._id ?? null,
             category: catDoc?.name ?? catName,
             name: name.slice(0, 120),
@@ -1129,7 +1261,7 @@ export async function bulkImportMenu(adminId, body = {}) {
         createdItems.push(created.toClient())
     }
 
-    const categories = await listCategories(adminId)
+    const categories = await listCategories(adminId, branchId)
     return {
         importedCategoriesCount,
         importedItemsCount: createdItems.length,

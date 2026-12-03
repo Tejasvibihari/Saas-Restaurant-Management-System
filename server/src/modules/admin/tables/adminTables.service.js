@@ -20,10 +20,11 @@ export function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
     return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
 }
 
-async function resolveAdminBranch(adminId, branchId) {
-    if (branchId) {
-        assertObjectId(branchId, 'branchId')
-        const branch = await Branch.findOne({ _id: branchId, adminId })
+async function resolveAdminBranch(adminId, branchId, actorBranchId = null) {
+    const targetBranchId = actorBranchId || branchId
+    if (targetBranchId) {
+        assertObjectId(targetBranchId, 'branchId')
+        const branch = await Branch.findOne({ _id: targetBranchId, adminId })
         if (!branch) throw new HttpError(404, 'Branch not found.')
         return branch
     }
@@ -46,12 +47,14 @@ async function resolveAdminBranch(adminId, branchId) {
     return branch
 }
 
-export async function getTablesOverview(adminId, branchId) {
-    const branches = await Branch.find({ adminId })
-        .sort({ isMainBranch: -1, createdAt: 1 })
-        .lean()
+export async function getTablesOverview(adminId, branchId, actorBranchId = null) {
+    const activeBranch = await resolveAdminBranch(adminId, branchId, actorBranchId)
+    const branches = actorBranchId
+        ? [activeBranch.toObject()]
+        : await Branch.find({ adminId })
+              .sort({ isMainBranch: -1, createdAt: 1 })
+              .lean()
 
-    const activeBranch = await resolveAdminBranch(adminId, branchId)
     const tables = await Table.find({
         adminId,
         branchId: activeBranch._id,
@@ -64,8 +67,8 @@ export async function getTablesOverview(adminId, branchId) {
     }
 }
 
-export async function createTable(adminId, body = {}) {
-    const branch = await resolveAdminBranch(adminId, body.branchId)
+export async function createTable(adminId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, body.branchId, actorBranchId)
     const orderType = body.orderType === 'takeaway' ? 'takeaway' : 'dine_in'
 
     let tableNumber = 'TAKEAWAY'
@@ -118,8 +121,8 @@ export async function createTable(adminId, body = {}) {
     return table.toClient()
 }
 
-export async function bulkCreateTables(adminId, body = {}) {
-    const branch = await resolveAdminBranch(adminId, body.branchId)
+export async function bulkCreateTables(adminId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, body.branchId, actorBranchId)
     const prefix = String(body.prefix ?? 'T-').trim().toUpperCase().slice(0, 12)
     const startNumber = Math.max(1, parseInt(body.startNumber, 10) || 1)
     const count = Math.min(50, Math.max(1, parseInt(body.count, 10) || 5))
@@ -156,9 +159,13 @@ export async function bulkCreateTables(adminId, body = {}) {
     return created
 }
 
-export async function updateTable(adminId, tableId, body = {}) {
+export async function updateTable(adminId, tableId, body = {}, actorBranchId = null) {
     assertObjectId(tableId, 'table id')
-    const table = await Table.findOne({ _id: tableId, adminId })
+    const table = await Table.findOne({
+        _id: tableId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!table) throw new HttpError(404, 'Table not found.')
 
     if (body.tableNumber !== undefined && table.orderType === 'dine_in') {
@@ -204,25 +211,33 @@ export async function updateTable(adminId, tableId, body = {}) {
     return table.toClient()
 }
 
-export async function deleteTable(adminId, tableId) {
+export async function deleteTable(adminId, tableId, actorBranchId = null) {
     assertObjectId(tableId, 'table id')
-    const table = await Table.findOneAndDelete({ _id: tableId, adminId })
+    const table = await Table.findOneAndDelete({
+        _id: tableId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!table) throw new HttpError(404, 'Table not found.')
 }
 
-export async function bulkDeleteTables(adminId, tableIds) {
+export async function bulkDeleteTables(adminId, tableIds, actorBranchId = null) {
     if (!Array.isArray(tableIds) || tableIds.length === 0) {
         throw new HttpError(400, 'Select at least one table to delete.')
     }
     for (const id of tableIds) {
         assertObjectId(id, 'table id')
     }
-    const result = await Table.deleteMany({ _id: { $in: tableIds }, adminId })
+    const result = await Table.deleteMany({
+        _id: { $in: tableIds },
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     return { deletedCount: result.deletedCount ?? 0 }
 }
 
-export async function updateBranchGeofence(adminId, branchId, body = {}) {
-    const branch = await resolveAdminBranch(adminId, branchId)
+export async function updateBranchGeofence(adminId, branchId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
     const enabled = Boolean(body.enabled)
     const radiusMeters = Math.min(
         5000,

@@ -108,7 +108,7 @@ async function resolveSession(request, response) {
                 permissions: ['*'],
             },
             permissions: ['*'],
-            branchId: manager.branchId,
+            branchId: manager.branchId ? String(manager.branchId) : null,
         }
     }
 
@@ -133,7 +133,7 @@ async function resolveSession(request, response) {
                 userType: 'staff',
             },
             permissions: staff.permissions ?? [],
-            branchId: staff.branchId,
+            branchId: staff.branchId ? String(staff.branchId) : null,
         }
     }
 

@@ -60,8 +60,8 @@ const menuCategorySchema = new Schema(
     },
 );
 
-menuCategorySchema.index({ adminId: 1, slug: 1 }, { unique: true });
-menuCategorySchema.index({ adminId: 1, sortOrder: 1, name: 1 });
+menuCategorySchema.index({ adminId: 1, branchId: 1, slug: 1 }, { unique: true });
+menuCategorySchema.index({ adminId: 1, branchId: 1, sortOrder: 1, name: 1 });
 
 menuCategorySchema.methods.toClient = function toClient() {
     return {

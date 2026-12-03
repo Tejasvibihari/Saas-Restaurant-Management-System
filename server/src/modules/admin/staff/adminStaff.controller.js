@@ -1,7 +1,22 @@
 import * as staffService from './adminStaff.service.js'
+import { HttpError } from '../../../utils/http.js'
+
+function getActorBranchId(request) {
+    return request.userType !== 'admin' ? request.branchId : null
+}
+
+function assertActorBranchAccess(request, branchId) {
+    const actorBranchId = getActorBranchId(request)
+    if (actorBranchId && String(actorBranchId) !== String(branchId)) {
+        throw new HttpError(403, 'You can only manage your assigned branch.')
+    }
+}
 
 export async function getBranches(request, response) {
-    const branches = await staffService.listBranchesWithSummary(request.admin._id)
+    const branches = await staffService.listBranchesWithSummary(
+        request.admin._id,
+        getActorBranchId(request),
+    )
     response.json({
         branches,
         metadata: staffService.getStaffMetadata(),
@@ -28,6 +43,7 @@ export async function deleteBranch(request, response) {
 }
 
 export async function getBranchStaff(request, response) {
+    assertActorBranchAccess(request, request.params.branchId)
     const staff = await staffService.listBranchStaff(
         request.admin._id,
         request.params.branchId,
@@ -37,6 +53,7 @@ export async function getBranchStaff(request, response) {
 }
 
 export async function createBranchStaff(request, response) {
+    assertActorBranchAccess(request, request.params.branchId)
     const staff = await staffService.createBranchStaff(
         request.admin,
         request.params.branchId,
