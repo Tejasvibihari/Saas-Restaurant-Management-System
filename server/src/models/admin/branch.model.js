@@ -75,6 +75,16 @@ const branchSchema = new Schema(
             longitude: { type: Number, default: null },
             radiusMeters: { type: Number, min: 10, max: 5000, default: 100 },
         },
+
+        /* Per-branch customer QR menu color palette */
+        customerTheme: {
+            preset: { type: String, trim: true, maxlength: 40, default: "classic" },
+            primaryColor: { type: String, trim: true, maxlength: 20, default: "#165823" },
+            secondaryColor: { type: String, trim: true, maxlength: 20, default: "#f59e0b" },
+            backgroundColor: { type: String, trim: true, maxlength: 20, default: "#f8fafc" },
+            surfaceColor: { type: String, trim: true, maxlength: 20, default: "#ffffff" },
+            textColor: { type: String, trim: true, maxlength: 20, default: "#0f172a" },
+        },
     },
     {
         timestamps: true,

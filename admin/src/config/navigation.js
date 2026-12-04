@@ -54,6 +54,12 @@ export const NAV_GROUPS = [
         description: "Branches, 1-to-1 managers, team roles, and permissions.",
       },
       {
+        to: "/branch-theme",
+        label: "Branch Theme",
+        icon: "palette",
+        description: "Customize customer QR menu color palettes per branch or with AI.",
+      },
+      {
         to: "/reports",
         label: "Reports",
         icon: "reports",

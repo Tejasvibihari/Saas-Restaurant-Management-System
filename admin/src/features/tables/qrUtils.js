@@ -1,9 +1,15 @@
 import JSZip from "jszip";
 import QRCode from "qrcode";
 
-const CUSTOMER_BASE =
-  import.meta.env.VITE_CUSTOMER_APP_URL ??
-  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+const CUSTOMER_BASE = (
+  import.meta.env.VITE_CUSTOMER_URL ||
+  import.meta.env.VITE_CUSTOMER_APP_URL ||
+  "http://localhost:5175"
+).trim();
+
+export function getCustomerBaseUrl() {
+  return CUSTOMER_BASE.replace(/\/$/, "");
+}
 
 export function buildTableMenuUrl(table) {
   const params = new URLSearchParams({
@@ -12,7 +18,7 @@ export function buildTableMenuUrl(table) {
     table: table.tableNumber,
     token: table.qrToken,
   });
-  return `${CUSTOMER_BASE.replace(/\/$/, "")}/menu?${params.toString()}`;
+  return `${getCustomerBaseUrl()}/menu?${params.toString()}`;
 }
 
 export async function generateQrDataUrl(url, size = 240) {

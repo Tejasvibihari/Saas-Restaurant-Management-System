@@ -5,9 +5,11 @@ import {
     bulkDeleteTables,
     createTable,
     deleteTable,
+    generateThemeAi,
     getOverview,
     updateGeofence,
     updateTable,
+    updateTheme,
     verifyGeofence,
 } from './adminTables.controller.js'
 
@@ -23,6 +25,8 @@ router.patch('/:id', updateTable)
 router.delete('/:id', deleteTable)
 
 router.patch('/branches/:branchId/geofence', updateGeofence)
+router.patch('/branches/:branchId/theme', updateTheme)
+router.post('/theme/generate-ai', generateThemeAi)
 router.post('/verify-location', verifyGeofence)
 
 export default router

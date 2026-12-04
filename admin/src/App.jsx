@@ -12,6 +12,7 @@ import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import StaffPage from "./features/staff/pages/StaffPage";
+import BranchThemePage from "./features/tables/pages/BranchThemePage";
 import TablesPage from "./features/tables/pages/TablesPage";
 import AdminLayout from "./layouts/AdminLayout";
 
@@ -20,6 +21,7 @@ const PAGE_ELEMENTS = {
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/staff": <StaffPage />,
+  "/branch-theme": <BranchThemePage />,
   "/settings": <SettingsPage />,
 };
 

@@ -276,6 +276,214 @@ export async function updateBranchGeofence(adminId, branchId, body = {}, actorBr
     return branch.toObject()
 }
 
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i
+
+function parseHexColor(value, label, fallback) {
+    if (value === undefined || value === null || value === '') return fallback
+    const trimmed = String(value).trim()
+    if (!HEX_COLOR_PATTERN.test(trimmed)) {
+        throw new HttpError(400, `${label} must be a 6-digit hex color (e.g. #165823).`)
+    }
+    return trimmed.toLowerCase()
+}
+
+export async function updateBranchTheme(adminId, branchId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
+    const current = branch.customerTheme ?? {}
+
+    branch.customerTheme = {
+        preset:
+            typeof body.preset === 'string' && body.preset.trim()
+                ? body.preset.trim().slice(0, 40)
+                : current.preset || 'classic',
+        primaryColor: parseHexColor(body.primaryColor, 'Primary color', current.primaryColor || '#165823'),
+        secondaryColor: parseHexColor(body.secondaryColor, 'Secondary color', current.secondaryColor || '#f59e0b'),
+        backgroundColor: parseHexColor(body.backgroundColor, 'Background color', current.backgroundColor || '#f8fafc'),
+        surfaceColor: parseHexColor(body.surfaceColor, 'Surface color', current.surfaceColor || '#ffffff'),
+        textColor: parseHexColor(body.textColor, 'Text color', current.textColor || '#0f172a'),
+    }
+
+    await branch.save()
+    return branch.toObject()
+}
+
+const AI_FALLBACK_THEMES = [
+    {
+        keywords: ['dark', 'night', 'lounge', 'bar', 'cocktail', 'neon', 'cyber', 'pub'],
+        themeName: 'Midnight Lounge',
+        rationale: 'Deep slate canvas with vibrant violet and neon pink accents for evening dining.',
+        theme: {
+            preset: 'ai',
+            primaryColor: '#8b5cf6',
+            secondaryColor: '#ec4899',
+            backgroundColor: '#0f172a',
+            surfaceColor: '#1e293b',
+            textColor: '#f8fafc',
+        },
+    },
+    {
+        keywords: ['indian', 'tandoor', 'spice', 'spicy', 'mughlai', 'biryani', 'curry', 'royal'],
+        themeName: 'Royal Spice & Saffron',
+        rationale: 'Rich crimson and warm saffron tones inspired by traditional spice kitchens.',
+        theme: {
+            preset: 'ai',
+            primaryColor: '#991b1b',
+            secondaryColor: '#d97706',
+            backgroundColor: '#fffbeb',
+            surfaceColor: '#ffffff',
+            textColor: '#27140d',
+        },
+    },
+    {
+        keywords: ['south', 'vegan', 'veg', 'leaf', 'green', 'organic', 'healthy', 'salad'],
+        themeName: 'Botanical Fresh',
+        rationale: 'Crisp banana-leaf green with warm brass accents and clean ivory cards.',
+        theme: {
+            preset: 'ai',
+            primaryColor: '#15803d',
+            secondaryColor: '#ca8a04',
+            backgroundColor: '#f4fbf6',
+            surfaceColor: '#ffffff',
+            textColor: '#0f291e',
+        },
+    },
+    {
+        keywords: ['sea', 'coastal', 'fish', 'ocean', 'sushi', 'japanese', 'aqua'],
+        themeName: 'Coastal Breeze',
+        rationale: 'Refreshing ocean teal and sky blue on a clean seafoam background.',
+        theme: {
+            preset: 'ai',
+            primaryColor: '#0f766e',
+            secondaryColor: '#0284c7',
+            backgroundColor: '#f0fdfa',
+            surfaceColor: '#ffffff',
+            textColor: '#0f2926',
+        },
+    },
+    {
+        keywords: ['cafe', 'coffee', 'bakery', 'dessert', 'latte', 'pastry', 'warm'],
+        themeName: 'Artisan Roast',
+        rationale: 'Espresso brown paired with caramel gold and creamy parchment surfaces.',
+        theme: {
+            preset: 'ai',
+            primaryColor: '#78350f',
+            secondaryColor: '#d97706',
+            backgroundColor: '#fefce8',
+            surfaceColor: '#ffffff',
+            textColor: '#291808',
+        },
+    },
+]
+
+export async function generateBranchThemeWithAi(body = {}) {
+    const branchName = typeof body.branchName === 'string' ? body.branchName.trim() : ''
+    const cuisine = typeof body.cuisine === 'string' ? body.cuisine.trim() : ''
+    const restaurantType = typeof body.restaurantType === 'string' ? body.restaurantType.trim() : ''
+    const emotion = typeof body.emotion === 'string' ? body.emotion.trim() : ''
+    const foodType = typeof body.foodType === 'string' ? body.foodType.trim() : ''
+    const description = typeof body.description === 'string' ? body.description.trim() : ''
+    const legacyPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+
+    const combinedContext = [
+        branchName && `Branch/Brand Name: ${branchName}`,
+        cuisine && `Cuisine: ${cuisine}`,
+        restaurantType && `Restaurant Type: ${restaurantType}`,
+        emotion && `Desired Emotion/Vibe: ${emotion}`,
+        foodType && `Food Type: ${foodType}`,
+        description && `Additional Description: ${description}`,
+        legacyPrompt && `Notes: ${legacyPrompt}`,
+    ]
+        .filter(Boolean)
+        .join('\n')
+
+    if (!combinedContext) {
+        throw new HttpError(400, 'Answer at least a few theme questions before generating.')
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY
+    if (apiKey) {
+        try {
+            const model = process.env.GEMINI_DESCRIPTION_MODEL || 'gemini-3.5-flash-lite'
+            const instruction =
+                `You are a UI/UX brand designer for a restaurant QR menu app.\n` +
+                `Generate an accessible, high-contrast 5-color hex palette tailored to this restaurant branch profile:\n\n` +
+                `${combinedContext}\n\n` +
+                `Return ONLY valid JSON with exact keys:\n` +
+                `{\n` +
+                `  "themeName": "Short 2-4 word name",\n` +
+                `  "rationale": "1 short sentence explaining how the colors match the cuisine, emotion, and food type",\n` +
+                `  "primaryColor": "#xxxxxx",\n` +
+                `  "secondaryColor": "#xxxxxx",\n` +
+                `  "backgroundColor": "#xxxxxx",\n` +
+                `  "surfaceColor": "#xxxxxx",\n` +
+                `  "textColor": "#xxxxxx"\n` +
+                `}\n` +
+                `Ensure textColor has strong readable contrast against both backgroundColor and surfaceColor.`
+
+            const res = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: instruction }] }],
+                        generationConfig: {
+                            temperature: 0.7,
+                            maxOutputTokens: 250,
+                        },
+                    }),
+                },
+            )
+
+            if (res.ok) {
+                const data = await res.json()
+                const rawText =
+                    data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || ''
+                const jsonMatch = rawText.match(/\{[\s\S]*\}/)
+                if (jsonMatch) {
+                    const parsed = JSON.parse(jsonMatch[0])
+                    if (
+                        HEX_COLOR_PATTERN.test(parsed.primaryColor) &&
+                        HEX_COLOR_PATTERN.test(parsed.secondaryColor) &&
+                        HEX_COLOR_PATTERN.test(parsed.backgroundColor) &&
+                        HEX_COLOR_PATTERN.test(parsed.surfaceColor) &&
+                        HEX_COLOR_PATTERN.test(parsed.textColor)
+                    ) {
+                        return {
+                            themeName: String(parsed.themeName || 'AI Custom Theme').slice(0, 50),
+                            rationale: String(parsed.rationale || '').slice(0, 180),
+                            source: 'gemini',
+                            theme: {
+                                preset: 'ai',
+                                primaryColor: parsed.primaryColor.toLowerCase(),
+                                secondaryColor: parsed.secondaryColor.toLowerCase(),
+                                backgroundColor: parsed.backgroundColor.toLowerCase(),
+                                surfaceColor: parsed.surfaceColor.toLowerCase(),
+                                textColor: parsed.textColor.toLowerCase(),
+                            },
+                        }
+                    }
+                }
+            }
+        } catch {
+            // Fall through to smart keyword palette
+        }
+    }
+
+    const lower = combinedContext.toLowerCase()
+    const matched =
+        AI_FALLBACK_THEMES.find((entry) =>
+            entry.keywords.some((kw) => lower.includes(kw)),
+        ) || AI_FALLBACK_THEMES[1]
+
+    return {
+        themeName: matched.themeName,
+        rationale: matched.rationale,
+        source: 'smart-fallback',
+        theme: matched.theme,
+    }
+}
+
 export async function verifyTableGeofence(adminId, body = {}) {
     const { qrToken, latitude, longitude } = body
     const table = await Table.findOne({ adminId, qrToken })
