@@ -329,23 +329,6 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
     return list.find((b) => String(b._id) === String(branch._id))
 }
 
-export async function setMainBranch(adminId, branchId) {
-    assertObjectId(branchId, 'branchId')
-    const branch = await Branch.findOne({ _id: branchId, adminId })
-    if (!branch) throw new HttpError(404, 'Branch not found.')
-
-    if (!branch.isMainBranch) {
-        await Branch.updateMany(
-            { adminId, _id: { $ne: branch._id }, isMainBranch: true },
-            { $set: { isMainBranch: false } },
-        )
-        branch.isMainBranch = true
-        await branch.save()
-    }
-
-    return listBranchesWithSummary(adminId)
-}
-
 export async function deleteBranch(adminId, branchId) {
     assertObjectId(branchId, 'branchId')
     const branch = await Branch.findOne({ _id: branchId, adminId })

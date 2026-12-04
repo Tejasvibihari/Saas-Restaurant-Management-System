@@ -37,17 +37,6 @@ export async function updateBranchManager(request, response) {
     response.json({ branch })
 }
 
-export async function setMainBranch(request, response) {
-    if (request.userType !== 'admin') {
-        throw new HttpError(403, 'Only the restaurant owner can change the Main Branch.')
-    }
-    const branches = await staffService.setMainBranch(
-        request.admin._id,
-        request.params.branchId,
-    )
-    response.json({ branches })
-}
-
 export async function deleteBranch(request, response) {
     await staffService.deleteBranch(request.admin._id, request.params.branchId)
     response.json({ message: 'Branch deleted.' })
