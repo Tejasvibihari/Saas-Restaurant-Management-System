@@ -1,6 +1,8 @@
 import express from 'express'
 import Admin from '../../models/admin/admin.model.js'
 import Branch from '../../models/admin/branch.model.js'
+import MenuCategory from '../../models/admin/menuCategory.model.js'
+import MenuItem from '../../models/admin/menuItem.model.js'
 import Table from '../../models/admin/table.model.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 
@@ -16,33 +18,44 @@ const DEFAULT_THEME = {
 }
 
 /**
- * Public QR landing endpoint:
+ * Public QR menu endpoint:
  * GET /api/v1/public/menu/branch?branchId=...&token=...
- * Returns restaurant info, branch name, per-branch color palette, and matched table.
+ * Requires a valid table/takeaway QR token so direct URL access is blocked.
  */
 router.get('/branch', async (request, response) => {
-    const branchId = typeof request.query.branchId === 'string' ? request.query.branchId.trim() : ''
-    const token = typeof request.query.token === 'string' ? request.query.token.trim() : ''
+    const branchId =
+        typeof request.query.branchId === 'string'
+            ? request.query.branchId.trim()
+            : ''
+    const token =
+        typeof request.query.token === 'string'
+            ? request.query.token.trim()
+            : ''
 
-    let branch = null
-    let table = null
+    if (!token) {
+        throw new HttpError(403, 'A valid table or takeaway QR code is required.')
+    }
 
     if (branchId) {
         assertObjectId(branchId, 'branchId')
-        branch = await Branch.findOne({ _id: branchId, status: 'active' }).lean()
-    } else if (token) {
-        table = await Table.findOne({ qrToken: token }).lean()
-        if (table) {
-            branch = await Branch.findOne({ _id: table.branchId, status: 'active' }).lean()
-        }
     }
+
+    const table = await Table.findOne({
+        qrToken: token,
+        ...(branchId ? { branchId } : {}),
+    }).lean()
+
+    if (!table) {
+        throw new HttpError(404, 'Invalid or expired QR code.')
+    }
+
+    const branch = await Branch.findOne({
+        _id: table.branchId,
+        status: 'active',
+    }).lean()
 
     if (!branch) {
         throw new HttpError(404, 'Branch not found or inactive.')
-    }
-
-    if (!table && token) {
-        table = await Table.findOne({ branchId: branch._id, qrToken: token }).lean()
     }
 
     const admin = await Admin.findById(branch.adminId)
@@ -52,6 +65,22 @@ router.get('/branch', async (request, response) => {
     if (!admin || admin.status === 'suspended') {
         throw new HttpError(404, 'Restaurant is currently unavailable.')
     }
+
+    const [categories, items] = await Promise.all([
+        MenuCategory.find({
+            adminId: branch.adminId,
+            branchId: branch._id,
+            isActive: true,
+        })
+            .sort({ sortOrder: 1, name: 1 })
+            .lean(),
+        MenuItem.find({
+            adminId: branch.adminId,
+            branchId: branch._id,
+        })
+            .sort({ isFeatured: -1, createdAt: -1 })
+            .lean(),
+    ])
 
     response.json({
         restaurant: {
@@ -70,16 +99,40 @@ router.get('/branch', async (request, response) => {
                 ...(branch.customerTheme ?? {}),
             },
         },
-        table: table
-            ? {
-                  id: String(table._id),
-                  orderType: table.orderType,
-                  tableNumber: table.tableNumber,
-                  area: table.area,
-                  capacity: table.capacity,
-                  status: table.status,
-              }
-            : null,
+        table: {
+            id: String(table._id),
+            orderType: table.orderType,
+            tableNumber: table.tableNumber,
+            area: table.area,
+            capacity: table.capacity,
+            status: table.status,
+        },
+        categories: categories.map((c) => ({
+            id: String(c._id),
+            name: c.name,
+            slug: c.slug,
+            description: c.description || '',
+            sortOrder: c.sortOrder ?? 0,
+        })),
+        items: items.map((it) => ({
+            id: String(it._id),
+            categoryId: it.categoryId ? String(it.categoryId) : null,
+            category: it.category || '',
+            name: it.name,
+            description: it.description || '',
+            imageUrl: it.imageUrl || '',
+            foodType: it.foodType || 'veg',
+            price: it.price ?? 0,
+            prepTimeMinutes: it.prepTimeMinutes ?? 15,
+            tags: it.tags ?? [],
+            isFeatured: Boolean(it.isFeatured),
+            isAvailable: it.isAvailable !== false,
+            variants: it.variants ?? [],
+            customizationGroups: it.customizationGroups ?? [],
+            isCombo: Boolean(it.isCombo),
+            comboItems: it.comboItems ?? [],
+            discount: it.discount ?? { enabled: false },
+        })),
     })
 })
 

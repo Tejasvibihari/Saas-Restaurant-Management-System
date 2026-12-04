@@ -4,8 +4,10 @@ import { applyBranchTheme, DEFAULT_THEME } from "../../../theme/branchTheme";
 
 export default function useBranchMenu() {
   const qrParams = useMemo(() => {
+    const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
     const params = new URLSearchParams(window.location.search);
     return {
+      pathname,
       branchId: params.get("branch")?.trim() || "",
       token: params.get("token")?.trim() || "",
       orderType: params.get("type")?.trim() || "",
@@ -13,14 +15,17 @@ export default function useBranchMenu() {
     };
   }, []);
 
+  const isAllowedPath = qrParams.pathname === "/menu";
+  const hasToken = Boolean(qrParams.token);
+
   const [status, setStatus] = useState(
-    qrParams.branchId || qrParams.token ? "loading" : "missing",
+    isAllowedPath && hasToken ? "loading" : "missing",
   );
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
 
   const loadBranch = useCallback(async () => {
-    if (!qrParams.branchId && !qrParams.token) {
+    if (!isAllowedPath || !hasToken) {
       applyBranchTheme(DEFAULT_THEME);
       setStatus("missing");
       return;
@@ -31,7 +36,7 @@ export default function useBranchMenu() {
     try {
       const qs = new URLSearchParams();
       if (qrParams.branchId) qs.set("branchId", qrParams.branchId);
-      if (qrParams.token) qs.set("token", qrParams.token);
+      qs.set("token", qrParams.token);
 
       const res = await apiClient.get(`/api/v1/public/menu/branch?${qs.toString()}`);
       setData(res);
@@ -39,10 +44,10 @@ export default function useBranchMenu() {
       setStatus("ready");
     } catch (err) {
       applyBranchTheme(DEFAULT_THEME);
-      setError(err?.message || "Could not load branch details.");
-      setStatus("error");
+      setError(err?.message || "Invalid or expired QR code.");
+      setStatus("invalid");
     }
-  }, [qrParams.branchId, qrParams.token]);
+  }, [isAllowedPath, hasToken, qrParams.branchId, qrParams.token]);
 
   useEffect(() => {
     loadBranch();
@@ -55,6 +60,8 @@ export default function useBranchMenu() {
     restaurant: data?.restaurant ?? null,
     branch: data?.branch ?? null,
     table: data?.table ?? null,
+    categories: data?.categories ?? [],
+    items: data?.items ?? [],
     reload: loadBranch,
   };
 }

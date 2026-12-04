@@ -31,6 +31,29 @@ const ICONS = {
       <circle cx="15" cy="8.5" r="1" fill="currentColor" stroke="none" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </>
+  ),
+  utensils: (
+    <>
+      <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3v18M16 3c2.5 0 4 2.2 4 5.5S18.5 14 16 14" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M20.6 13.4 12.6 5.4A2 2 0 0 0 11.2 4.8H5a1 1 0 0 0-1 1v6.2a2 2 0 0 0 .6 1.4l8 8a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8Z" />
+      <circle cx="8.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
 };
 
 export default function Icon({ name, className = "size-4" }) {
