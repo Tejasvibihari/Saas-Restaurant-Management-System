@@ -1057,6 +1057,15 @@ function sanitizeExtractedMenu(raw) {
                 ? entry.description.trim().slice(0, 500)
                 : ''
 
+        let customizationGroups = []
+        if (Array.isArray(entry.customizationGroups) && entry.customizationGroups.length > 0) {
+            try {
+                customizationGroups = normalizeCustomizations(entry.customizationGroups)
+            } catch {
+                customizationGroups = []
+            }
+        }
+
         items.push({
             name,
             category,
@@ -1064,7 +1073,7 @@ function sanitizeExtractedMenu(raw) {
             price,
             description,
             variants,
-            customizationGroups: [],
+            customizationGroups,
             isCombo: Boolean(entry.isCombo),
             comboItems: [],
             imageUrl: '',
@@ -1113,6 +1122,24 @@ export async function extractMenuFromFile(body = {}) {
         `      "price": 199,\n` +
         `      "description": "• Short bullet 1\\n• Short bullet 2",\n` +
         `      "variants": [{"name": "Half", "price": 140}, {"name": "Full", "price": 240}],\n` +
+        `      "customizationGroups": [\n` +
+        `        {\n` +
+        `          "name": "Preparation Style",\n` +
+        `          "selectionType": "single",\n` +
+        `          "required": true,\n` +
+        `          "options": [\n` +
+        `            {"name": "Steam", "price": 0, "isDefault": true},\n` +
+        `            {"name": "Fried", "price": 20},\n` +
+        `            {"name": "Kurkure", "price": 40}\n` +
+        `          ]\n` +
+        `        },\n` +
+        `        {\n` +
+        `          "name": "Extra Toppings",\n` +
+        `          "selectionType": "multiple",\n` +
+        `          "required": false,\n` +
+        `          "options": [{"name": "Extra Onion", "price": 15}, {"name": "Extra Cheese", "price": 40}]\n` +
+        `        }\n` +
+        `      ],\n` +
         `      "isCombo": false\n` +
         `    }\n` +
         `  ]\n` +
@@ -1120,6 +1147,7 @@ export async function extractMenuFromFile(body = {}) {
         `Rules:\n` +
         `- Infer foodType from dish names/symbols (chicken/mutton/fish/prawns -> non_veg, egg -> egg, paneer/veg/dal -> veg).\n` +
         `- If a dish has multiple sizes/portions (Regular/Medium/Large, Quarter/Half/Full, Small/Large), put them in "variants" and set "price" to the lowest variant price.\n` +
+        `- If the menu shows preparation styles/types (e.g., Steam / Fried / Kurkure / Tandoori / Gravy / Dry) or extra toppings/add-ons (e.g., Onion, Extra Cheese, Mayo, Butter) with optional extra charges, put them in "customizationGroups" with the extra price (0 if included).\n` +
         `- Keep "description" to 2 short bullet points starting with "• ".\n` +
         `- Use numeric prices only (strip currency symbols like ₹ or $).`
 

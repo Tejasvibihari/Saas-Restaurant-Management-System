@@ -29,6 +29,18 @@ const VARIANT_PRESETS = {
 };
 
 const CUSTOMIZATION_PRESETS = {
+  style: {
+    name: "Preparation Style",
+    selectionType: "single",
+    required: true,
+    minSelect: 1,
+    maxSelect: 1,
+    options: [
+      { name: "Steam", price: 0, isDefault: true, isAvailable: true },
+      { name: "Fried", price: 20, isDefault: false, isAvailable: true },
+      { name: "Kurkure", price: 40, isDefault: false, isAvailable: true },
+    ],
+  },
   crust: {
     name: "Pizza Crust",
     selectionType: "single",
@@ -572,6 +584,16 @@ export default function MenuItemFormModal({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setGroups((prev) => [...prev, structuredClone(CUSTOMIZATION_PRESETS.style)])
+                }
+              >
+                + Style (Steam/Fried/Kurkure)
+              </Button>
               <Button
                 type="button"
                 variant="secondary"

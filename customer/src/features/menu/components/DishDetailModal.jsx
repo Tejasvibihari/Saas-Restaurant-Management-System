@@ -274,6 +274,25 @@ export default function DishDetailModal({ item, orderingEnabled = true, onAddToC
 
         {error && <p className="text-xs font-medium text-red-600">{error}</p>}
 
+        {/* Live Price Breakdown */}
+        {orderingEnabled && item.isAvailable !== false && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/10 bg-black/[0.03] px-3.5 py-2 text-xs">
+            <span>
+              Base{activeVariantObj ? ` (${activeVariantObj.name})` : ""}:{" "}
+              <strong>₹{discountedBase}</strong>
+              {customizationExtra > 0 && (
+                <>
+                  {" "}
+                  + Add-ons/Style: <strong>+₹{customizationExtra}</strong>
+                </>
+              )}
+            </span>
+            <span className="font-bold" style={{ color: "var(--cust-primary)" }}>
+              ₹{unitPrice} each
+            </span>
+          </div>
+        )}
+
         {/* Quantity & Add to Cart */}
         {orderingEnabled && item.isAvailable !== false ? (
           <div className="flex items-center justify-between gap-3 border-t border-black/10 pt-3">
