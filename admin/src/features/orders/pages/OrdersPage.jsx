@@ -34,6 +34,14 @@ export default function OrdersPage() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [previewScreenshot, setPreviewScreenshot] = useState(null);
+  const [deliveryEnabled, setDeliveryEnabled] = useState(false);
+
+  useEffect(() => {
+    apiClient
+      .get("/api/v1/public/menu/platform-features")
+      .then((res) => setDeliveryEnabled(Boolean(res?.deliveryEnabled)))
+      .catch(() => {});
+  }, []);
 
   const loadOrders = useCallback(async () => {
     setError("");
@@ -111,7 +119,11 @@ export default function OrdersPage() {
     <>
       <PageHeader
         title="Orders"
-        description="Track live QR orders, kitchen status, and verify customer UPI payments."
+        description={
+          deliveryEnabled
+            ? "Track live dine-in, takeaway, and delivery orders, kitchen status, and verify UPI payments."
+            : "Track live dine-in and takeaway orders, kitchen status, and verify UPI payments."
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {branches.length > 1 && (

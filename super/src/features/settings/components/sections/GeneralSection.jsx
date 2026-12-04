@@ -3,6 +3,7 @@ import {
   FieldGrid,
   SelectField,
   SubHeading,
+  SwitchField,
   TextField,
 } from "../FormFields";
 
@@ -65,6 +66,13 @@ export default function GeneralSection({ form, changes, className }) {
         <TextField form={form} path="general.logoUrl" label="Logo URL" type="url" placeholder="https://" />
         <TextField form={form} path="general.faviconUrl" label="Favicon URL" type="url" placeholder="https://" />
       </FieldGrid>
+
+      <SwitchField
+        form={form}
+        path="general.deliveryEnabled"
+        label="Enable Delivery Feature (All Restaurants)"
+        hint="When off, only Dine-In and Takeaway are enabled across Admin and Customer apps. Turn on to unlock Delivery in the next update."
+      />
 
       <div className="space-y-3">
         <SubHeading>Regional defaults</SubHeading>

@@ -13,13 +13,16 @@ function assertActorBranchAccess(request, branchId) {
 }
 
 export async function getBranches(request, response) {
-    const branches = await staffService.listBranchesWithSummary(
-        request.admin._id,
-        getActorBranchId(request),
-    )
+    const [branches, metadata] = await Promise.all([
+        staffService.listBranchesWithSummary(
+            request.admin._id,
+            getActorBranchId(request),
+        ),
+        staffService.getStaffMetadata(),
+    ])
     response.json({
         branches,
-        metadata: staffService.getStaffMetadata(),
+        metadata,
     })
 }
 

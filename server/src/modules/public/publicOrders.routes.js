@@ -3,6 +3,7 @@ import Branch from '../../models/admin/branch.model.js'
 import MenuItem from '../../models/admin/menuItem.model.js'
 import Order from '../../models/admin/order.model.js'
 import Table from '../../models/admin/table.model.js'
+import SuperSetting from '../../models/superAdmin/superSetting.model.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 import { emitOrderNotification } from '../admin/notifications/adminNotifications.service.js'
@@ -101,6 +102,16 @@ router.post('/', async (request, response) => {
 
     if (branch.orderSettings?.orderingEnabled === false) {
         throw new HttpError(403, 'Online ordering is currently paused for this branch.')
+    }
+
+    if (body.orderType === 'delivery' || table.orderType === 'delivery') {
+        const superSetting = await SuperSetting.getSettings()
+        if (!superSetting?.general?.deliveryEnabled) {
+            throw new HttpError(
+                403,
+                'Delivery is currently disabled. Only Dine-In and Takeaway orders are available.',
+            )
+        }
     }
 
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''

@@ -24,7 +24,7 @@ export const BUSINESS_TYPES = [
     icon: "utensils",
     noun: "restaurant",
     example: "Bihari Dhaba",
-    description: "Dine-in, takeaway or delivery",
+    description: "Dine-in and takeaway",
   },
   {
     value: "cafe",
@@ -48,7 +48,7 @@ export const BUSINESS_TYPES = [
     icon: "orders",
     noun: "kitchen",
     example: "Spice Box Kitchen",
-    description: "Delivery-only, no dining area",
+    description: "Takeaway-only, no dining area",
   },
 ];
 

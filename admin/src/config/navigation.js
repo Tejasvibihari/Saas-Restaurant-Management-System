@@ -22,7 +22,7 @@ export const NAV_GROUPS = [
         to: "/orders",
         label: "Orders",
         icon: "orders",
-        description: "Live dine-in, takeaway, and delivery orders.",
+        description: "Live dine-in and takeaway orders.",
       },
       {
         to: "/tables",

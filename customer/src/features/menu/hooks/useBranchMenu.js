@@ -161,6 +161,7 @@ export default function useBranchMenu() {
     status,
     error,
     restaurant: data?.restaurant ?? null,
+    platformFeatures: data?.platformFeatures ?? { deliveryEnabled: false },
     branch: data?.branch ?? null,
     table: data?.table ?? null,
     categories: data?.categories ?? [],

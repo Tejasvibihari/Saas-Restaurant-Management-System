@@ -5,6 +5,7 @@ import Branch from '../../models/admin/branch.model.js'
 import MenuCategory from '../../models/admin/menuCategory.model.js'
 import MenuItem from '../../models/admin/menuItem.model.js'
 import Table from '../../models/admin/table.model.js'
+import SuperSetting from '../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 
 const router = express.Router()
@@ -59,13 +60,14 @@ router.get('/branch', async (request, response) => {
         throw new HttpError(404, 'Branch not found or inactive.')
     }
 
-    const [admin, adminSetting] = await Promise.all([
+    const [admin, adminSetting, superSetting] = await Promise.all([
         Admin.findById(branch.adminId)
             .select('restaurantName businessType status')
             .lean(),
         AdminSetting.findOne({ adminId: branch.adminId })
             .select('appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl')
             .lean(),
+        SuperSetting.getSettings(),
     ])
 
     if (!admin || admin.status === 'suspended') {
@@ -112,6 +114,9 @@ router.get('/branch', async (request, response) => {
             name: admin.restaurantName || 'Restaurant',
             businessType: admin.businessType || 'Restaurant',
             logoUrl,
+        },
+        platformFeatures: {
+            deliveryEnabled: Boolean(superSetting?.general?.deliveryEnabled),
         },
         branch: {
             id: String(branch._id),
@@ -187,6 +192,13 @@ router.get('/branch', async (request, response) => {
             comboItems: it.comboItems ?? [],
             discount: it.discount ?? { enabled: false },
         })),
+    })
+})
+
+router.get('/platform-features', async (request, response) => {
+    const superSetting = await SuperSetting.getSettings()
+    response.json({
+        deliveryEnabled: Boolean(superSetting?.general?.deliveryEnabled),
     })
 })
 

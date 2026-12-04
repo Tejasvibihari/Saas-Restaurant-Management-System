@@ -65,6 +65,7 @@ const superSettingSchema = new Schema(
             defaultCurrency: { type: String, default: "USD" }, // ISO 4217, e.g. "INR"
             dateFormat: { type: String, default: "DD/MM/YYYY" }, // DD/MM/YYYY | MM/DD/YYYY | YYYY-MM-DD
             timeFormat: { type: String, default: "12h" }, // 12h | 24h
+            deliveryEnabled: { type: Boolean, default: false },
         },
 
         /* 2. SECURITY: rules for signing in to the admin panel */
@@ -273,6 +274,9 @@ superSettingSchema.methods.toPublic = function toPublic() {
             endsAt: s.maintenance.endsAt ?? null,
         },
         onboarding: { allowSelfSignup: s.onboarding.allowSelfSignup },
+        features: {
+            deliveryEnabled: Boolean(s.general?.deliveryEnabled),
+        },
         passwordPolicy: s.security.passwordPolicy,
         pinLength: s.security.pinLength,
         legal: s.legal,

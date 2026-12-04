@@ -6,6 +6,7 @@ import BranchStaff, { STAFF_ROLES } from '../../../models/admin/branchStaff.mode
 import MenuCategory from '../../../models/admin/menuCategory.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import Table from '../../../models/admin/table.model.js'
+import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import {
     assertObjectId,
     escapeRegExp,
@@ -357,9 +358,15 @@ export async function deleteBranch(adminId, branchId) {
    Branch-Scoped Staff & Permissions
 -------------------------------------------------------------------- */
 
-export function getStaffMetadata() {
+export async function getStaffMetadata() {
+    const superSetting = await SuperSetting.getSettings()
+    const deliveryEnabled = Boolean(superSetting?.general?.deliveryEnabled)
+    const roles = deliveryEnabled
+        ? STAFF_ROLES
+        : STAFF_ROLES.filter((r) => r !== 'delivery')
     return {
-        roles: STAFF_ROLES,
+        roles,
+        deliveryEnabled,
         permissions: STAFF_PERMISSION_CATALOG,
         roleDefaults: ROLE_DEFAULT_PERMISSIONS,
     }

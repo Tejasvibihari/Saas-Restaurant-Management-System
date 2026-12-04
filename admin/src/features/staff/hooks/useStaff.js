@@ -6,7 +6,8 @@ export default function useStaff() {
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [staff, setStaff] = useState([]);
   const [metadata, setMetadata] = useState({
-    roles: ["kitchen", "waiter", "cashier", "delivery", "host", "other"],
+    roles: ["kitchen", "waiter", "cashier", "host", "other"],
+    deliveryEnabled: false,
     permissions: [],
     roleDefaults: {},
   });
