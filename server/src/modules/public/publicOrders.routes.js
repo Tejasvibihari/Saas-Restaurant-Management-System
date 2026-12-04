@@ -216,14 +216,14 @@ router.post('/', async (request, response) => {
 
     const isUpdate = Boolean(order)
     const customerName = String(body.customerName ?? '').trim().slice(0, 80)
-    const customerPhone = String(body.customerPhone ?? '').trim().replace(/\s+/g, '').slice(0, 20)
+    const customerPhone = String(body.customerPhone ?? '').replace(/\D/g, '').slice(-15)
 
     if (!isUpdate) {
         if (!customerName) {
             throw new HttpError(400, 'Please enter your name.')
         }
-        if (!customerPhone || !/^\+?[0-9\-()]{7,20}$/.test(customerPhone)) {
-            throw new HttpError(400, 'Please enter a valid mobile number.')
+        if (!customerPhone || customerPhone.length < 10) {
+            throw new HttpError(400, 'Please enter a valid 10-digit mobile number.')
         }
     }
 

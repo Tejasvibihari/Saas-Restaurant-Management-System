@@ -14,8 +14,41 @@ function formatRelative(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+function playFallbackChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    [880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.12);
+      gain.gain.setValueAtTime(0.15, now + i * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.12);
+      osc.stop(now + i * 0.12 + 0.36);
+    });
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+async function playNotificationSound() {
+  try {
+    const audio = new Audio("/sound/notification.wav");
+    audio.volume = 0.85;
+    await audio.play();
+  } catch {
+    playFallbackChime();
+  }
+}
+
 /**
- * Bell button with live polling + Web Push Notification API integration.
+ * Bell button with live polling, sound alert, and Web Push Notification API integration.
  */
 export default function NotificationMenu() {
   const [open, setOpen] = useState(false);
@@ -31,6 +64,30 @@ export default function NotificationMenu() {
 
   useDismissable(ref, open, () => setOpen(false));
 
+  // Request desktop notification permission on first user interaction if still "default"
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("Notification" in window) ||
+      window.Notification.permission !== "default"
+    ) {
+      return undefined;
+    }
+
+    const askOnFirstGesture = async () => {
+      window.removeEventListener("pointerdown", askOnFirstGesture);
+      try {
+        const perm = await window.Notification.requestPermission();
+        setPushPerm(perm);
+      } catch {
+        // Ignore
+      }
+    };
+
+    window.addEventListener("pointerdown", askOnFirstGesture, { once: true });
+    return () => window.removeEventListener("pointerdown", askOnFirstGesture);
+  }, []);
+
   const fetchNotifications = useCallback(async () => {
     try {
       const data = await apiClient.get("/api/v1/admin/notifications");
@@ -43,18 +100,28 @@ export default function NotificationMenu() {
         return;
       }
 
+      let hasNewAlert = false;
       for (const n of list) {
         if (!seenIdsRef.current.has(n.id)) {
           seenIdsRef.current.add(n.id);
+          hasNewAlert = true;
           if (
             !n.read &&
             typeof window !== "undefined" &&
             "Notification" in window &&
             window.Notification.permission === "granted"
           ) {
-            new window.Notification(n.title, { body: n.message });
+            new window.Notification(n.title, {
+              body: n.message,
+              tag: n.id,
+            });
           }
         }
+      }
+
+      if (hasNewAlert) {
+        playNotificationSound();
+        window.dispatchEvent(new CustomEvent("rms:orders-updated"));
       }
     } catch {
       // Ignore transient polling errors
@@ -64,7 +131,7 @@ export default function NotificationMenu() {
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- hydrate notifications
     fetchNotifications();
-    const timer = setInterval(fetchNotifications, 8000);
+    const timer = setInterval(fetchNotifications, 3000);
     return () => clearInterval(timer);
   }, [fetchNotifications]);
 
@@ -98,12 +165,17 @@ export default function NotificationMenu() {
         className="flex size-10 items-center justify-center rounded-full border border-subtle bg-card-2 text-secondary transition-[background-color,color,transform] duration-150 hover:bg-elevated hover:text-primary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <Icon name="bell" className="size-5" />
-        {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white ring-2 ring-card-2">
-            {unread > 9 ? "9+" : unread}
-          </span>
-        )}
       </Pressable>
+
+      {/* Badge rendered outside Pressable so overflow-hidden never clips it */}
+      {unread > 0 && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-1 -top-1 z-20 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-card"
+        >
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
 
       {open && (
         <div
@@ -120,7 +192,7 @@ export default function NotificationMenu() {
                   onClick={requestPushPermission}
                   className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent hover:bg-accent/25"
                 >
-                  Enable Push
+                  Allow Push
                 </button>
               )}
               {unread > 0 && (

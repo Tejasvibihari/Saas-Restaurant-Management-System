@@ -106,12 +106,13 @@ export default function useBranchMenu() {
   }, [activeOrder, loadActiveOrder]);
 
   const placeOrder = useCallback(
-    async ({ items, customerName, customerNote }) => {
+    async ({ items, customerName, customerPhone, customerNote }) => {
       const res = await apiClient.post("/api/v1/public/orders", {
         token: qrParams.token,
         branchId: qrParams.branchId,
         sessionId,
         customerName,
+        customerPhone,
         customerNote,
         items,
       });

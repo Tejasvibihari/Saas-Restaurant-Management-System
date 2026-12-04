@@ -21,7 +21,10 @@ export default function CartModal({
   useEffect(() => {
     if (!open) return;
     if (savedProfile?.name) setCustomerName(savedProfile.name);
-    if (savedProfile?.phone) setCustomerPhone(savedProfile.phone);
+    if (savedProfile?.phone) {
+      const digits = String(savedProfile.phone).replace(/\D/g, "");
+      setCustomerPhone(digits.length > 10 ? digits.slice(-10) : digits);
+    }
     setError("");
   }, [open, savedProfile?.name, savedProfile?.phone]);
 
@@ -32,15 +35,15 @@ export default function CartModal({
     if (cart.length === 0) return;
 
     const cleanName = customerName.trim();
-    const cleanPhone = customerPhone.trim().replace(/\s+/g, "");
+    const cleanPhone = customerPhone.replace(/\D/g, "");
 
     if (!activeOrder) {
       if (!cleanName) {
         setError("Please enter your name.");
         return;
       }
-      if (!cleanPhone || !/^\+?[0-9\-()]{7,20}$/.test(cleanPhone)) {
-        setError("Please enter a valid mobile number.");
+      if (!cleanPhone || cleanPhone.length < 10) {
+        setError("Please enter a valid 10-digit mobile number.");
         return;
       }
     }
@@ -161,9 +164,13 @@ export default function CartModal({
                 <input
                   type="tel"
                   required
+                  inputMode="numeric"
+                  maxLength={10}
                   value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  onChange={(e) =>
+                    setCustomerPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
+                  }
+                  placeholder="9876543210"
                   className="h-10 w-full rounded-2xl border border-black/15 bg-transparent px-3.5 text-xs outline-none"
                 />
               </div>

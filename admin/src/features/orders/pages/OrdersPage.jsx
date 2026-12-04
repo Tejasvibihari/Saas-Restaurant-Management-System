@@ -52,8 +52,13 @@ export default function OrdersPage() {
   useEffect(() => {
     setLoading(true);
     loadOrders();
-    const timer = setInterval(loadOrders, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(loadOrders, 4000);
+    const onOrdersUpdated = () => loadOrders();
+    window.addEventListener("rms:orders-updated", onOrdersUpdated);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("rms:orders-updated", onOrdersUpdated);
+    };
   }, [loadOrders]);
 
   const handleStatusChange = async (order, nextStatus) => {
