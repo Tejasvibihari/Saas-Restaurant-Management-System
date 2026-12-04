@@ -5,6 +5,7 @@ const ROUTE_PERMISSIONS = {
   "/menu": ["menu.view", "menu.availability"],
   "/inventory": ["inventory.view", "inventory.update"],
   "/staff": ["staff.view", "staff.manage"],
+  "/branch-settings": "__manager_or_owner__",
   "/branch-theme": "__manager_or_owner__",
   "/reports": "__manager_or_owner__",
   "/settings": "__owner_only__",

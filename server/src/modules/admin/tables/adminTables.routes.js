@@ -8,6 +8,7 @@ import {
     generateThemeAi,
     getOverview,
     updateGeofence,
+    updateSplash,
     updateTable,
     updateTheme,
     verifyGeofence,
@@ -26,6 +27,7 @@ router.delete('/:id', deleteTable)
 
 router.patch('/branches/:branchId/geofence', updateGeofence)
 router.patch('/branches/:branchId/theme', updateTheme)
+router.patch('/branches/:branchId/splash', updateSplash)
 router.post('/theme/generate-ai', generateThemeAi)
 router.post('/verify-location', verifyGeofence)
 

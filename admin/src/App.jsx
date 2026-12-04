@@ -21,7 +21,7 @@ const PAGE_ELEMENTS = {
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/staff": <StaffPage />,
-  "/branch-theme": <BranchThemePage />,
+  "/branch-settings": <BranchThemePage />,
   "/settings": <SettingsPage />,
 };
 
@@ -49,6 +49,7 @@ const router = createBrowserRouter([
         element: <AdminLayout />,
         children: [
           ...adminRoutes,
+          { path: "/branch-theme", element: <Navigate to="/branch-settings" replace /> },
           { path: "/dashboard", element: <Navigate to="/" replace /> },
         ],
       },

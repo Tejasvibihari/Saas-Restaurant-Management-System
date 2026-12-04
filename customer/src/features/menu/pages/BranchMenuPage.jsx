@@ -8,6 +8,7 @@ import BranchHeaderCard from "../components/BranchHeaderCard";
 import DishCard from "../components/DishCard";
 import DishDetailModal from "../components/DishDetailModal";
 import QrMissingState from "../components/QrMissingState";
+import SplashScreen from "../components/SplashScreen";
 import useBranchMenu from "../hooks/useBranchMenu";
 import { getDishPricing } from "../menuPricing";
 
@@ -40,6 +41,7 @@ export default function BranchMenuPage() {
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
   const [detailItem, setDetailItem] = useState(null);
+  const [splashDismissed, setSplashDismissed] = useState(false);
 
   const loadMoreRef = useRef(null);
   const lastScrollYRef = useRef(0);
@@ -185,8 +187,20 @@ export default function BranchMenuPage() {
 
   if (!branch) return null;
 
+  const showSplash =
+    !splashDismissed && branch.splashScreen?.enabled !== false;
+
   return (
-    <div className="flex flex-col gap-4 pb-24">
+    <>
+      {showSplash && (
+        <SplashScreen
+          splash={branch.splashScreen}
+          restaurant={restaurant}
+          branch={branch}
+          onDismiss={() => setSplashDismissed(true)}
+        />
+      )}
+      <div className="flex flex-col gap-4 pb-24">
       <BranchHeaderCard
         restaurant={restaurant}
         branch={branch}
@@ -404,5 +418,6 @@ export default function BranchMenuPage() {
         onClose={() => setDetailItem(null)}
       />
     </div>
+    </>
   );
 }

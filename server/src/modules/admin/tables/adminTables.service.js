@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import Branch from '../../../models/admin/branch.model.js'
 import Table, { TABLE_NUMBER_PATTERN } from '../../../models/admin/table.model.js'
+import { deleteLocalUpload, saveBase64Image } from '../../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 
 const VALID_STATUSES = ['available', 'occupied', 'reserved', 'inactive']
@@ -304,6 +305,91 @@ export async function updateBranchTheme(adminId, branchId, body = {}, actorBranc
     }
 
     await branch.save()
+    return branch.toObject()
+}
+
+async function resolveSplashImage(nextUrl, previousUrl) {
+    if (nextUrl === undefined) return { url: previousUrl ?? '', toDelete: null }
+    if (!nextUrl) {
+        return {
+            url: '',
+            toDelete: previousUrl?.startsWith('/uploads/') ? previousUrl : null,
+        }
+    }
+    const trimmed = String(nextUrl).trim()
+    if (trimmed.startsWith('data:image/')) {
+        const saved = await saveBase64Image(trimmed, 'admin/branches')
+        return {
+            url: saved,
+            toDelete:
+                previousUrl?.startsWith('/uploads/') && previousUrl !== saved
+                    ? previousUrl
+                    : null,
+        }
+    }
+    return {
+        url: trimmed,
+        toDelete:
+            previousUrl?.startsWith('/uploads/') && previousUrl !== trimmed
+                ? previousUrl
+                : null,
+    }
+}
+
+export async function updateBranchSplash(adminId, branchId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
+    const current = branch.splashScreen ?? {}
+
+    const [logoRes, extraRes] = await Promise.all([
+        resolveSplashImage(body.logoUrl, current.logoUrl),
+        resolveSplashImage(body.extraImageUrl, current.extraImageUrl),
+    ])
+
+    branch.splashScreen = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : current.enabled !== false,
+        useMainBranchSplash:
+            !branch.isMainBranch && body.useMainBranchSplash !== undefined
+                ? Boolean(body.useMainBranchSplash)
+                : Boolean(!branch.isMainBranch && current.useMainBranchSplash),
+        header:
+            body.header !== undefined
+                ? String(body.header ?? '').trim().slice(0, 80)
+                : current.header ?? 'Namaste & Welcome',
+        heading:
+            body.heading !== undefined
+                ? String(body.heading ?? '').trim().slice(0, 120)
+                : current.heading ?? '',
+        logoUrl: logoRes.url,
+        extraImageUrl: extraRes.url,
+        quote:
+            body.quote !== undefined
+                ? String(body.quote ?? '').trim().slice(0, 220)
+                : current.quote ?? 'Good food is the foundation of genuine happiness.',
+        description:
+            body.description !== undefined
+                ? String(body.description ?? '').trim().slice(0, 300)
+                : current.description ?? 'Freshly prepared dishes crafted for your table.',
+        footer:
+            body.footer !== undefined
+                ? String(body.footer ?? '').trim().slice(0, 120)
+                : current.footer ?? 'Tap below or wait a moment to explore the menu',
+        floatingIcon:
+            body.floatingIcon !== undefined
+                ? String(body.floatingIcon ?? 'food').trim().slice(0, 30) || 'food'
+                : current.floatingIcon ?? 'food',
+        durationSeconds: Math.min(
+            10,
+            Math.max(1, Number(body.durationSeconds ?? current.durationSeconds) || 3),
+        ),
+    }
+
+    await branch.save()
+
+    await Promise.all([
+        logoRes.toDelete ? deleteLocalUpload(logoRes.toDelete) : Promise.resolve(),
+        extraRes.toDelete ? deleteLocalUpload(extraRes.toDelete) : Promise.resolve(),
+    ])
+
     return branch.toObject()
 }
 

@@ -82,6 +82,16 @@ export async function updateTheme(request, response) {
     response.json({ branch })
 }
 
+export async function updateSplash(request, response) {
+    const branch = await tableService.updateBranchSplash(
+        request.admin._id,
+        request.params.branchId,
+        request.body ?? {},
+        getActorBranchId(request),
+    )
+    response.json({ branch })
+}
+
 export async function generateThemeAi(request, response) {
     const result = await tableService.generateBranchThemeWithAi(request.body ?? {})
     response.json(result)

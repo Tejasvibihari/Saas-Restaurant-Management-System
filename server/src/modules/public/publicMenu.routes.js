@@ -78,6 +78,19 @@ router.get('/branch', async (request, response) => {
         adminSetting?.appearance?.logoUrl ||
         ''
 
+    let resolvedSplash = branch.splashScreen ?? {}
+    if (!branch.isMainBranch && resolvedSplash.useMainBranchSplash) {
+        const mainBranch = await Branch.findOne({
+            adminId: branch.adminId,
+            isMainBranch: true,
+        })
+            .select('splashScreen')
+            .lean()
+        if (mainBranch?.splashScreen) {
+            resolvedSplash = mainBranch.splashScreen
+        }
+    }
+
     const [categories, items] = await Promise.all([
         MenuCategory.find({
             adminId: branch.adminId,
@@ -110,6 +123,24 @@ router.get('/branch', async (request, response) => {
             customerTheme: {
                 ...DEFAULT_THEME,
                 ...(branch.customerTheme ?? {}),
+            },
+            splashScreen: {
+                enabled: resolvedSplash.enabled !== false,
+                header: resolvedSplash.header ?? 'Namaste & Welcome',
+                heading: resolvedSplash.heading || admin.restaurantName || branch.name,
+                logoUrl: resolvedSplash.logoUrl || logoUrl,
+                extraImageUrl: resolvedSplash.extraImageUrl || '',
+                quote:
+                    resolvedSplash.quote ??
+                    'Good food is the foundation of genuine happiness.',
+                description:
+                    resolvedSplash.description ??
+                    'Freshly prepared dishes crafted for your table.',
+                footer:
+                    resolvedSplash.footer ??
+                    'Tap below or wait a moment to explore the menu',
+                floatingIcon: resolvedSplash.floatingIcon ?? 'food',
+                durationSeconds: resolvedSplash.durationSeconds ?? 3,
             },
         },
         table: {

@@ -9,6 +9,7 @@ import Spinner from "../../../components/ui/Spinner";
 import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
+import BranchSplashPanel from "../components/BranchSplashPanel";
 import useTables from "../hooks/useTables";
 
 const THEME_PRESETS = [
@@ -173,6 +174,40 @@ function areThemesEqual(a, b) {
   );
 }
 
+function normalizeSplash(raw) {
+  const src = raw ?? {};
+  return {
+    enabled: src.enabled !== false,
+    useMainBranchSplash: Boolean(src.useMainBranchSplash),
+    header: src.header ?? "Namaste & Welcome",
+    heading: src.heading ?? "",
+    logoUrl: src.logoUrl ?? "",
+    extraImageUrl: src.extraImageUrl ?? "",
+    quote: src.quote ?? "Good food is the foundation of genuine happiness.",
+    description:
+      src.description ?? "Freshly prepared dishes crafted for your table.",
+    footer: src.footer ?? "Tap below or wait a moment to explore the menu",
+    floatingIcon: src.floatingIcon ?? "food",
+    durationSeconds: Number(src.durationSeconds) || 3,
+  };
+}
+
+function areSplashesEqual(a, b) {
+  return (
+    a.enabled === b.enabled &&
+    a.useMainBranchSplash === b.useMainBranchSplash &&
+    a.header === b.header &&
+    a.heading === b.heading &&
+    a.logoUrl === b.logoUrl &&
+    a.extraImageUrl === b.extraImageUrl &&
+    a.quote === b.quote &&
+    a.description === b.description &&
+    a.footer === b.footer &&
+    a.floatingIcon === b.floatingIcon &&
+    a.durationSeconds === b.durationSeconds
+  );
+}
+
 export default function BranchThemePage() {
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -184,15 +219,27 @@ export default function BranchThemePage() {
     reload,
     selectBranch,
     updateTheme,
+    updateSplash,
     generateThemeAi,
   } = useTables();
+
+  const [activeSection, setActiveSection] = useState("theme"); // theme | splash
 
   const savedTheme = useMemo(
     () => normalizeTheme(branch?.customerTheme),
     [branch?.customerTheme],
   );
+  const savedSplash = useMemo(
+    () => normalizeSplash(branch?.splashScreen),
+    [branch?.splashScreen],
+  );
+  const mainBranchSplash = useMemo(
+    () => branches.find((b) => b.isMainBranch)?.splashScreen ?? null,
+    [branches],
+  );
 
   const [theme, setTheme] = useState(() => normalizeTheme(null));
+  const [splash, setSplash] = useState(() => normalizeSplash(null));
   const [wizardStep, setWizardStep] = useState(0);
   const [aiAnswers, setAiAnswers] = useState({
     branchName: "",
@@ -212,6 +259,7 @@ export default function BranchThemePage() {
   useEffect(() => {
     if (!branch) return;
     setTheme(normalizeTheme(branch.customerTheme));
+    setSplash(normalizeSplash(branch.splashScreen));
     setAiAnswers({
       branchName: branch.name || "",
       cuisine: "",
@@ -228,6 +276,7 @@ export default function BranchThemePage() {
   }, [branch]);
 
   const themeModified = Boolean(branch) && !areThemesEqual(theme, savedTheme);
+  const splashModified = Boolean(branch) && !areSplashesEqual(splash, savedSplash);
   const aiInteracted = Boolean(
     aiDraft ||
       aiAnswers.cuisine ||
@@ -236,7 +285,7 @@ export default function BranchThemePage() {
       aiAnswers.foodType ||
       aiAnswers.description,
   );
-  const hasUnsavedChanges = themeModified || aiInteracted;
+  const hasUnsavedChanges = themeModified || splashModified || aiInteracted;
 
   // Warn before navigating away to another page in the admin panel
   const blocker = useBlocker(hasUnsavedChanges);
@@ -347,11 +396,26 @@ export default function BranchThemePage() {
     }
   };
 
+  const handleSaveSplash = async () => {
+    if (!branch?._id) return;
+    setSaveError("");
+    setSaveNotice("");
+    setSaving(true);
+    try {
+      await updateSplash(splash);
+      setSaveNotice(`Saved splash screen for "${branch.name}".`);
+    } catch (err) {
+      setSaveError(err?.message || "Couldn't save splash screen.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
-        title="Branch Theme"
-        description="Select a branch and customize its customer QR menu color palette or generate one with AI."
+        title="Branch Settings"
+        description="Customize each branch's customer QR menu theme and welcome splash screen."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {branches.length > 1 && (
@@ -368,8 +432,13 @@ export default function BranchThemePage() {
                 ))}
               </select>
             )}
-            <Button size="sm" loading={saving} disabled={!branch} onClick={handleSave}>
-              Save Theme
+            <Button
+              size="sm"
+              loading={saving}
+              disabled={!branch}
+              onClick={activeSection === "splash" ? handleSaveSplash : handleSave}
+            >
+              {activeSection === "splash" ? "Save Splash Screen" : "Save Theme"}
             </Button>
           </div>
         }
@@ -404,8 +473,12 @@ export default function BranchThemePage() {
                 <span className="font-semibold">{branch.name}</span>. Save the theme so
                 your updated colors apply to the customer QR menu.
               </p>
-              <Button size="sm" loading={saving} onClick={handleSave}>
-                Save Theme Now
+              <Button
+                size="sm"
+                loading={saving}
+                onClick={activeSection === "splash" ? handleSaveSplash : handleSave}
+              >
+                Save Changes
               </Button>
             </div>
           )}
@@ -443,7 +516,53 @@ export default function BranchThemePage() {
             </DashboardCard>
           )}
 
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {/* Section Selector: Theme (default) | Splash Screen */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection("theme")}
+              className={cx(
+                "rounded-full border px-4 py-2 text-xs font-semibold transition-colors",
+                activeSection === "theme"
+                  ? "border-accent/60 bg-accent/15 text-accent"
+                  : "border-subtle bg-card text-secondary hover:text-primary",
+              )}
+            >
+              Color Theme
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("splash")}
+              className={cx(
+                "rounded-full border px-4 py-2 text-xs font-semibold transition-colors",
+                activeSection === "splash"
+                  ? "border-accent/60 bg-accent/15 text-accent"
+                  : "border-subtle bg-card text-secondary hover:text-primary",
+              )}
+            >
+              Splash Screen
+            </button>
+          </div>
+
+          {activeSection === "splash" ? (
+            <BranchSplashPanel
+              branch={branch}
+              mainBranchSplash={mainBranchSplash}
+              restaurantName={user?.restaurantName}
+              theme={theme}
+              splash={splash}
+              onChange={(patch) => {
+                setSaveNotice("");
+                setSaveError("");
+                setSplash((prev) => ({ ...prev, ...patch }));
+              }}
+              onSave={handleSaveSplash}
+              saving={saving}
+              error={saveError}
+              notice={saveNotice}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             {/* Left: Guided AI Wizard + Presets + Custom Pickers */}
             <div className="flex flex-col gap-5 xl:col-span-7">
               <DashboardCard className="flex flex-col gap-4">
@@ -800,7 +919,8 @@ export default function BranchThemePage() {
                 </div>
               </div>
             </DashboardCard>
-          </div>
+            </div>
+          )}
         </div>
       )}
 

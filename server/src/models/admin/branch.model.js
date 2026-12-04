@@ -85,6 +85,41 @@ const branchSchema = new Schema(
             surfaceColor: { type: String, trim: true, maxlength: 20, default: "#ffffff" },
             textColor: { type: String, trim: true, maxlength: 20, default: "#0f172a" },
         },
+
+        /* Per-branch (or shared from Main Branch) customer QR splash screen */
+        splashScreen: {
+            enabled: { type: Boolean, default: true },
+            useMainBranchSplash: { type: Boolean, default: false },
+            header: { type: String, trim: true, maxlength: 80, default: "Namaste & Welcome" },
+            heading: { type: String, trim: true, maxlength: 120, default: "" },
+            logoUrl: { type: String, trim: true, default: "" },
+            extraImageUrl: { type: String, trim: true, default: "" },
+            quote: {
+                type: String,
+                trim: true,
+                maxlength: 220,
+                default: "Good food is the foundation of genuine happiness.",
+            },
+            description: {
+                type: String,
+                trim: true,
+                maxlength: 300,
+                default: "Freshly prepared dishes crafted for your table.",
+            },
+            footer: {
+                type: String,
+                trim: true,
+                maxlength: 120,
+                default: "Tap below or wait a moment to explore the menu",
+            },
+            floatingIcon: {
+                type: String,
+                trim: true,
+                maxlength: 30,
+                default: "food",
+            },
+            durationSeconds: { type: Number, min: 1, max: 10, default: 3 },
+        },
     },
     {
         timestamps: true,
