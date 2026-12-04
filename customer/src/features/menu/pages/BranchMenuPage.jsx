@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import Button from "../../../components/ui/Button";
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
-import { LoadingScreen } from "../../../components/ui/Spinner";
+import Spinner, { LoadingScreen } from "../../../components/ui/Spinner";
 import useToast from "../../../hooks/useToast";
 import {
   addCartItem,
@@ -133,20 +132,43 @@ export default function BranchMenuPage() {
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [activeTab, selectedCategoryId, foodFilter, search]);
 
+  // Seamless automatic infinite scroll (IntersectionObserver + scroll bottom check)
   useEffect(() => {
-    if (!hasMore || !loadMoreRef.current) return undefined;
+    if (!hasMore) return undefined;
+
+    const loadNextBatch = () => {
+      setVisibleCount((prev) =>
+        Math.min(filteredItems.length, prev + PAGE_BATCH_SIZE),
+      );
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          setVisibleCount((prev) =>
-            Math.min(filteredItems.length, prev + PAGE_BATCH_SIZE),
-          );
+          loadNextBatch();
         }
       },
-      { rootMargin: "120px" },
+      { rootMargin: "450px" },
     );
-    observer.observe(loadMoreRef.current);
-    return () => observer.disconnect();
+
+    if (loadMoreRef.current) {
+      observer.observe(loadMoreRef.current);
+    }
+
+    const onScroll = () => {
+      if (
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 450
+      ) {
+        loadNextBatch();
+      }
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
   }, [hasMore, filteredItems.length]);
 
   useEffect(() => {
@@ -487,18 +509,12 @@ export default function BranchMenuPage() {
                 ))}
 
                 {hasMore && (
-                  <div ref={loadMoreRef} className="flex justify-center py-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setVisibleCount((prev) =>
-                          Math.min(filteredItems.length, prev + PAGE_BATCH_SIZE),
-                        )
-                      }
-                    >
-                      Load more dishes ({filteredItems.length - visibleItems.length} left)
-                    </Button>
+                  <div
+                    ref={loadMoreRef}
+                    className="flex items-center justify-center gap-2 py-4 text-xs opacity-70"
+                  >
+                    <Spinner size="sm" />
+                    <span>Loading more dishes…</span>
                   </div>
                 )}
               </div>
