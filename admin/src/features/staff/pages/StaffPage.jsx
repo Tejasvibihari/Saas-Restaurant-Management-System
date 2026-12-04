@@ -30,6 +30,7 @@ export default function StaffPage() {
     selectBranch,
     createBranch,
     updateBranchManager,
+    setMainBranch,
     deleteBranch,
     createStaff,
     updateStaff,
@@ -89,6 +90,18 @@ export default function StaffPage() {
   const allSelected =
     filteredStaff.length > 0 &&
     filteredStaff.every((s) => selectedIds.includes(s.id));
+
+  const handleSetMainBranch = () => {
+    if (!activeBranch || activeBranch.isMainBranch) return;
+    confirm({
+      title: `Set "${activeBranch.name}" as Main Branch?`,
+      message:
+        "This branch will become your primary Main Branch and default menu template for new branches. The previous Main Branch will become a regular branch.",
+      confirmLabel: "Set as Main Branch",
+      loadingLabel: "Updating…",
+      onConfirm: () => setMainBranch(activeBranch._id),
+    });
+  };
 
   const handleDeleteBranch = () => {
     if (!activeBranch) return;
@@ -189,14 +202,23 @@ export default function StaffPage() {
                     {activeBranch?.name || "Select a branch"}
                   </h2>
                 </div>
-                {activeBranch && branches.length > 1 && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={handleDeleteBranch}
-                  >
-                    Delete branch
-                  </Button>
+                {activeBranch && !activeBranch.isMainBranch && branches.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleSetMainBranch}
+                    >
+                      Set as Main Branch
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={handleDeleteBranch}
+                    >
+                      Delete branch
+                    </Button>
+                  </div>
                 )}
               </div>
 

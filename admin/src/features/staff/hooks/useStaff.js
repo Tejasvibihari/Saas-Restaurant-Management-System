@@ -101,6 +101,16 @@ export default function useStaff() {
     return data?.branch;
   }, []);
 
+  const setMainBranch = useCallback(async (branchId) => {
+    const data = await apiClient.patch(
+      `/api/v1/admin/staff/branches/${branchId}/main`,
+    );
+    if (Array.isArray(data?.branches)) {
+      setBranches(data.branches);
+    }
+    return data?.branches;
+  }, []);
+
   const deleteBranch = useCallback(
     async (branchId) => {
       await apiClient.delete(`/api/v1/admin/staff/branches/${branchId}`);
@@ -204,6 +214,7 @@ export default function useStaff() {
     selectBranch,
     createBranch,
     updateBranchManager,
+    setMainBranch,
     deleteBranch,
     createStaff,
     updateStaff,

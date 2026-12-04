@@ -22,9 +22,18 @@ app.use((error, request, response, next) => {
     }
 
     if (error.code === 11000) {
-        return response
-            .status(409)
-            .json({ message: 'An account with this email already exists.' })
+        const dupFields = Object.keys(error.keyPattern ?? error.keyValue ?? {})
+        let message = 'A record with this value already exists.'
+        if (dupFields.includes('email')) {
+            message = 'An account with this email already exists.'
+        } else if (dupFields.includes('phone')) {
+            message = 'An account with this mobile number already exists.'
+        } else if (dupFields.includes('slug')) {
+            message = 'A category or item with this name already exists.'
+        } else if (dupFields.includes('tableNumber')) {
+            message = 'This table number already exists in the branch.'
+        }
+        return response.status(409).json({ message })
     }
 
     if (error.name === 'ValidationError' || error.name === 'CastError') {

@@ -105,7 +105,20 @@ export async function resolveMenuBranch(adminId, requestedBranchId, actorBranchI
     return branch
 }
 
+let categoryIndexesReady = false
+async function ensureBranchCategoryIndex() {
+    if (categoryIndexesReady) return
+    try {
+        await MenuCategory.collection.dropIndex('adminId_1_slug_1')
+    } catch {
+        // Index already dropped or never existed
+    }
+    await MenuCategory.syncIndexes().catch(() => {})
+    categoryIndexesReady = true
+}
+
 export async function copyMenuFromMainBranch(adminId, targetBranchId) {
+    await ensureBranchCategoryIndex()
     const mainBranch = await Branch.findOne({ adminId }).sort({ isMainBranch: -1, createdAt: 1 })
     if (!mainBranch || String(mainBranch._id) === String(targetBranchId)) {
         return { categoriesCopied: 0, itemsCopied: 0 }
@@ -198,6 +211,7 @@ export async function listCategories(adminId, branchId) {
 }
 
 export async function createCategory(adminId, branchId, body = {}) {
+    await ensureBranchCategoryIndex()
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > 80) {
         throw new HttpError(400, 'Category name is required (max 80 characters).')
@@ -302,6 +316,7 @@ export async function deleteCategory(adminId, categoryId, actorBranchId = null) 
 }
 
 export async function seedDefaultCategories(adminId, branchId) {
+    await ensureBranchCategoryIndex()
     const presets = [
         { name: 'Starter', sortOrder: 1 },
         { name: 'Main Course', sortOrder: 2 },

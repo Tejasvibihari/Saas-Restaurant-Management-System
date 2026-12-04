@@ -3,6 +3,9 @@ import bcrypt from 'bcrypt'
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
 import BranchStaff, { STAFF_ROLES } from '../../../models/admin/branchStaff.model.js'
+import MenuCategory from '../../../models/admin/menuCategory.model.js'
+import MenuItem from '../../../models/admin/menuItem.model.js'
+import Table from '../../../models/admin/table.model.js'
 import {
     assertObjectId,
     escapeRegExp,
@@ -73,6 +76,13 @@ async function assertManagerAvailable({ email, phone }, excludeBranchId = null) 
             'This manager is already assigned to another branch. Each manager can manage only one branch.',
         )
     }
+
+    // Free up any previously revoked manager records with the same contact
+    await BranchManager.deleteMany({
+        $or: or,
+        inviteStatus: 'revoked',
+        ...(excludeBranchId ? { branchId: { $ne: excludeBranchId } } : {}),
+    })
 }
 
 /* -------------------------------------------------------------------
@@ -180,51 +190,61 @@ export async function createBranch(admin, body = {}) {
         managerId: null,
     })
 
-    if (requestedType === 'assigned') {
-        const rawToken = crypto.randomBytes(24).toString('hex')
-        const inviteTokenHash = crypto
-            .createHash('sha256')
-            .update(rawToken)
-            .digest('hex')
+    let createdManagerId = null
+    try {
+        if (requestedType === 'assigned') {
+            const rawToken = crypto.randomBytes(24).toString('hex')
+            const inviteTokenHash = crypto
+                .createHash('sha256')
+                .update(rawToken)
+                .digest('hex')
 
-        const pinHash = await bcrypt.hash(parsePin(body.manager?.pin), 12)
-        const manager = await BranchManager.create({
-            adminId,
-            branchId: branch._id,
-            name: managerName,
-            ...contact,
-            pinHash,
-            inviteStatus: 'accepted',
-            inviteTokenHash,
-            inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-            status: 'active',
-        })
-        branch.managerId = manager._id
-        await branch.save()
-    }
-
-    if (body.copyMenuFromMainBranch === true) {
-        await copyMenuFromMainBranch(adminId, branch._id)
-    }
-
-    if (body.tables?.enabled) {
-        const count = parseInt(body.tables.count, 10) || 0
-        if (count > 0) {
-            await bulkCreateTables(adminId, {
+            const pinHash = await bcrypt.hash(parsePin(body.manager?.pin), 12)
+            const manager = await BranchManager.create({
+                adminId,
                 branchId: branch._id,
-                prefix: body.tables.prefix,
-                startNumber: body.tables.startNumber,
-                count,
-                area: body.tables.area,
-                capacity: body.tables.capacity,
+                name: managerName,
+                ...contact,
+                pinHash,
+                inviteStatus: 'accepted',
+                inviteTokenHash,
+                inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                status: 'active',
             })
+            createdManagerId = manager._id
+            branch.managerId = manager._id
+            await branch.save()
         }
-        if (body.tables.createTakeaway === true) {
-            await createTable(adminId, {
-                branchId: branch._id,
-                orderType: 'takeaway',
-            })
+
+        if (body.copyMenuFromMainBranch === true) {
+            await copyMenuFromMainBranch(adminId, branch._id)
         }
+
+        if (body.tables?.enabled) {
+            const count = parseInt(body.tables.count, 10) || 0
+            if (count > 0) {
+                await bulkCreateTables(adminId, {
+                    branchId: branch._id,
+                    prefix: body.tables.prefix,
+                    startNumber: body.tables.startNumber,
+                    count,
+                    area: body.tables.area,
+                    capacity: body.tables.capacity,
+                })
+            }
+            if (body.tables.createTakeaway === true) {
+                await createTable(adminId, {
+                    branchId: branch._id,
+                    orderType: 'takeaway',
+                })
+            }
+        }
+    } catch (error) {
+        await Promise.allSettled([
+            createdManagerId ? BranchManager.deleteOne({ _id: createdManagerId }) : Promise.resolve(),
+            Branch.deleteOne({ _id: branch._id }),
+        ])
+        throw error
     }
 
     const list = await listBranchesWithSummary(adminId)
@@ -305,47 +325,48 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
         await branch.save()
     }
 
-    if (body.copyMenuFromMainBranch === true) {
-        await copyMenuFromMainBranch(adminId, branch._id)
-    }
-
-    if (body.tables?.enabled) {
-        const count = parseInt(body.tables.count, 10) || 0
-        if (count > 0) {
-            await bulkCreateTables(adminId, {
-                branchId: branch._id,
-                prefix: body.tables.prefix,
-                startNumber: body.tables.startNumber,
-                count,
-                area: body.tables.area,
-                capacity: body.tables.capacity,
-            })
-        }
-        if (body.tables.createTakeaway === true) {
-            await createTable(adminId, {
-                branchId: branch._id,
-                orderType: 'takeaway',
-            })
-        }
-    }
-
     const list = await listBranchesWithSummary(adminId)
     return list.find((b) => String(b._id) === String(branch._id))
 }
 
+export async function setMainBranch(adminId, branchId) {
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    if (!branch.isMainBranch) {
+        await Branch.updateMany(
+            { adminId, _id: { $ne: branch._id }, isMainBranch: true },
+            { $set: { isMainBranch: false } },
+        )
+        branch.isMainBranch = true
+        await branch.save()
+    }
+
+    return listBranchesWithSummary(adminId)
+}
+
 export async function deleteBranch(adminId, branchId) {
     assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+    if (branch.isMainBranch) {
+        throw new HttpError(400, 'Main Branch cannot be deleted.')
+    }
+
     const count = await Branch.countDocuments({ adminId })
     if (count <= 1) {
         throw new HttpError(400, 'Every restaurant must have at least one branch.')
     }
 
-    const deleted = await Branch.findOneAndDelete({ _id: branchId, adminId })
-    if (!deleted) throw new HttpError(404, 'Branch not found.')
+    await Branch.deleteOne({ _id: branch._id, adminId })
 
     await Promise.all([
         BranchManager.deleteMany({ adminId, branchId }),
         BranchStaff.deleteMany({ adminId, branchId }),
+        Table.deleteMany({ adminId, branchId }),
+        MenuItem.deleteMany({ adminId, branchId }),
+        MenuCategory.deleteMany({ adminId, branchId }),
     ])
 }
 
