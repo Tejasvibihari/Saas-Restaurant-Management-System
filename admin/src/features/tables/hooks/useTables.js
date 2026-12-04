@@ -149,6 +149,26 @@ export default function useTables() {
     [branch?._id],
   );
 
+  const updateOrderSettings = useCallback(
+    async (payload) => {
+      if (!branch?._id) return null;
+      const data = await apiClient.patch(
+        `/api/v1/admin/tables/branches/${branch._id}/order-settings`,
+        payload,
+      );
+      if (data?.branch) {
+        setBranch(data.branch);
+        setBranches((prev) =>
+          prev.map((b) =>
+            String(b._id) === String(data.branch._id) ? data.branch : b,
+          ),
+        );
+      }
+      return data?.branch;
+    },
+    [branch?._id],
+  );
+
   const generateThemeAi = useCallback(async (payload) => {
     return apiClient.post("/api/v1/admin/tables/theme/generate-ai", payload);
   }, []);
@@ -170,6 +190,7 @@ export default function useTables() {
     updateGeofence,
     updateTheme,
     updateSplash,
+    updateOrderSettings,
     generateThemeAi,
   };
 }

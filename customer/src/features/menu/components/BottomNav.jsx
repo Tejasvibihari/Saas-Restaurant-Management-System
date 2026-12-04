@@ -1,9 +1,15 @@
 import Icon from "../../../components/ui/Icon";
 
-export default function BottomNav({ activeTab, onChangeTab, dealsCount = 0 }) {
+export default function BottomNav({
+  activeTab,
+  onChangeTab,
+  dealsCount = 0,
+  hasActiveOrder = false,
+}) {
   const tabs = [
     { id: "menu", label: "Menu", icon: "utensils" },
     { id: "deals", label: "Deals & Offers", icon: "tag", badge: dealsCount },
+    ...(hasActiveOrder ? [{ id: "order", label: "My Order", icon: "check" }] : []),
   ];
 
   return (
@@ -15,7 +21,11 @@ export default function BottomNav({ activeTab, onChangeTab, dealsCount = 0 }) {
         color: "var(--cust-text)",
       }}
     >
-      <div className="mx-auto grid max-w-xl grid-cols-2 gap-2">
+      <div
+        className={`mx-auto grid max-w-xl gap-2 ${
+          tabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
+        }`}
+      >
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -28,7 +38,7 @@ export default function BottomNav({ activeTab, onChangeTab, dealsCount = 0 }) {
                   ? { backgroundColor: "var(--cust-primary)", color: "#ffffff" }
                   : undefined
               }
-              className={`flex items-center justify-center gap-2 rounded-2xl py-2.5 text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-bold transition-all ${
                 active ? "shadow-sm" : "opacity-75 hover:bg-black/5"
               }`}
             >

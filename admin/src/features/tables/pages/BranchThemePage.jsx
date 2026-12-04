@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
 import Button from "../../../components/ui/Button";
 import ConfirmDialog from "../../../components/ui/ConfirmDialog";
@@ -9,6 +9,7 @@ import Spinner from "../../../components/ui/Spinner";
 import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
+import BranchOrderSettingsPanel from "../components/BranchOrderSettingsPanel";
 import BranchSplashPanel from "../components/BranchSplashPanel";
 import useTables from "../hooks/useTables";
 
@@ -208,6 +209,42 @@ function areSplashesEqual(a, b) {
   );
 }
 
+function normalizeOrderSettings(raw) {
+  const src = raw ?? {};
+  const notif = src.notifications ?? {};
+  return {
+    orderingEnabled: src.orderingEnabled !== false,
+    paymentMode: src.paymentMode || "pay_at_desk",
+    upiId: src.upiId ?? "",
+    upiMerchantName: src.upiMerchantName ?? "",
+    merchantPhone: src.merchantPhone ?? "",
+    notifications: {
+      orderCreatedRoles: notif.orderCreatedRoles ?? [
+        "owner",
+        "branch_manager",
+        "kitchen",
+        "waiter",
+      ],
+      orderCancelledRoles: notif.orderCancelledRoles ?? [
+        "owner",
+        "branch_manager",
+        "kitchen",
+        "waiter",
+      ],
+      paymentRoles: notif.paymentRoles ?? [
+        "owner",
+        "branch_manager",
+        "cashier",
+        "waiter",
+      ],
+    },
+  };
+}
+
+function areOrderSettingsEqual(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 export default function BranchThemePage() {
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -220,10 +257,11 @@ export default function BranchThemePage() {
     selectBranch,
     updateTheme,
     updateSplash,
+    updateOrderSettings,
     generateThemeAi,
   } = useTables();
 
-  const [activeSection, setActiveSection] = useState("theme"); // theme | splash
+  const [activeSection, setActiveSection] = useState("theme"); // theme | splash | orders
 
   const savedTheme = useMemo(
     () => normalizeTheme(branch?.customerTheme),
@@ -233,6 +271,10 @@ export default function BranchThemePage() {
     () => normalizeSplash(branch?.splashScreen),
     [branch?.splashScreen],
   );
+  const savedOrderSettings = useMemo(
+    () => normalizeOrderSettings(branch?.orderSettings),
+    [branch?.orderSettings],
+  );
   const mainBranchSplash = useMemo(
     () => branches.find((b) => b.isMainBranch)?.splashScreen ?? null,
     [branches],
@@ -240,6 +282,9 @@ export default function BranchThemePage() {
 
   const [theme, setTheme] = useState(() => normalizeTheme(null));
   const [splash, setSplash] = useState(() => normalizeSplash(null));
+  const [orderSettings, setOrderSettings] = useState(() =>
+    normalizeOrderSettings(null),
+  );
   const [wizardStep, setWizardStep] = useState(0);
   const [aiAnswers, setAiAnswers] = useState({
     branchName: "",
@@ -255,11 +300,17 @@ export default function BranchThemePage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
+  const lastBranchIdRef = useRef("");
 
   useEffect(() => {
-    if (!branch) return;
+    if (!branch?._id) return;
+    const branchId = String(branch._id);
+    if (lastBranchIdRef.current === branchId) return;
+    lastBranchIdRef.current = branchId;
+
     setTheme(normalizeTheme(branch.customerTheme));
     setSplash(normalizeSplash(branch.splashScreen));
+    setOrderSettings(normalizeOrderSettings(branch.orderSettings));
     setAiAnswers({
       branchName: branch.name || "",
       cuisine: "",
@@ -277,6 +328,8 @@ export default function BranchThemePage() {
 
   const themeModified = Boolean(branch) && !areThemesEqual(theme, savedTheme);
   const splashModified = Boolean(branch) && !areSplashesEqual(splash, savedSplash);
+  const orderSettingsModified =
+    Boolean(branch) && !areOrderSettingsEqual(orderSettings, savedOrderSettings);
   const aiInteracted = Boolean(
     aiDraft ||
       aiAnswers.cuisine ||
@@ -285,7 +338,12 @@ export default function BranchThemePage() {
       aiAnswers.foodType ||
       aiAnswers.description,
   );
-  const hasUnsavedChanges = themeModified || splashModified || aiInteracted;
+  const changedSections = [];
+  if (themeModified || aiInteracted) changedSections.push("Color Theme");
+  if (splashModified) changedSections.push("Splash Screen");
+  if (orderSettingsModified) changedSections.push("Order & Payment");
+  const changedSummary = changedSections.join(", ");
+  const hasUnsavedChanges = changedSections.length > 0;
 
   // Warn before navigating away to another page in the admin panel
   const blocker = useBlocker(hasUnsavedChanges);
@@ -309,9 +367,8 @@ export default function BranchThemePage() {
     }
     confirm({
       tone: "warning",
-      title: "Unsaved theme changes",
-      message:
-        "You haven't saved your theme changes for this branch yet. Switching branches will discard them.",
+      title: `Unsaved ${changedSummary || "branch"} changes`,
+      message: `You haven't saved your ${changedSummary || "branch"} changes for "${branch?.name}" yet. Switching branches will discard them.`,
       confirmLabel: "Discard & Switch",
       cancelLabel: "Stay & Save",
       onConfirm: () => selectBranch(nextBranchId),
@@ -411,11 +468,32 @@ export default function BranchThemePage() {
     }
   };
 
+  const handleSaveOrderSettings = async () => {
+    if (!branch?._id) return;
+    setSaveError("");
+    setSaveNotice("");
+    setSaving(true);
+    try {
+      await updateOrderSettings(orderSettings);
+      setSaveNotice(`Saved order & payment settings for "${branch.name}".`);
+    } catch (err) {
+      setSaveError(err?.message || "Couldn't save order settings.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveActiveSection = () => {
+    if (activeSection === "splash") return handleSaveSplash();
+    if (activeSection === "orders") return handleSaveOrderSettings();
+    return handleSave();
+  };
+
   return (
     <>
       <PageHeader
         title="Branch Settings"
-        description="Customize each branch's customer QR menu theme and welcome splash screen."
+        description="Customize each branch's customer QR menu theme, splash screen, ordering & payment rules."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {branches.length > 1 && (
@@ -436,9 +514,13 @@ export default function BranchThemePage() {
               size="sm"
               loading={saving}
               disabled={!branch}
-              onClick={activeSection === "splash" ? handleSaveSplash : handleSave}
+              onClick={handleSaveActiveSection}
             >
-              {activeSection === "splash" ? "Save Splash Screen" : "Save Theme"}
+              {activeSection === "splash"
+                ? "Save Splash Screen"
+                : activeSection === "orders"
+                  ? "Save Order Settings"
+                  : "Save Theme"}
             </Button>
           </div>
         }
@@ -469,14 +551,16 @@ export default function BranchThemePage() {
           {hasUnsavedChanges && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs">
               <p className="font-medium text-primary">
-                You have unsaved theme changes for{" "}
-                <span className="font-semibold">{branch.name}</span>. Save the theme so
-                your updated colors apply to the customer QR menu.
+                You have unsaved{" "}
+                <span className="font-semibold">{changedSummary}</span>{" "}
+                {changedSections.length === 1 ? "change" : "changes"} for{" "}
+                <span className="font-semibold">{branch.name}</span>. Save your
+                changes so they apply to the customer QR menu.
               </p>
               <Button
                 size="sm"
                 loading={saving}
-                onClick={activeSection === "splash" ? handleSaveSplash : handleSave}
+                onClick={handleSaveActiveSection}
               >
                 Save Changes
               </Button>
@@ -516,7 +600,7 @@ export default function BranchThemePage() {
             </DashboardCard>
           )}
 
-          {/* Section Selector: Theme (default) | Splash Screen */}
+          {/* Section Selector: Theme (default) | Splash Screen | Order & Payment */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -542,9 +626,35 @@ export default function BranchThemePage() {
             >
               Splash Screen
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("orders")}
+              className={cx(
+                "rounded-full border px-4 py-2 text-xs font-semibold transition-colors",
+                activeSection === "orders"
+                  ? "border-accent/60 bg-accent/15 text-accent"
+                  : "border-subtle bg-card text-secondary hover:text-primary",
+              )}
+            >
+              Order &amp; Payment
+            </button>
           </div>
 
-          {activeSection === "splash" ? (
+          {activeSection === "orders" ? (
+            <BranchOrderSettingsPanel
+              branch={branch}
+              settings={orderSettings}
+              onChange={(patch) => {
+                setSaveNotice("");
+                setSaveError("");
+                setOrderSettings((prev) => ({ ...prev, ...patch }));
+              }}
+              onSave={handleSaveOrderSettings}
+              saving={saving}
+              error={saveError}
+              notice={saveNotice}
+            />
+          ) : activeSection === "splash" ? (
             <BranchSplashPanel
               branch={branch}
               mainBranchSplash={mainBranchSplash}
@@ -928,8 +1038,8 @@ export default function BranchThemePage() {
       <ConfirmDialog
         open={blocker.state === "blocked"}
         tone="warning"
-        title="Save your branch theme?"
-        message="You have unsaved theme changes. If you leave this page without saving, the new theme colors will not be applied to the customer QR menu."
+        title={`Save your ${changedSummary || "branch"} changes?`}
+        message={`You have unsaved ${changedSummary || "branch"} changes for "${branch?.name}". If you leave this page without saving, your updates will not apply to the customer QR menu.`}
         confirmLabel="Leave without Saving"
         cancelLabel="Stay & Save"
         onConfirm={() => blocker.proceed?.()}

@@ -393,6 +393,83 @@ export async function updateBranchSplash(adminId, branchId, body = {}, actorBran
     return branch.toObject()
 }
 
+const VALID_PAYMENT_MODES = ['pay_at_desk', 'manual_upi', 'razorpay']
+const VALID_NOTIFY_ROLES = [
+    'owner',
+    'branch_manager',
+    'kitchen',
+    'waiter',
+    'cashier',
+    'delivery',
+    'host',
+]
+
+function sanitizeRoleList(raw, fallback) {
+    if (!Array.isArray(raw)) return fallback
+    const clean = Array.from(
+        new Set(raw.filter((r) => VALID_NOTIFY_ROLES.includes(r))),
+    )
+    return clean
+}
+
+export async function updateBranchOrderSettings(
+    adminId,
+    branchId,
+    body = {},
+    actorBranchId = null,
+) {
+    const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
+    const current = branch.orderSettings ?? {}
+    const currentNotif = current.notifications ?? {}
+
+    const paymentMode = VALID_PAYMENT_MODES.includes(body.paymentMode)
+        ? body.paymentMode
+        : current.paymentMode || 'pay_at_desk'
+
+    const upiId =
+        body.upiId !== undefined
+            ? String(body.upiId ?? '').trim().slice(0, 100)
+            : current.upiId ?? ''
+
+    if (paymentMode === 'manual_upi' && !upiId) {
+        throw new HttpError(400, 'UPI ID is required when Manual UPI Payment is enabled.')
+    }
+
+    branch.orderSettings = {
+        orderingEnabled:
+            body.orderingEnabled !== undefined
+                ? Boolean(body.orderingEnabled)
+                : current.orderingEnabled !== false,
+        paymentMode,
+        upiId,
+        upiMerchantName:
+            body.upiMerchantName !== undefined
+                ? String(body.upiMerchantName ?? '').trim().slice(0, 100)
+                : current.upiMerchantName ?? '',
+        merchantPhone:
+            body.merchantPhone !== undefined
+                ? String(body.merchantPhone ?? '').trim().slice(0, 20)
+                : current.merchantPhone ?? '',
+        notifications: {
+            orderCreatedRoles: sanitizeRoleList(
+                body.notifications?.orderCreatedRoles,
+                currentNotif.orderCreatedRoles ?? ['owner', 'branch_manager', 'kitchen', 'waiter'],
+            ),
+            orderCancelledRoles: sanitizeRoleList(
+                body.notifications?.orderCancelledRoles,
+                currentNotif.orderCancelledRoles ?? ['owner', 'branch_manager', 'kitchen', 'waiter'],
+            ),
+            paymentRoles: sanitizeRoleList(
+                body.notifications?.paymentRoles,
+                currentNotif.paymentRoles ?? ['owner', 'branch_manager', 'cashier', 'waiter'],
+            ),
+        },
+    }
+
+    await branch.save()
+    return branch.toObject()
+}
+
 const AI_FALLBACK_THEMES = [
     {
         keywords: ['dark', 'night', 'lounge', 'bar', 'cocktail', 'neon', 'cyber', 'pub'],

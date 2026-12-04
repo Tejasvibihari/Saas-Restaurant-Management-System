@@ -120,6 +120,33 @@ const branchSchema = new Schema(
             },
             durationSeconds: { type: Number, min: 1, max: 10, default: 3 },
         },
+
+        /* Per-branch customer ordering & payment settings */
+        orderSettings: {
+            orderingEnabled: { type: Boolean, default: true },
+            paymentMode: {
+                type: String,
+                enum: ["pay_at_desk", "manual_upi", "razorpay"],
+                default: "pay_at_desk",
+            },
+            upiId: { type: String, trim: true, maxlength: 100, default: "" },
+            upiMerchantName: { type: String, trim: true, maxlength: 100, default: "" },
+            merchantPhone: { type: String, trim: true, maxlength: 20, default: "" },
+            notifications: {
+                orderCreatedRoles: {
+                    type: [String],
+                    default: ["owner", "branch_manager", "kitchen", "waiter"],
+                },
+                orderCancelledRoles: {
+                    type: [String],
+                    default: ["owner", "branch_manager", "kitchen", "waiter"],
+                },
+                paymentRoles: {
+                    type: [String],
+                    default: ["owner", "branch_manager", "cashier", "waiter"],
+                },
+            },
+        },
     },
     {
         timestamps: true,

@@ -124,6 +124,16 @@ router.get('/branch', async (request, response) => {
                 ...DEFAULT_THEME,
                 ...(branch.customerTheme ?? {}),
             },
+            orderSettings: {
+                orderingEnabled: branch.orderSettings?.orderingEnabled !== false,
+                paymentMode: branch.orderSettings?.paymentMode || 'pay_at_desk',
+                upiId: branch.orderSettings?.upiId || '',
+                upiMerchantName:
+                    branch.orderSettings?.upiMerchantName ||
+                    admin.restaurantName ||
+                    branch.name,
+                merchantPhone: branch.orderSettings?.merchantPhone || '',
+            },
             splashScreen: {
                 enabled: resolvedSplash.enabled !== false,
                 header: resolvedSplash.header ?? 'Namaste & Welcome',

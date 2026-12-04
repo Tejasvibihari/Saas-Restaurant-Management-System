@@ -1,16 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import Button from "../../../components/ui/Button";
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
 import { LoadingScreen } from "../../../components/ui/Spinner";
+import useToast from "../../../hooks/useToast";
+import {
+  addCartItem,
+  clearCartForToken,
+  saveCustomerProfile,
+  updateCartItemQty,
+} from "../../../store/cartSlice";
+import ActiveOrderPanel from "../components/ActiveOrderPanel";
 import BottomNav from "../components/BottomNav";
 import BranchHeaderCard from "../components/BranchHeaderCard";
+import CartModal from "../components/CartModal";
 import DishCard from "../components/DishCard";
 import DishDetailModal from "../components/DishDetailModal";
+import FloatingCartBar from "../components/FloatingCartBar";
 import QrMissingState from "../components/QrMissingState";
 import SplashScreen from "../components/SplashScreen";
 import useBranchMenu from "../hooks/useBranchMenu";
-import { getDishPricing } from "../menuPricing";
+import { applyOfferPrice, getDishPricing } from "../menuPricing";
 
 const PAGE_BATCH_SIZE = 8;
 
@@ -22,6 +33,7 @@ const FOOD_FILTERS = [
 ];
 
 export default function BranchMenuPage() {
+  const { showToast } = useToast();
   const {
     qrParams,
     status,
@@ -31,17 +43,29 @@ export default function BranchMenuPage() {
     table,
     categories,
     items,
+    activeOrder,
+    placeOrder,
+    submitPayment,
+    cancelOrder,
+    startNewSession,
   } = useBranchMenu();
 
-  const [activeTab, setActiveTab] = useState("menu"); // menu | deals
+  const [activeTab, setActiveTab] = useState("menu"); // menu | deals | order
   const [selectedCategoryId, setSelectedCategoryId] = useState("all");
   const [scrolledCategoryName, setScrolledCategoryName] = useState("");
   const [showFilterBar, setShowFilterBar] = useState(true);
   const [foodFilter, setFoodFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
+  const dispatch = useDispatch();
   const [detailItem, setDetailItem] = useState(null);
   const [splashDismissed, setSplashDismissed] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+
+  const cart = useSelector(
+    (state) => state.cart.itemsByToken[qrParams.token] ?? [],
+  );
+  const savedProfile = useSelector((state) => state.cart.profile);
 
   const loadMoreRef = useRef(null);
   const lastScrollYRef = useRef(0);
@@ -49,13 +73,10 @@ export default function BranchMenuPage() {
 
   const dealsCount = useMemo(
     () =>
-      items.filter(
-        (it) => it.isCombo || getDishPricing(it).activeOffer,
-      ).length,
+      items.filter((it) => it.isCombo || getDishPricing(it).activeOffer).length,
     [items],
   );
 
-  // Order items by category sort order so category sections flow sequentially
   const orderedItems = useMemo(() => {
     const orderMap = new Map(categories.map((c, idx) => [c.id, idx]));
     return [...items].sort((a, b) => {
@@ -95,7 +116,6 @@ export default function BranchMenuPage() {
   );
   const hasMore = visibleCount < filteredItems.length;
 
-  // Group visible items by category for clear section labels while scrolling
   const groupedSections = useMemo(() => {
     const map = new Map();
     for (const item of visibleItems) {
@@ -109,12 +129,10 @@ export default function BranchMenuPage() {
     return Array.from(map.values());
   }, [visibleItems]);
 
-  // Reset incremental scroll batch when filters/tab change
   useEffect(() => {
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [activeTab, selectedCategoryId, foodFilter, search]);
 
-  // Progressive infinite scroll via IntersectionObserver
   useEffect(() => {
     if (!hasMore || !loadMoreRef.current) return undefined;
     const observer = new IntersectionObserver(
@@ -131,7 +149,6 @@ export default function BranchMenuPage() {
     return () => observer.disconnect();
   }, [hasMore, filteredItems.length]);
 
-  // Track scroll direction (show filter bar on scroll up, hide on scroll down) + active category
   useEffect(() => {
     if (activeTab !== "menu" || groupedSections.length === 0) {
       setScrolledCategoryName("");
@@ -173,22 +190,72 @@ export default function BranchMenuPage() {
       window.removeEventListener("scroll", updateActiveCategoryOnScroll);
   }, [activeTab, groupedSections]);
 
-  if (status === "missing") {
-    return <QrMissingState />;
-  }
+  const addToCart = (entry) => {
+    dispatch(addCartItem({ token: qrParams.token, item: entry }));
+    showToast({
+      tone: "success",
+      title: `Added ${entry.name}`,
+      message: "Tap the floating cart bar to place your order.",
+      duration: 2200,
+    });
+  };
 
-  if (status === "invalid") {
-    return <QrMissingState reason={error} />;
-  }
+  const handleQuickAdd = (item) => {
+    const defVariant =
+      item.variants?.find((v) => v.isDefault) ?? item.variants?.[0] ?? null;
+    const basePrice = defVariant ? Number(defVariant.price) || 0 : Number(item.price) || 0;
+    const unitPrice = applyOfferPrice(basePrice, item.discount);
 
-  if (status === "loading") {
-    return <LoadingScreen message="Unlocking branch menu…" />;
-  }
+    addToCart({
+      menuItemId: item.id,
+      name: item.name,
+      foodType: item.foodType,
+      variantName: defVariant?.name || "",
+      customizations: [],
+      unitPrice,
+      quantity: 1,
+      notes: "",
+    });
+  };
 
+  const updateCartQty = (cartKey, nextQty) => {
+    dispatch(
+      updateCartItemQty({
+        token: qrParams.token,
+        cartKey,
+        quantity: nextQty,
+      }),
+    );
+  };
+
+  const handlePlaceOrder = async (payload) => {
+    if (payload.customerName || payload.customerPhone) {
+      dispatch(
+        saveCustomerProfile({
+          name: payload.customerName,
+          phone: payload.customerPhone,
+        }),
+      );
+    }
+    const res = await placeOrder(payload);
+    dispatch(clearCartForToken(qrParams.token));
+    setActiveTab("order");
+    showToast({
+      tone: "success",
+      title: res?.isUpdate ? "Items added to order!" : "Order sent to kitchen!",
+      message: `Order ${res?.order?.orderNumber || ""} is now ${res?.order?.status || "placed"}.`,
+    });
+  };
+
+  if (status === "missing") return <QrMissingState />;
+  if (status === "invalid") return <QrMissingState reason={error} />;
+  if (status === "loading") return <LoadingScreen message="Unlocking branch menu…" />;
   if (!branch) return null;
 
-  const showSplash =
-    !splashDismissed && branch.splashScreen?.enabled !== false;
+  const orderingEnabled = branch.orderSettings?.orderingEnabled !== false;
+  const cartCount = cart.reduce((sum, it) => sum + it.quantity, 0);
+  const cartTotal = cart.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  const showSplash = !splashDismissed && branch.splashScreen?.enabled !== false;
 
   return (
     <>
@@ -200,224 +267,276 @@ export default function BranchMenuPage() {
           onDismiss={() => setSplashDismissed(true)}
         />
       )}
-      <div className="flex flex-col gap-4 pb-24">
-      <BranchHeaderCard
-        restaurant={restaurant}
-        branch={branch}
-        table={table}
-        qrParams={qrParams}
-      />
 
-      {/* Compact Floating Category Pill (smoothly shown when scrolling down and filter bar hides) */}
-      {activeTab === "menu" && scrolledCategoryName && (
-        <div
-          className={`pointer-events-none fixed inset-x-0 top-2 z-30 flex justify-center transition-all duration-300 ease-out ${
-            !showFilterBar
-              ? "translate-y-0 opacity-100"
-              : "-translate-y-4 opacity-0"
-          }`}
-        >
-          <div
-            className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-1.5 text-xs shadow-md backdrop-blur-md"
+      <div className="flex flex-col gap-4 pb-32">
+        <BranchHeaderCard
+          restaurant={restaurant}
+          branch={branch}
+          table={table}
+          qrParams={qrParams}
+        />
+
+        {/* Active Order Quick Banner */}
+        {activeOrder && activeTab !== "order" && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("order")}
+            className="flex items-center justify-between rounded-2xl border border-black/10 px-4 py-2.5 text-left text-xs shadow-sm"
             style={{ backgroundColor: "var(--cust-surface)" }}
           >
-            <span className="opacity-70">Category:</span>
-            <span
-              className="rounded-full px-2.5 py-0.5 font-bold text-white"
-              style={{ backgroundColor: "var(--cust-primary)" }}
-            >
-              {scrolledCategoryName}
+            <span>
+              Active Order <strong className="font-bold">{activeOrder.orderNumber}</strong>{" "}
+              · <span className="capitalize">{activeOrder.status}</span>
             </span>
-          </div>
-        </div>
-      )}
-
-      {/* Smart Sticky Filter Bar (hides on scroll down, reappears on scroll up with transition) */}
-      <div
-        className={`sticky top-2 z-30 flex flex-col gap-2.5 rounded-3xl border border-black/10 p-3.5 shadow-sm backdrop-blur-md transition-all duration-300 ease-out ${
-          showFilterBar
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none -translate-y-6 opacity-0"
-        }`}
-        style={{ backgroundColor: "var(--cust-surface)" }}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Icon
-              name="search"
-              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 opacity-50"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search dishes, combos, or categories…"
-              className="h-10 w-full rounded-full border border-black/15 bg-transparent pl-10 pr-4 text-xs outline-none"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {FOOD_FILTERS.map((f) => {
-              const active = foodFilter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFoodFilter(f.id)}
-                  style={
-                    active
-                      ? { backgroundColor: "var(--cust-primary)", color: "#ffffff" }
-                      : undefined
-                  }
-                  className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                    active ? "border-transparent" : "border-black/15 opacity-75"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Category Filter Pills (shown in Menu tab) */}
-        {activeTab === "menu" && categories.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryId("all")}
-              style={
-                selectedCategoryId === "all"
-                  ? { backgroundColor: "var(--cust-secondary)", color: "#ffffff" }
-                  : undefined
-              }
-              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                selectedCategoryId === "all"
-                  ? "border-transparent"
-                  : "border-black/15 opacity-80"
-              }`}
-            >
-              All ({items.length})
-            </button>
-            {categories.map((cat) => {
-              const active = selectedCategoryId === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  style={
-                    active
-                      ? {
-                          backgroundColor: "var(--cust-secondary)",
-                          color: "#ffffff",
-                        }
-                      : undefined
-                  }
-                  className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    active ? "border-transparent" : "border-black/15 opacity-80"
-                  }`}
-                >
-                  {cat.name}
-                </button>
-              );
-            })}
-          </div>
+            <span className="font-bold" style={{ color: "var(--cust-primary)" }}>
+              Track / Pay →
+            </span>
+          </button>
         )}
 
-        {/* Live Scroll Category Indicator */}
-        {activeTab === "menu" && scrolledCategoryName && (
-          <div className="flex items-center justify-between border-t border-black/10 pt-2 text-[11px]">
-            <span className="opacity-70">Currently viewing</span>
-            <span
-              className="rounded-full px-2.5 py-0.5 font-bold text-white"
-              style={{ backgroundColor: "var(--cust-primary)" }}
-            >
-              {scrolledCategoryName}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Menu / Deals List */}
-      {filteredItems.length === 0 ? (
-        <Card className="text-center">
-          <p className="text-sm font-bold">
-            {activeTab === "deals"
-              ? "No active deals or combos right now"
-              : "No dishes match your filter"}
-          </p>
-          <p className="mt-1 text-xs opacity-70">
-            Try clearing your search or switching categories.
-          </p>
-        </Card>
-      ) : (
-        <div className="flex flex-col gap-5">
-          {groupedSections.map((section) => (
-            <section
-              key={section.key}
-              ref={(el) => {
-                if (el) sectionRefs.current.set(section.key, el);
-                else sectionRefs.current.delete(section.key);
-              }}
-              className="flex flex-col gap-3"
-            >
-              {/* Category Crossing Label */}
-              <div className="flex items-center gap-3 px-1">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: "var(--cust-primary)" }}
-                />
-                <h2 className="text-sm font-extrabold uppercase tracking-wider">
-                  {section.label}
-                </h2>
-                <span className="rounded-full border border-black/15 px-2 py-0.5 text-[10px] font-semibold opacity-70">
-                  {section.items.length}
-                </span>
-                <div className="h-px flex-1 bg-black/10" />
-              </div>
-
-              <div className="flex flex-col gap-3">
-                {section.items.map((item) => (
-                  <DishCard
-                    key={item.id}
-                    item={item}
-                    onReadMore={(dish) => setDetailItem(dish)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
-
-          {hasMore && (
-            <div ref={loadMoreRef} className="flex justify-center py-4">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setVisibleCount((prev) =>
-                    Math.min(filteredItems.length, prev + PAGE_BATCH_SIZE),
-                  )
-                }
+        {activeTab === "order" && activeOrder ? (
+          <ActiveOrderPanel
+            order={activeOrder}
+            branch={branch}
+            onAddMoreItems={() => setActiveTab("menu")}
+            onSubmitPayment={submitPayment}
+            onCancelOrder={async (orderId) => {
+              await cancelOrder(orderId);
+              setActiveTab("menu");
+            }}
+            onStartNewSession={() => {
+              startNewSession();
+              setActiveTab("menu");
+            }}
+          />
+        ) : (
+          <>
+            {activeTab === "menu" && scrolledCategoryName && (
+              <div
+                className={`pointer-events-none fixed inset-x-0 top-2 z-30 flex justify-center transition-all duration-300 ease-out ${
+                  !showFilterBar
+                    ? "translate-y-0 opacity-100"
+                    : "-translate-y-4 opacity-0"
+                }`}
               >
-                Load more dishes ({filteredItems.length - visibleItems.length} left)
-              </Button>
+                <div
+                  className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-1.5 text-xs shadow-md backdrop-blur-md"
+                  style={{ backgroundColor: "var(--cust-surface)" }}
+                >
+                  <span className="opacity-70">Category:</span>
+                  <span
+                    className="rounded-full px-2.5 py-0.5 font-bold text-white"
+                    style={{ backgroundColor: "var(--cust-primary)" }}
+                  >
+                    {scrolledCategoryName}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div
+              className={`sticky top-2 z-30 flex flex-col gap-2.5 rounded-3xl border border-black/10 p-3.5 shadow-sm backdrop-blur-md transition-all duration-300 ease-out ${
+                showFilterBar
+                  ? "translate-y-0 opacity-100"
+                  : "pointer-events-none -translate-y-6 opacity-0"
+              }`}
+              style={{ backgroundColor: "var(--cust-surface)" }}
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Icon
+                    name="search"
+                    className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 opacity-50"
+                  />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search dishes, combos, or categories…"
+                    className="h-10 w-full rounded-full border border-black/15 bg-transparent pl-10 pr-4 text-xs outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {FOOD_FILTERS.map((f) => {
+                    const active = foodFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFoodFilter(f.id)}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: "var(--cust-primary)",
+                                color: "#ffffff",
+                              }
+                            : undefined
+                        }
+                        className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "border-transparent"
+                            : "border-black/15 opacity-75"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {activeTab === "menu" && categories.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategoryId("all")}
+                    style={
+                      selectedCategoryId === "all"
+                        ? {
+                            backgroundColor: "var(--cust-secondary)",
+                            color: "#ffffff",
+                          }
+                        : undefined
+                    }
+                    className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      selectedCategoryId === "all"
+                        ? "border-transparent"
+                        : "border-black/15 opacity-80"
+                    }`}
+                  >
+                    All ({items.length})
+                  </button>
+                  {categories.map((cat) => {
+                    const active = selectedCategoryId === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCategoryId(cat.id)}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: "var(--cust-secondary)",
+                                color: "#ffffff",
+                              }
+                            : undefined
+                        }
+                        className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                          active
+                            ? "border-transparent"
+                            : "border-black/15 opacity-80"
+                        }`}
+                      >
+                        {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
 
-      <BottomNav
-        activeTab={activeTab}
-        onChangeTab={(tab) => setActiveTab(tab)}
-        dealsCount={dealsCount}
-      />
+            {filteredItems.length === 0 ? (
+              <Card className="text-center">
+                <p className="text-sm font-bold">
+                  {activeTab === "deals"
+                    ? "No active deals or combos right now"
+                    : "No dishes match your filter"}
+                </p>
+                <p className="mt-1 text-xs opacity-70">
+                  Try clearing your search or switching categories.
+                </p>
+              </Card>
+            ) : (
+              <div className="flex flex-col gap-5">
+                {groupedSections.map((section) => (
+                  <section
+                    key={section.key}
+                    ref={(el) => {
+                      if (el) sectionRefs.current.set(section.key, el);
+                      else sectionRefs.current.delete(section.key);
+                    }}
+                    className="flex flex-col gap-3"
+                  >
+                    <div className="flex items-center gap-3 px-1">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: "var(--cust-primary)" }}
+                      />
+                      <h2 className="text-sm font-extrabold uppercase tracking-wider">
+                        {section.label}
+                      </h2>
+                      <span className="rounded-full border border-black/15 px-2 py-0.5 text-[10px] font-semibold opacity-70">
+                        {section.items.length}
+                      </span>
+                      <div className="h-px flex-1 bg-black/10" />
+                    </div>
 
-      <DishDetailModal
-        item={detailItem}
-        onClose={() => setDetailItem(null)}
-      />
-    </div>
+                    <div className="flex flex-col gap-3">
+                      {section.items.map((item) => (
+                        <DishCard
+                          key={item.id}
+                          item={item}
+                          orderingEnabled={orderingEnabled}
+                          onReadMore={(dish) => setDetailItem(dish)}
+                          onQuickAdd={handleQuickAdd}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+
+                {hasMore && (
+                  <div ref={loadMoreRef} className="flex justify-center py-4">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setVisibleCount((prev) =>
+                          Math.min(filteredItems.length, prev + PAGE_BATCH_SIZE),
+                        )
+                      }
+                    >
+                      Load more dishes ({filteredItems.length - visibleItems.length} left)
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        <FloatingCartBar
+          count={cartCount}
+          total={cartTotal}
+          onOpenCart={() => setCartOpen(true)}
+        />
+
+        <BottomNav
+          activeTab={activeTab}
+          onChangeTab={(tab) => setActiveTab(tab)}
+          dealsCount={dealsCount}
+          hasActiveOrder={Boolean(activeOrder)}
+        />
+
+        <DishDetailModal
+          item={detailItem}
+          orderingEnabled={orderingEnabled}
+          onAddToCart={addToCart}
+          onClose={() => setDetailItem(null)}
+        />
+
+        <CartModal
+          open={cartOpen}
+          cart={cart}
+          activeOrder={activeOrder}
+          savedProfile={savedProfile}
+          onUpdateQty={updateCartQty}
+          onClear={() => dispatch(clearCartForToken(qrParams.token))}
+          onPlaceOrder={handlePlaceOrder}
+          onClose={() => setCartOpen(false)}
+        />
+      </div>
     </>
   );
 }

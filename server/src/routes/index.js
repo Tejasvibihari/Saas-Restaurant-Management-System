@@ -1,11 +1,14 @@
 import express from 'express'
 import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
 import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
+import adminNotificationsRoutes from '../modules/admin/notifications/adminNotifications.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
+import adminOrdersRoutes from '../modules/admin/orders/adminOrders.routes.js'
 import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
 import adminStaffRoutes from '../modules/admin/staff/adminStaff.routes.js'
 import adminTablesRoutes from '../modules/admin/tables/adminTables.routes.js'
 import publicMenuRoutes from '../modules/public/publicMenu.routes.js'
+import publicOrdersRoutes from '../modules/public/publicOrders.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
 import superFeaturesRoutes from '../modules/superAdmin/features/superFeatures.routes.js'
 import superPlansRoutes from '../modules/superAdmin/plans/superPlans.routes.js'
@@ -23,11 +26,14 @@ router.use('/super-admin/users', superUsersRoutes)
 
 // Public Customer Routes
 router.use('/public/menu', publicMenuRoutes)
+router.use('/public/orders', publicOrdersRoutes)
 
 // Admin Routes 
 router.use('/admin/auth', adminAuthRoutes)
 router.use('/admin/menu', adminMenuRoutes)
+router.use('/admin/notifications', adminNotificationsRoutes)
 router.use('/admin/onboarding', adminOnboardingRoutes)
+router.use('/admin/orders', adminOrdersRoutes)
 router.use('/admin/settings', adminSettingsRoutes)
 router.use('/admin/staff', adminStaffRoutes)
 router.use('/admin/tables', adminTablesRoutes)

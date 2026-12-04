@@ -2,6 +2,25 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import apiClient from "../../../lib/apiClient";
 import { applyBranchTheme, DEFAULT_THEME } from "../../../theme/branchTheme";
 
+function getOrCreateSessionId(token) {
+  if (!token) return "";
+  const key = `rms_qr_session_${token}`;
+  let existing = localStorage.getItem(key);
+  if (!existing) {
+    existing = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+    localStorage.setItem(key, existing);
+  }
+  return existing;
+}
+
+export function rotateSessionId(token) {
+  if (!token) return "";
+  const key = `rms_qr_session_${token}`;
+  const next = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+  localStorage.setItem(key, next);
+  return next;
+}
+
 export default function useBranchMenu() {
   const qrParams = useMemo(() => {
     const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -18,11 +37,34 @@ export default function useBranchMenu() {
   const isAllowedPath = qrParams.pathname === "/menu";
   const hasToken = Boolean(qrParams.token);
 
+  const [sessionId, setSessionId] = useState(() =>
+    getOrCreateSessionId(qrParams.token),
+  );
   const [status, setStatus] = useState(
     isAllowedPath && hasToken ? "loading" : "missing",
   );
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const [activeOrder, setActiveOrder] = useState(null);
+
+  const loadActiveOrder = useCallback(
+    async (sid = sessionId) => {
+      if (!hasToken || !sid) return null;
+      try {
+        const qs = new URLSearchParams({
+          token: qrParams.token,
+          sessionId: sid,
+          ...(qrParams.branchId ? { branchId: qrParams.branchId } : {}),
+        });
+        const res = await apiClient.get(`/api/v1/public/orders/active?${qs.toString()}`);
+        setActiveOrder(res?.order ?? null);
+        return res?.order ?? null;
+      } catch {
+        return null;
+      }
+    },
+    [hasToken, qrParams.branchId, qrParams.token, sessionId],
+  );
 
   const loadBranch = useCallback(async () => {
     if (!isAllowedPath || !hasToken) {
@@ -41,20 +83,80 @@ export default function useBranchMenu() {
       const res = await apiClient.get(`/api/v1/public/menu/branch?${qs.toString()}`);
       setData(res);
       applyBranchTheme(res?.branch?.customerTheme);
+      await loadActiveOrder(sessionId);
       setStatus("ready");
     } catch (err) {
       applyBranchTheme(DEFAULT_THEME);
       setError(err?.message || "Invalid or expired QR code.");
       setStatus("invalid");
     }
-  }, [isAllowedPath, hasToken, qrParams.branchId, qrParams.token]);
+  }, [isAllowedPath, hasToken, qrParams.branchId, qrParams.token, loadActiveOrder, sessionId]);
 
   useEffect(() => {
     loadBranch();
   }, [loadBranch]);
 
+  // Poll active order status every 10s while an order session is open
+  useEffect(() => {
+    if (!activeOrder || activeOrder.sessionClosed) return undefined;
+    const id = setInterval(() => {
+      loadActiveOrder();
+    }, 10000);
+    return () => clearInterval(id);
+  }, [activeOrder, loadActiveOrder]);
+
+  const placeOrder = useCallback(
+    async ({ items, customerName, customerNote }) => {
+      const res = await apiClient.post("/api/v1/public/orders", {
+        token: qrParams.token,
+        branchId: qrParams.branchId,
+        sessionId,
+        customerName,
+        customerNote,
+        items,
+      });
+      if (res?.order) setActiveOrder(res.order);
+      return res;
+    },
+    [qrParams.branchId, qrParams.token, sessionId],
+  );
+
+  const submitPayment = useCallback(
+    async (orderId, payload) => {
+      const res = await apiClient.post(`/api/v1/public/orders/${orderId}/submit-payment`, {
+        token: qrParams.token,
+        branchId: qrParams.branchId,
+        sessionId,
+        ...payload,
+      });
+      if (res?.order) setActiveOrder(res.order);
+      return res?.order;
+    },
+    [qrParams.branchId, qrParams.token, sessionId],
+  );
+
+  const cancelOrder = useCallback(
+    async (orderId) => {
+      const res = await apiClient.post(`/api/v1/public/orders/${orderId}/cancel`, {
+        token: qrParams.token,
+        branchId: qrParams.branchId,
+        sessionId,
+      });
+      if (res?.order) setActiveOrder(null);
+      return res?.order;
+    },
+    [qrParams.branchId, qrParams.token, sessionId],
+  );
+
+  const startNewSession = useCallback(() => {
+    const next = rotateSessionId(qrParams.token);
+    setSessionId(next);
+    setActiveOrder(null);
+  }, [qrParams.token]);
+
   return {
     qrParams,
+    sessionId,
     status,
     error,
     restaurant: data?.restaurant ?? null,
@@ -62,6 +164,12 @@ export default function useBranchMenu() {
     table: data?.table ?? null,
     categories: data?.categories ?? [],
     items: data?.items ?? [],
+    activeOrder,
     reload: loadBranch,
+    refreshOrder: loadActiveOrder,
+    placeOrder,
+    submitPayment,
+    cancelOrder,
+    startNewSession,
   };
 }

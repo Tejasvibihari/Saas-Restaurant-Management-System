@@ -1,3 +1,4 @@
+import Button from "../../../components/ui/Button";
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
 import StatusBadge from "../../../components/ui/StatusBadge";
@@ -9,10 +10,18 @@ const FOOD_DOT = {
   egg: { border: "border-amber-500", dot: "bg-amber-500" },
 };
 
-export default function DishCard({ item, onReadMore }) {
+export default function DishCard({
+  item,
+  orderingEnabled = true,
+  onReadMore,
+  onQuickAdd,
+}) {
   const pricing = getDishPricing(item);
   const food = FOOD_DOT[item.foodType] ?? FOOD_DOT.veg;
   const unavailable = item.isAvailable === false;
+  const needsCustomization =
+    (item.variants?.length ?? 0) > 1 ||
+    (item.customizationGroups?.length ?? 0) > 0;
 
   return (
     <Card
@@ -92,18 +101,33 @@ export default function DishCard({ item, onReadMore }) {
         </div>
       </div>
 
-      {item.imageUrl ? (
-        <img
-          src={item.imageUrl}
-          alt={item.name}
-          loading="lazy"
-          className="size-24 shrink-0 rounded-2xl object-cover sm:size-28"
-        />
-      ) : (
-        <div className="flex size-24 shrink-0 items-center justify-center rounded-2xl border border-black/10 bg-black/[0.03] opacity-40 sm:size-28">
-          <Icon name="utensils" className="size-7" />
-        </div>
-      )}
+      <div className="flex shrink-0 flex-col items-center gap-2">
+        {item.imageUrl ? (
+          <img
+            src={item.imageUrl}
+            alt={item.name}
+            loading="lazy"
+            className="size-24 rounded-2xl object-cover sm:size-26"
+          />
+        ) : (
+          <div className="flex size-24 items-center justify-center rounded-2xl border border-black/10 bg-black/[0.03] opacity-40 sm:size-26">
+            <Icon name="utensils" className="size-7" />
+          </div>
+        )}
+
+        {orderingEnabled && !unavailable && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="h-8 w-full px-3 text-xs"
+            onClick={() =>
+              needsCustomization ? onReadMore(item) : onQuickAdd?.(item)
+            }
+          >
+            {needsCustomization ? "Customize" : "+ Add"}
+          </Button>
+        )}
+      </div>
     </Card>
   );
 }
