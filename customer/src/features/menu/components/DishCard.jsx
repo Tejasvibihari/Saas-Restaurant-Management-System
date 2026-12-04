@@ -13,8 +13,11 @@ const FOOD_DOT = {
 export default function DishCard({
   item,
   orderingEnabled = true,
+  cartQty = 0,
   onReadMore,
   onQuickAdd,
+  onIncrement,
+  onDecrement,
 }) {
   const pricing = getDishPricing(item);
   const food = FOOD_DOT[item.foodType] ?? FOOD_DOT.veg;
@@ -116,16 +119,43 @@ export default function DishCard({
         )}
 
         {orderingEnabled && !unavailable && (
-          <Button
-            size="sm"
-            variant="primary"
-            className="h-8 w-full px-3 text-xs"
-            onClick={() =>
-              needsCustomization ? onReadMore(item) : onQuickAdd?.(item)
-            }
-          >
-            {needsCustomization ? "Customize" : "+ Add"}
-          </Button>
+          cartQty > 0 ? (
+            <div
+              style={{ backgroundColor: "var(--cust-primary)", color: "#ffffff" }}
+              className="flex h-8 w-full items-center justify-between rounded-full px-1.5 text-xs font-bold shadow-sm"
+            >
+              <button
+                type="button"
+                aria-label={`Decrease quantity of ${item.name}`}
+                onClick={() => onDecrement?.(item)}
+                className="flex size-6 items-center justify-center rounded-full hover:bg-white/15"
+              >
+                −
+              </button>
+              <span className="px-1 text-center">{cartQty}</span>
+              <button
+                type="button"
+                aria-label={`Increase quantity of ${item.name}`}
+                onClick={() =>
+                  needsCustomization ? onReadMore(item) : onIncrement?.(item)
+                }
+                className="flex size-6 items-center justify-center rounded-full hover:bg-white/15"
+              >
+                +
+              </button>
+            </div>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              className="h-8 w-full px-3 text-xs"
+              onClick={() =>
+                needsCustomization ? onReadMore(item) : onQuickAdd?.(item)
+              }
+            >
+              {needsCustomization ? "Customize" : "+ Add"}
+            </Button>
+          )
         )}
       </div>
     </Card>

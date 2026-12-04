@@ -277,6 +277,19 @@ export default function BranchMenuPage() {
   const orderingEnabled = branch.orderSettings?.orderingEnabled !== false;
   const cartCount = cart.reduce((sum, it) => sum + it.quantity, 0);
   const cartTotal = cart.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+
+  const getCartQtyForItem = (menuItemId) =>
+    cart
+      .filter((it) => it.menuItemId === menuItemId)
+      .reduce((sum, it) => sum + it.quantity, 0);
+
+  const handleDecrementItem = (item) => {
+    const matches = cart.filter((it) => it.menuItemId === item.id);
+    const target = matches[matches.length - 1];
+    if (target) {
+      updateCartQty(target.cartKey, target.quantity - 1);
+    }
+  };
   const showSplash = !splashDismissed && branch.splashScreen?.enabled !== false;
 
   return (
@@ -500,8 +513,11 @@ export default function BranchMenuPage() {
                           key={item.id}
                           item={item}
                           orderingEnabled={orderingEnabled}
+                          cartQty={getCartQtyForItem(item.id)}
                           onReadMore={(dish) => setDetailItem(dish)}
                           onQuickAdd={handleQuickAdd}
+                          onIncrement={handleQuickAdd}
+                          onDecrement={handleDecrementItem}
                         />
                       ))}
                     </div>
