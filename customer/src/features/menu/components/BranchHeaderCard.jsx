@@ -1,4 +1,5 @@
 import Card from "../../../components/ui/Card";
+import Icon from "../../../components/ui/Icon";
 import StatusBadge from "../../../components/ui/StatusBadge";
 
 export default function BranchHeaderCard({
@@ -9,43 +10,66 @@ export default function BranchHeaderCard({
 }) {
   const orderType = table?.orderType || qrParams.orderType || "dine_in";
   const tableNumber = table?.tableNumber || qrParams.tableNumber;
+  const logoUrl = restaurant?.logoUrl || "";
 
   return (
     <Card className="overflow-hidden p-0">
       <div
-        className="h-2.5 w-full"
+        className="h-1.5 w-full"
         style={{ backgroundColor: "var(--cust-primary)" }}
       />
-      <div className="p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wider opacity-70">
-            {restaurant?.name || "Restaurant"}
-          </p>
-          <StatusBadge tone="primary">
-            {branch?.isMainBranch ? "Main Branch" : "Branch"}
-          </StatusBadge>
-        </div>
-
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">
-          {branch?.name}
-        </h1>
-
-        {branch?.address && (
-          <p className="mt-1 text-sm opacity-75">{branch.address}</p>
+      <div className="flex items-center gap-3.5 p-3.5 sm:p-4">
+        {logoUrl ? (
+          <img
+            src={logoUrl}
+            alt={restaurant?.name || branch?.name || "Branch logo"}
+            className="size-12 shrink-0 rounded-2xl border border-black/10 object-cover sm:size-13"
+          />
+        ) : (
+          <div
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm sm:size-13"
+            style={{ backgroundColor: "var(--cust-primary)" }}
+          >
+            <Icon name="utensils" className="size-5" />
+          </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center gap-2.5">
-          <StatusBadge tone="secondary" className="uppercase tracking-wide">
-            {orderType === "takeaway" ? "Takeaway" : "Dine-In"}
-          </StatusBadge>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <p className="truncate text-[11px] font-semibold uppercase tracking-wider opacity-70">
+              {restaurant?.name || "Restaurant"}
+            </p>
+            {branch?.isMainBranch && (
+              <StatusBadge tone="primary" className="px-2 py-0.5 text-[10px]">
+                Main Branch
+              </StatusBadge>
+            )}
+          </div>
 
-          {tableNumber && (
-            <StatusBadge tone="neutral">Table: {tableNumber}</StatusBadge>
-          )}
+          <h1 className="truncate text-lg font-extrabold tracking-tight sm:text-xl">
+            {branch?.name}
+          </h1>
 
-          {table?.area && (
-            <StatusBadge tone="neutral">{table.area}</StatusBadge>
-          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <StatusBadge
+              tone="secondary"
+              className="px-2.5 py-0.5 text-[10px] uppercase tracking-wide"
+            >
+              {orderType === "takeaway" ? "Takeaway" : "Dine-In"}
+            </StatusBadge>
+
+            {tableNumber && (
+              <StatusBadge tone="neutral" className="px-2.5 py-0.5 text-[10px]">
+                Table {tableNumber}
+              </StatusBadge>
+            )}
+
+            {table?.area && (
+              <StatusBadge tone="neutral" className="px-2.5 py-0.5 text-[10px]">
+                {table.area}
+              </StatusBadge>
+            )}
+          </div>
         </div>
       </div>
     </Card>

@@ -381,6 +381,9 @@ export async function generateBranchThemeWithAi(body = {}) {
     const restaurantType = typeof body.restaurantType === 'string' ? body.restaurantType.trim() : ''
     const emotion = typeof body.emotion === 'string' ? body.emotion.trim() : ''
     const foodType = typeof body.foodType === 'string' ? body.foodType.trim() : ''
+    const rawMode = typeof body.themeMode === 'string' ? body.themeMode.trim().toLowerCase() : 'light'
+    const isDarkMode = rawMode.includes('dark')
+    const themeModeLabel = isDarkMode ? 'Dark Mode' : 'Light Mode'
     const description = typeof body.description === 'string' ? body.description.trim() : ''
     const legacyPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
 
@@ -390,6 +393,7 @@ export async function generateBranchThemeWithAi(body = {}) {
         restaurantType && `Restaurant Type: ${restaurantType}`,
         emotion && `Desired Emotion/Vibe: ${emotion}`,
         foodType && `Food Type: ${foodType}`,
+        `Theme Brightness Mode: ${themeModeLabel}`,
         description && `Additional Description: ${description}`,
         legacyPrompt && `Notes: ${legacyPrompt}`,
     ]
@@ -400,6 +404,10 @@ export async function generateBranchThemeWithAi(body = {}) {
         throw new HttpError(400, 'Answer at least a few theme questions before generating.')
     }
 
+    const modeConstraint = isDarkMode
+        ? 'STRICT REQUIREMENT: Generate a DARK MODE palette. backgroundColor MUST be a dark color (luminance < 20%, e.g. #0f172a or #14110f), surfaceColor MUST be a slightly lighter dark card color (e.g. #1e293b), and textColor MUST be light (e.g. #f8fafc).'
+        : 'STRICT REQUIREMENT: Generate a LIGHT MODE palette. backgroundColor MUST be a bright/soft light color (luminance > 85%, e.g. #f8fafc or #fffbeb), surfaceColor MUST be #ffffff or very light tint, and textColor MUST be dark (e.g. #0f172a).'
+
     const apiKey = process.env.GEMINI_API_KEY
     if (apiKey) {
         try {
@@ -408,10 +416,11 @@ export async function generateBranchThemeWithAi(body = {}) {
                 `You are a UI/UX brand designer for a restaurant QR menu app.\n` +
                 `Generate an accessible, high-contrast 5-color hex palette tailored to this restaurant branch profile:\n\n` +
                 `${combinedContext}\n\n` +
+                `${modeConstraint}\n\n` +
                 `Return ONLY valid JSON with exact keys:\n` +
                 `{\n` +
                 `  "themeName": "Short 2-4 word name",\n` +
-                `  "rationale": "1 short sentence explaining how the colors match the cuisine, emotion, and food type",\n` +
+                `  "rationale": "1 short sentence explaining how the colors match the cuisine, emotion, and ${themeModeLabel}",\n` +
                 `  "primaryColor": "#xxxxxx",\n` +
                 `  "secondaryColor": "#xxxxxx",\n` +
                 `  "backgroundColor": "#xxxxxx",\n` +
@@ -476,11 +485,33 @@ export async function generateBranchThemeWithAi(body = {}) {
             entry.keywords.some((kw) => lower.includes(kw)),
         ) || AI_FALLBACK_THEMES[1]
 
+    const baseTheme = matched.theme
+    const resolvedTheme = isDarkMode
+        ? {
+              preset: 'ai',
+              primaryColor: baseTheme.primaryColor,
+              secondaryColor: baseTheme.secondaryColor,
+              backgroundColor: '#0f172a',
+              surfaceColor: '#1e293b',
+              textColor: '#f8fafc',
+          }
+        : {
+              preset: 'ai',
+              primaryColor: baseTheme.primaryColor,
+              secondaryColor: baseTheme.secondaryColor,
+              backgroundColor:
+                  baseTheme.backgroundColor === '#0f172a' ? '#f8fafc' : baseTheme.backgroundColor,
+              surfaceColor:
+                  baseTheme.surfaceColor === '#1e293b' ? '#ffffff' : baseTheme.surfaceColor,
+              textColor:
+                  baseTheme.textColor === '#f8fafc' ? '#0f172a' : baseTheme.textColor,
+          }
+
     return {
-        themeName: matched.themeName,
+        themeName: `${matched.themeName} (${themeModeLabel})`,
         rationale: matched.rationale,
         source: 'smart-fallback',
-        theme: matched.theme,
+        theme: resolvedTheme,
     }
 }
 

@@ -126,11 +126,18 @@ const AI_STEPS = [
     ],
   },
   {
+    key: "themeMode",
+    title: "6. Theme Brightness",
+    question: "Should the customer QR menu be Light Mode or Dark Mode?",
+    placeholder: "Light Mode or Dark Mode",
+    options: ["Light Mode", "Dark Mode"],
+  },
+  {
     key: "description",
-    title: "6. Final Description",
+    title: "7. Final Description",
     question: "Any extra details (decor, signature colors, target audience)?",
     placeholder:
-      "e.g. Warm brass accents, banana leaf green highlights, easy to read in dim evening lighting",
+      "e.g. Warm brass accents, banana leaf green highlights, easy to read in bright daylight",
     options: [],
   },
 ];
@@ -193,6 +200,7 @@ export default function BranchThemePage() {
     restaurantType: "",
     emotion: "",
     foodType: "",
+    themeMode: "Light Mode",
     description: "",
   });
   const [aiDraft, setAiDraft] = useState(null); // { themeName, rationale, theme }
@@ -210,6 +218,7 @@ export default function BranchThemePage() {
       restaurantType: "",
       emotion: "",
       foodType: "",
+      themeMode: "Light Mode",
       description: "",
     });
     setAiDraft(null);
@@ -327,6 +336,7 @@ export default function BranchThemePage() {
         restaurantType: "",
         emotion: "",
         foodType: "",
+        themeMode: "Light Mode",
         description: "",
       });
       setSaveNotice(`Saved customer theme for "${branch.name}" to the database.`);

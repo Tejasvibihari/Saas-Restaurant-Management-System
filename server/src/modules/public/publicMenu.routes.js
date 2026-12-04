@@ -1,5 +1,6 @@
 import express from 'express'
 import Admin from '../../models/admin/admin.model.js'
+import AdminSetting from '../../models/admin/adminSetting.model.js'
 import Branch from '../../models/admin/branch.model.js'
 import MenuCategory from '../../models/admin/menuCategory.model.js'
 import MenuItem from '../../models/admin/menuItem.model.js'
@@ -58,13 +59,24 @@ router.get('/branch', async (request, response) => {
         throw new HttpError(404, 'Branch not found or inactive.')
     }
 
-    const admin = await Admin.findById(branch.adminId)
-        .select('restaurantName businessType status')
-        .lean()
+    const [admin, adminSetting] = await Promise.all([
+        Admin.findById(branch.adminId)
+            .select('restaurantName businessType status')
+            .lean(),
+        AdminSetting.findOne({ adminId: branch.adminId })
+            .select('appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl')
+            .lean(),
+    ])
 
     if (!admin || admin.status === 'suspended') {
         throw new HttpError(404, 'Restaurant is currently unavailable.')
     }
+
+    const logoUrl =
+        adminSetting?.appearance?.squareLogoUrl ||
+        adminSetting?.appearance?.iconLogoUrl ||
+        adminSetting?.appearance?.logoUrl ||
+        ''
 
     const [categories, items] = await Promise.all([
         MenuCategory.find({
@@ -86,6 +98,7 @@ router.get('/branch', async (request, response) => {
         restaurant: {
             name: admin.restaurantName || 'Restaurant',
             businessType: admin.businessType || 'Restaurant',
+            logoUrl,
         },
         branch: {
             id: String(branch._id),
