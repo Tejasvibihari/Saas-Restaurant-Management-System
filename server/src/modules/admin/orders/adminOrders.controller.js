@@ -18,6 +18,16 @@ export async function getOrders(request, response) {
     response.json({ orders })
 }
 
+export async function getCustomers(request, response) {
+    const customers = await orderService.listBranchCustomers(
+        request.admin._id,
+        request.query.branchId,
+        request.query,
+        getActorBranchId(request),
+    )
+    response.json({ customers })
+}
+
 export async function updateStatus(request, response) {
     const order = await orderService.updateOrderStatus(
         request.admin._id,

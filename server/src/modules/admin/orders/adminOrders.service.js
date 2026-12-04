@@ -37,6 +37,56 @@ export async function listOrders(adminId, branchId, query = {}, actorBranchId = 
     }))
 }
 
+export async function listBranchCustomers(
+    adminId,
+    branchId,
+    query = {},
+    actorBranchId = null,
+) {
+    const targetBranchId = actorBranchId || branchId
+    const match = {
+        adminId,
+        customerPhone: { $exists: true, $ne: '' },
+    }
+    if (targetBranchId) {
+        assertObjectId(targetBranchId, 'branchId')
+        match.branchId = (await Branch.findById(targetBranchId).select('_id'))?._id || targetBranchId
+    }
+
+    const customers = await Order.aggregate([
+        { $match: match },
+        { $sort: { createdAt: -1 } },
+        {
+            $group: {
+                _id: '$customerPhone',
+                customerName: { $first: '$customerName' },
+                customerPhone: { $first: '$customerPhone' },
+                orderCount: { $sum: 1 },
+                totalSpent: {
+                    $sum: {
+                        $cond: [
+                            { $ne: ['$status', 'cancelled'] },
+                            '$totalAmount',
+                            0,
+                        ],
+                    },
+                },
+                lastOrderAt: { $max: '$createdAt' },
+            },
+        },
+        { $sort: { orderCount: -1, lastOrderAt: -1 } },
+    ])
+
+    const search = typeof query.search === 'string' ? query.search.trim().toLowerCase() : ''
+    if (!search) return customers
+
+    return customers.filter(
+        (c) =>
+            (c.customerName || '').toLowerCase().includes(search) ||
+            (c.customerPhone || '').toLowerCase().includes(search),
+    )
+}
+
 export async function updateOrderStatus(
     adminId,
     orderId,

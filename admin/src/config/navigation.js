@@ -54,6 +54,12 @@ export const NAV_GROUPS = [
         description: "Branches, 1-to-1 managers, team roles, and permissions.",
       },
       {
+        to: "/customers",
+        label: "Customers",
+        icon: "users",
+        description: "Customer names, mobile numbers, and order counts.",
+      },
+      {
         to: "/branch-settings",
         label: "Branch Settings",
         icon: "palette",

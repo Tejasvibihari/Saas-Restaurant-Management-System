@@ -10,6 +10,7 @@ import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
 import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
+import CustomersPage from "./features/orders/pages/CustomersPage";
 import OrdersPage from "./features/orders/pages/OrdersPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import StaffPage from "./features/staff/pages/StaffPage";
@@ -23,6 +24,7 @@ const PAGE_ELEMENTS = {
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/staff": <StaffPage />,
+  "/customers": <CustomersPage />,
   "/branch-settings": <BranchThemePage />,
   "/settings": <SettingsPage />,
 };
