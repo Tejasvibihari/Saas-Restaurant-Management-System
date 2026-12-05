@@ -9,6 +9,7 @@ import useConfirm from "../../../hooks/useConfirm";
 import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import useTables from "../../tables/hooks/useTables";
+import ThermalInvoiceModal from "../components/ThermalInvoiceModal";
 
 const STATUS_TABS = [
   { id: "active", label: "Active Orders" },
@@ -34,6 +35,7 @@ export default function OrdersPage() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [previewScreenshot, setPreviewScreenshot] = useState(null);
+  const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
 
   useEffect(() => {
@@ -257,6 +259,36 @@ export default function OrdersPage() {
                       <span className="font-bold text-primary">₹{it.lineTotal}</span>
                     </div>
                   ))}
+                  {(order.taxAmount > 0 ||
+                    order.serviceChargeAmount > 0 ||
+                    order.deliveryCharge > 0) && (
+                    <div className="mt-1 space-y-0.5 border-t border-subtle pt-1.5 text-[11px] text-secondary">
+                      <div className="flex justify-between">
+                        <span>Subtotal</span>
+                        <span>₹{order.subtotal}</span>
+                      </div>
+                      {order.taxAmount > 0 && (
+                        <div className="flex justify-between">
+                          <span>
+                            Tax ({order.taxRate}%{order.taxInclusive ? " Incl." : ""})
+                          </span>
+                          <span>₹{order.taxAmount}</span>
+                        </div>
+                      )}
+                      {order.serviceChargeAmount > 0 && (
+                        <div className="flex justify-between">
+                          <span>Service ({order.serviceChargePercent}%)</span>
+                          <span>₹{order.serviceChargeAmount}</span>
+                        </div>
+                      )}
+                      {order.deliveryCharge > 0 && (
+                        <div className="flex justify-between">
+                          <span>Delivery</span>
+                          <span>₹{order.deliveryCharge}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-1 flex justify-between border-t border-subtle pt-2 font-bold text-primary">
                     <span>Total</span>
                     <span>₹{order.totalAmount}</span>
@@ -304,29 +336,41 @@ export default function OrdersPage() {
                   </div>
                 )}
 
-                {/* Order Actions */}
-                {!order.sessionClosed && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    {nextAction && (
-                      <Button
-                        size="sm"
-                        loading={busyId === order.id}
-                        onClick={() => handleStatusChange(order, nextAction.next)}
-                      >
-                        {nextAction.label}
-                      </Button>
-                    )}
-                    {order.status !== "cancelled" && order.status !== "completed" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleCancelOrder(order)}
-                      >
-                        Cancel
-                      </Button>
-                    )}
-                  </div>
-                )}
+                {/* Order Actions & Thermal Invoice */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {!order.sessionClosed && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {nextAction && (
+                        <Button
+                          size="sm"
+                          loading={busyId === order.id}
+                          onClick={() => handleStatusChange(order, nextAction.next)}
+                        >
+                          {nextAction.label}
+                        </Button>
+                      )}
+                      {order.status !== "cancelled" && order.status !== "completed" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleCancelOrder(order)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                  {(order.paymentStatus === "paid" || order.invoice?.invoiceNumber) && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setInvoiceOrder(order)}
+                    >
+                      Thermal Receipt ({order.invoice?.invoiceNumber || "INV"})
+                    </Button>
+                  )}
+                </div>
               </DashboardCard>
             );
           })}
@@ -351,6 +395,11 @@ export default function OrdersPage() {
           )}
         </div>
       </Modal>
+
+      <ThermalInvoiceModal
+        order={invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
+      />
     </>
   );
 }

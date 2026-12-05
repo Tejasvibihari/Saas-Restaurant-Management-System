@@ -1,9 +1,11 @@
 import express from 'express'
+import AdminSetting from '../../models/admin/adminSetting.model.js'
 import Branch from '../../models/admin/branch.model.js'
 import MenuItem from '../../models/admin/menuItem.model.js'
 import Order from '../../models/admin/order.model.js'
 import Table from '../../models/admin/table.model.js'
 import SuperSetting from '../../models/superAdmin/superSetting.model.js'
+import { computeOrderCharges } from '../../services/billing.service.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 import { emitOrderNotification } from '../admin/notifications/adminNotifications.service.js'
@@ -35,7 +37,14 @@ function serializeOrder(order) {
         customerNote: order.customerNote,
         items: order.items,
         subtotal: order.subtotal,
+        taxRate: order.taxRate ?? 0,
+        taxInclusive: Boolean(order.taxInclusive),
+        taxAmount: order.taxAmount ?? 0,
+        serviceChargePercent: order.serviceChargePercent ?? 0,
+        serviceChargeAmount: order.serviceChargeAmount ?? 0,
+        deliveryCharge: order.deliveryCharge ?? 0,
         totalAmount: order.totalAmount,
+        invoice: order.invoice ?? null,
         status: order.status,
         sessionClosed: order.sessionClosed,
         paymentMode: order.paymentMode,
@@ -238,11 +247,15 @@ router.post('/', async (request, response) => {
         }
     }
 
+    const adminSetting = await AdminSetting.findOne({ adminId: branch.adminId })
+        .select('operations')
+        .lean()
+
     if (order) {
         order.items.push(...normalizedItems)
         const subtotal = order.items.reduce((sum, it) => sum + it.lineTotal, 0)
-        order.subtotal = subtotal
-        order.totalAmount = subtotal
+        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting)
+        Object.assign(order, charges)
         if (customerName) order.customerName = customerName
         if (customerPhone) order.customerPhone = customerPhone
         if (body.customerNote) {
@@ -252,6 +265,7 @@ router.post('/', async (request, response) => {
     } else {
         const orderNumber = `ORD-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 90)}`
         const subtotal = normalizedItems.reduce((sum, it) => sum + it.lineTotal, 0)
+        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting)
         order = await Order.create({
             adminId: branch.adminId,
             branchId: branch._id,
@@ -264,8 +278,7 @@ router.post('/', async (request, response) => {
             customerPhone,
             customerNote: String(body.customerNote ?? '').trim().slice(0, 300),
             items: normalizedItems,
-            subtotal,
-            totalAmount: subtotal,
+            ...charges,
             status: 'placed',
             paymentMode: branch.orderSettings?.paymentMode || 'pay_at_desk',
             paymentStatus: 'unpaid',
@@ -283,6 +296,12 @@ router.post('/', async (request, response) => {
             ? `Items Added — ${order.orderNumber}`
             : `New Order ${order.orderNumber}`,
         message: `${tableLabel}: ${normalizedItems.reduce((s, i) => s + i.quantity, 0)} item(s) · ₹${order.totalAmount}`,
+        orderData: {
+            orderNumber: order.orderNumber,
+            customerName: order.customerName,
+            customerPhone: order.customerPhone,
+            total: order.totalAmount,
+        },
     })
 
     response.status(isUpdate ? 200 : 201).json({

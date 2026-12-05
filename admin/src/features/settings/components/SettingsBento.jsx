@@ -1,6 +1,10 @@
 import { GRID, TILES } from "./bentoLayout";
 
-export default function SettingsBento({ form }) {
+export default function SettingsBento({
+  form,
+  platformChannels,
+  whatsappTemplate,
+}) {
   return (
     <div className={GRID}>
       {TILES.map(({ key, Component, span }) => (
@@ -9,6 +13,8 @@ export default function SettingsBento({ form }) {
           form={form}
           changes={form.dirtyBySection[key] ?? 0}
           className={span}
+          platformChannels={platformChannels}
+          whatsappTemplate={whatsappTemplate}
         />
       ))}
     </div>

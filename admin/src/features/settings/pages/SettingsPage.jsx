@@ -13,8 +13,17 @@ function formatUpdated(value) {
 }
 
 export default function SettingsPage() {
-  const { settings, status, error, save, reload, saveSettings, resetDefaults } =
-    useAdminSettings();
+  const {
+    settings,
+    platformChannels,
+    whatsappTemplate,
+    status,
+    error,
+    save,
+    reload,
+    saveSettings,
+    resetDefaults,
+  } = useAdminSettings();
 
   const updated = status === "ready" ? formatUpdated(settings?.updatedAt) : "";
   const description = updated
@@ -70,7 +79,13 @@ export default function SettingsPage() {
       )}
 
       {status === "ready" && (
-        <SettingsEditor settings={settings} save={save} onSave={saveSettings} />
+        <SettingsEditor
+          settings={settings}
+          platformChannels={platformChannels}
+          whatsappTemplate={whatsappTemplate}
+          save={save}
+          onSave={saveSettings}
+        />
       )}
     </>
   );

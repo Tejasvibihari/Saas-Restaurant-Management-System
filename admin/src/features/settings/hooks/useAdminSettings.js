@@ -10,27 +10,47 @@ import { toDraft } from "./settingsModel";
 export default function useAdminSettings() {
   const { setTheme } = useTheme();
   const [settings, setSettings] = useState(null);
+  const [platformChannels, setPlatformChannels] = useState(null);
+  const [whatsappTemplate, setWhatsappTemplate] = useState(null);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [error, setError] = useState("");
   const [save, setSave] = useState({ status: "idle", error: null });
+
+  const hydrateFromResponse = useCallback(
+    (data, themeSetter) => {
+      const normalized = {
+        ...toDraft(data?.settings),
+        updatedAt: data?.settings?.updatedAt ?? null,
+      };
+      setSettings(normalized);
+      if (data?.platformChannels) setPlatformChannels(data.platformChannels);
+      if (data?.whatsappTemplate) setWhatsappTemplate(data.whatsappTemplate);
+      applyAppearance(normalized.appearance, themeSetter);
+      window.dispatchEvent(
+        new CustomEvent("admin:notifications-updated", {
+          detail: {
+            notifications: normalized.notifications,
+            platformChannels: data?.platformChannels ?? null,
+          },
+        }),
+      );
+      return normalized;
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     setStatus("loading");
     setError("");
     try {
       const data = await apiClient.get("/api/v1/admin/settings");
-      const normalized = {
-        ...toDraft(data?.settings),
-        updatedAt: data?.settings?.updatedAt ?? null,
-      };
-      setSettings(normalized);
+      hydrateFromResponse(data);
       setStatus("ready");
-      applyAppearance(normalized.appearance);
     } catch (err) {
       setError(err?.message || "Couldn't load settings.");
       setStatus("error");
     }
-  }, []);
+  }, [hydrateFromResponse]);
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch settings on mount
@@ -42,15 +62,7 @@ export default function useAdminSettings() {
       setSave({ status: "saving", error: null });
       try {
         const data = await apiClient.patch("/api/v1/admin/settings", patch);
-        const normalized = {
-          ...toDraft(data?.settings),
-          updatedAt: data?.settings?.updatedAt ?? null,
-        };
-        setSettings(normalized);
-        applyAppearance(
-          normalized.appearance,
-          patch.appearance?.theme ? setTheme : undefined,
-        );
+        hydrateFromResponse(data, patch.appearance?.theme ? setTheme : undefined);
         setSave({ status: "saved", error: null });
       } catch (err) {
         setSave({
@@ -59,19 +71,14 @@ export default function useAdminSettings() {
         });
       }
     },
-    [setTheme],
+    [hydrateFromResponse, setTheme],
   );
 
   const resetDefaults = useCallback(async () => {
     setSave({ status: "saving", error: null });
     try {
       const data = await apiClient.post("/api/v1/admin/settings/reset");
-      const normalized = {
-        ...toDraft(data?.settings),
-        updatedAt: data?.settings?.updatedAt ?? null,
-      };
-      setSettings(normalized);
-      applyAppearance(normalized.appearance, setTheme);
+      hydrateFromResponse(data, setTheme);
       setSave({ status: "saved", error: null });
     } catch (err) {
       setSave({
@@ -79,10 +86,12 @@ export default function useAdminSettings() {
         error: err?.message || "Couldn't reset settings.",
       });
     }
-  }, [setTheme]);
+  }, [hydrateFromResponse, setTheme]);
 
   return {
     settings,
+    platformChannels,
+    whatsappTemplate,
     status,
     error,
     save,

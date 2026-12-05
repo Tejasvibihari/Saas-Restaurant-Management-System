@@ -75,12 +75,19 @@ const adminSettingSchema = new Schema(
             timeFormat: { type: String, default: "12h" },
         },
 
-        /* 3. NOTIFICATIONS: owner alerts across branches */
+        /* 3. NOTIFICATIONS: owner alerts, WhatsApp credentials & customer alerts */
         notifications: {
             emailEnabled: { type: Boolean, default: true },
-            smsEnabled: { type: Boolean, default: false },
+            whatsappEnabled: { type: Boolean, default: false },
             pushEnabled: { type: Boolean, default: true },
             soundEnabled: { type: Boolean, default: true },
+            customerAlertsEnabled: { type: Boolean, default: true },
+            whatsapp: {
+                phoneNumberId: { type: String, default: "" },
+                businessAccountId: { type: String, default: "" },
+                accessToken: { type: String, default: "" },
+                recipientPhone: { type: String, default: "" },
+            },
             events: {
                 newOrder: { type: Boolean, default: true },
                 orderCancelled: { type: Boolean, default: true },
@@ -97,6 +104,8 @@ const adminSettingSchema = new Schema(
             defaultTaxRate: { type: Number, default: 0 },
             taxInclusivePricing: { type: Boolean, default: false },
             serviceChargePercent: { type: Number, default: 0 },
+            deliveryCharge: { type: Number, default: 0 },
+            freeDeliveryThreshold: { type: Number, default: 0 },
             defaultPrepTimeMinutes: { type: Number, default: 15 },
             allowTableReservations: { type: Boolean, default: true },
         },

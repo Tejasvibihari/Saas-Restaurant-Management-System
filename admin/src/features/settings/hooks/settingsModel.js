@@ -37,9 +37,16 @@ export const DEFAULTS = {
   },
   notifications: {
     emailEnabled: true,
-    smsEnabled: false,
+    whatsappEnabled: false,
     pushEnabled: true,
     soundEnabled: true,
+    customerAlertsEnabled: true,
+    whatsapp: {
+      phoneNumberId: "",
+      businessAccountId: "",
+      accessToken: "",
+      recipientPhone: "",
+    },
     events: {
       newOrder: true,
       orderCancelled: true,
@@ -54,6 +61,8 @@ export const DEFAULTS = {
     defaultTaxRate: 5,
     taxInclusivePricing: false,
     serviceChargePercent: 0,
+    deliveryCharge: 0,
+    freeDeliveryThreshold: 0,
     defaultPrepTimeMinutes: 15,
     allowTableReservations: true,
   },

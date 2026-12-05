@@ -31,6 +31,23 @@ export default function OperationsSection({ form, changes, className }) {
         />
         <NumberField
           form={form}
+          path="operations.deliveryCharge"
+          label="Delivery charge"
+          min={0}
+          max={5000}
+          step={1}
+        />
+        <NumberField
+          form={form}
+          path="operations.freeDeliveryThreshold"
+          label="Charge delivery below order"
+          min={0}
+          max={50000}
+          step={10}
+          hint="Orders below this subtotal are charged delivery (0 = all delivery orders)."
+        />
+        <NumberField
+          form={form}
           path="operations.defaultPrepTimeMinutes"
           label="Default prep time"
           min={1}

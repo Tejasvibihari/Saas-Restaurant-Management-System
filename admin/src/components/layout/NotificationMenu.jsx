@@ -61,15 +61,33 @@ export default function NotificationMenu() {
   const ref = useRef(null);
   const seenIdsRef = useRef(new Set());
   const initialLoadRef = useRef(true);
+  const prefsRef = useRef({
+    pushEnabled: true,
+    soundEnabled: true,
+  });
+
+  useEffect(() => {
+    const onPrefs = (e) => {
+      const n = e.detail?.notifications ?? {};
+      const p = e.detail?.platformChannels ?? {};
+      prefsRef.current = {
+        pushEnabled: n.pushEnabled !== false && p.pushEnabled !== false,
+        soundEnabled: n.soundEnabled !== false && p.soundEnabled !== false,
+      };
+    };
+    window.addEventListener("admin:notifications-updated", onPrefs);
+    return () => window.removeEventListener("admin:notifications-updated", onPrefs);
+  }, []);
 
   useDismissable(ref, open, () => setOpen(false));
 
-  // Request desktop notification permission on first user interaction if still "default"
+  // Request desktop notification permission on first user interaction if still "default" and push is enabled
   useEffect(() => {
     if (
       typeof window === "undefined" ||
       !("Notification" in window) ||
-      window.Notification.permission !== "default"
+      window.Notification.permission !== "default" ||
+      !prefsRef.current.pushEnabled
     ) {
       return undefined;
     }
@@ -107,6 +125,7 @@ export default function NotificationMenu() {
           hasNewAlert = true;
           if (
             !n.read &&
+            prefsRef.current.pushEnabled &&
             typeof window !== "undefined" &&
             "Notification" in window &&
             window.Notification.permission === "granted"
@@ -120,7 +139,9 @@ export default function NotificationMenu() {
       }
 
       if (hasNewAlert) {
-        playNotificationSound();
+        if (prefsRef.current.soundEnabled) {
+          playNotificationSound();
+        }
         window.dispatchEvent(new CustomEvent("rms:orders-updated"));
       }
     } catch {

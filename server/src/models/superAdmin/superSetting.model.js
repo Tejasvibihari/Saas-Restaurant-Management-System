@@ -132,12 +132,38 @@ const superSettingSchema = new Schema(
             publicKey: { type: String },
         },
 
-        /* 8. NOTIFICATIONS: outgoing email identity and admin alerts */
+        /* 8. NOTIFICATIONS: outgoing email identity, SMTP, WhatsApp templates & platform channels */
         notifications: {
             fromName: { type: String },
             fromEmail: { type: String },
             replyToEmail: { type: String },
             adminAlertEmails: { type: [String], default: [] },
+            channels: {
+                emailEnabled: { type: Boolean, default: true },
+                whatsappEnabled: { type: Boolean, default: true },
+                pushEnabled: { type: Boolean, default: true },
+                soundEnabled: { type: Boolean, default: true },
+            },
+            smtp: {
+                host: { type: String, default: "" },
+                port: { type: Number, default: 587 },
+                secure: { type: Boolean, default: false },
+                user: { type: String, default: "" },
+                pass: { type: String, default: "" },
+            },
+            whatsappTemplate: {
+                orderAlertTemplateName: { type: String, default: "order_alert" },
+                customerAlertTemplateName: {
+                    type: String,
+                    default: "customer_order_update",
+                },
+                languageCode: { type: String, default: "en" },
+                bodyTemplate: {
+                    type: String,
+                    default:
+                        "Hello {{customerName}}, your order #{{orderNumber}} at {{restaurantName}} is {{status}}. Total: {{total}}.",
+                },
+            },
             events: {
                 newRestaurant: { type: Boolean, default: true },
                 paymentFailed: { type: Boolean, default: true },

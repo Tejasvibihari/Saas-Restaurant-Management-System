@@ -192,18 +192,32 @@ export function SelectField({ form, path, label, hint, options, numeric = false,
   );
 }
 
-export function SwitchField({ form, path, label, hint, className }) {
+export function SwitchField({
+  form,
+  path,
+  label,
+  hint,
+  locked = false,
+  disabled = false,
+  className,
+}) {
   const { value, changed, onValue } = useBound(form, path);
-  const on = value === true;
+  const on = value === true && !locked;
+  const isDisabled = disabled || locked;
 
   return (
     <Pressable
       role="switch"
       aria-checked={on}
-      onClick={() => onValue(!on)}
+      aria-disabled={isDisabled || undefined}
+      disabled={isDisabled}
+      onClick={() => {
+        if (!isDisabled) onValue(!on);
+      }}
       className={cx(
         "flex w-full items-center justify-between gap-4 rounded-xl border bg-card-2 px-3.5 py-3 text-left",
-        "transition-colors duration-150 hover:bg-elevated",
+        "transition-colors duration-150",
+        isDisabled ? "cursor-not-allowed opacity-65" : "hover:bg-elevated",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
         on ? "border-accent/40" : "border-subtle",
         className,
@@ -211,10 +225,19 @@ export function SwitchField({ form, path, label, hint, className }) {
     >
       <span className="min-w-0">
         <span className="flex items-center gap-2 text-[13px] font-medium text-primary">
+          {locked && (
+            <Icon name="lock" className="size-3.5 shrink-0 text-warning" />
+          )}
           {label}
-          {changed && <span className="size-1.5 rounded-full bg-accent" title="Unsaved change" />}
+          {changed && !locked && (
+            <span className="size-1.5 rounded-full bg-accent" title="Unsaved change" />
+          )}
         </span>
-        {hint && <span className="mt-0.5 block text-xs leading-relaxed text-secondary">{hint}</span>}
+        {(locked || hint) && (
+          <span className="mt-0.5 block text-xs leading-relaxed text-secondary">
+            {locked ? "Disabled & locked by Super Admin" : hint}
+          </span>
+        )}
       </span>
       <span
         aria-hidden="true"

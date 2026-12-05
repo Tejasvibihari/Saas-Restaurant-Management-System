@@ -187,6 +187,37 @@ export default function ActiveOrderPanel({
           ))}
         </div>
 
+        {(order.taxAmount > 0 ||
+          order.serviceChargeAmount > 0 ||
+          order.deliveryCharge > 0) && (
+          <div className="mt-3 space-y-1 border-t border-black/10 pt-2 text-xs opacity-80">
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span>₹{order.subtotal}</span>
+            </div>
+            {order.taxAmount > 0 && (
+              <div className="flex justify-between">
+                <span>
+                  Tax ({order.taxRate}%{order.taxInclusive ? " Incl." : ""})
+                </span>
+                <span>₹{order.taxAmount}</span>
+              </div>
+            )}
+            {order.serviceChargeAmount > 0 && (
+              <div className="flex justify-between">
+                <span>Service ({order.serviceChargePercent}%)</span>
+                <span>₹{order.serviceChargeAmount}</span>
+              </div>
+            )}
+            {order.deliveryCharge > 0 && (
+              <div className="flex justify-between">
+                <span>Delivery</span>
+                <span>₹{order.deliveryCharge}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="mt-4 flex items-center justify-between border-t border-black/10 pt-3">
           <span className="text-sm font-bold">Total Amount</span>
           <span
@@ -215,8 +246,22 @@ export default function ActiveOrderPanel({
       {order.paymentStatus === "paid" ? (
         <Alert
           tone="success"
-          title="Payment Confirmed"
-          message="Thank you for dining with us! Your session is complete."
+          title={
+            order.invoice?.invoiceNumber
+              ? `Payment Confirmed · ${order.invoice.invoiceNumber}`
+              : "Payment Confirmed"
+          }
+          message={
+            [
+              order.invoice?.businessTaxId
+                ? `Tax ID: ${order.invoice.businessTaxId}`
+                : "",
+              order.invoice?.receiptFooter ||
+                "Thank you for dining with us! Your session is complete.",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          }
           action={
             <Button size="sm" onClick={onStartNewSession}>
               New Order

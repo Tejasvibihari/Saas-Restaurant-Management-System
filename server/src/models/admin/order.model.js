@@ -67,7 +67,7 @@ const orderSchema = new Schema(
         },
         orderType: {
             type: String,
-            enum: ['dine_in', 'takeaway'],
+            enum: ['dine_in', 'takeaway', 'delivery'],
             default: 'dine_in',
         },
         tableNumber: {
@@ -81,7 +81,24 @@ const orderSchema = new Schema(
 
         items: { type: [orderItemSchema], default: [] },
         subtotal: { type: Number, required: true, min: 0, default: 0 },
+        taxRate: { type: Number, min: 0, default: 0 },
+        taxInclusive: { type: Boolean, default: false },
+        taxAmount: { type: Number, min: 0, default: 0 },
+        serviceChargePercent: { type: Number, min: 0, default: 0 },
+        serviceChargeAmount: { type: Number, min: 0, default: 0 },
+        deliveryCharge: { type: Number, min: 0, default: 0 },
         totalAmount: { type: Number, required: true, min: 0, default: 0 },
+
+        invoice: {
+            invoiceNumber: { type: String, trim: true, default: '' },
+            issuedAt: { type: Date, default: null },
+            businessTaxId: { type: String, trim: true, default: '' },
+            receiptFooter: { type: String, trim: true, default: '' },
+            restaurantName: { type: String, trim: true, default: '' },
+            branchName: { type: String, trim: true, default: '' },
+            branchAddress: { type: String, trim: true, default: '' },
+            branchPhone: { type: String, trim: true, default: '' },
+        },
 
         status: {
             type: String,

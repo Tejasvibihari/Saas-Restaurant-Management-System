@@ -43,6 +43,16 @@ export default function AdminLayout() {
         if (!cancelled && data?.settings?.appearance) {
           applyAppearance(data.settings.appearance, setTheme);
         }
+        if (!cancelled && data?.settings?.notifications) {
+          window.dispatchEvent(
+            new CustomEvent("admin:notifications-updated", {
+              detail: {
+                notifications: data.settings.notifications,
+                platformChannels: data?.platformChannels ?? null,
+              },
+            }),
+          );
+        }
       })
       .catch(() => {});
     return () => {

@@ -1,0 +1,74 @@
+import Admin from '../models/admin/admin.model.js'
+import AdminSetting from '../models/admin/adminSetting.model.js'
+
+function round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100
+}
+
+export function computeOrderCharges(subtotal, orderType, adminSetting) {
+    const ops = adminSetting?.operations ?? {}
+    const sub = round2(subtotal)
+    const taxRate = Math.max(0, Number(ops.defaultTaxRate) || 0)
+    const taxInclusive = Boolean(ops.taxInclusivePricing)
+    const serviceChargePercent = Math.max(0, Number(ops.serviceChargePercent) || 0)
+
+    const serviceChargeAmount = round2(sub * (serviceChargePercent / 100))
+
+    let taxAmount = 0
+    if (taxRate > 0) {
+        taxAmount = taxInclusive
+            ? round2(sub - sub / (1 + taxRate / 100))
+            : round2(sub * (taxRate / 100))
+    }
+
+    let deliveryCharge = 0
+    const configuredDelivery = Math.max(0, Number(ops.deliveryCharge) || 0)
+    if (orderType === 'delivery' && configuredDelivery > 0) {
+        const threshold = Math.max(0, Number(ops.freeDeliveryThreshold) || 0)
+        if (threshold === 0 || sub < threshold) {
+            deliveryCharge = round2(configuredDelivery)
+        }
+    }
+
+    const totalAmount = round2(
+        sub + (taxInclusive ? 0 : taxAmount) + serviceChargeAmount + deliveryCharge,
+    )
+
+    return {
+        subtotal: sub,
+        taxRate,
+        taxInclusive,
+        taxAmount,
+        serviceChargePercent,
+        serviceChargeAmount,
+        deliveryCharge,
+        totalAmount,
+    }
+}
+
+export async function generateInvoiceForOrder(order, adminId, branch) {
+    if (order.invoice?.invoiceNumber) return order.invoice
+
+    const [admin, adminSetting] = await Promise.all([
+        Admin.findById(adminId).select('restaurantName').lean(),
+        AdminSetting.findOne({ adminId }).select('billing').lean(),
+    ])
+
+    const prefix = String(adminSetting?.billing?.invoicePrefix || 'INV').trim() || 'INV'
+    const suffix = String(order.orderNumber || '').replace(/^ORD-/, '') || String(order._id).slice(-6).toUpperCase()
+
+    order.invoice = {
+        invoiceNumber: `${prefix}-${suffix}`,
+        issuedAt: order.paidAt || new Date(),
+        businessTaxId: String(adminSetting?.billing?.businessTaxId || '').trim(),
+        receiptFooter:
+            String(adminSetting?.billing?.receiptFooter || '').trim() ||
+            'Thank you for dining with us!',
+        restaurantName: admin?.restaurantName || branch?.name || 'Restaurant',
+        branchName: branch?.name || '',
+        branchAddress: branch?.address?.fullAddress || branch?.address?.city || '',
+        branchPhone: branch?.contactNumber || '',
+    }
+
+    return order.invoice
+}

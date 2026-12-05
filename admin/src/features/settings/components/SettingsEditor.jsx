@@ -3,7 +3,13 @@ import useSettingsForm from "../hooks/useSettingsForm";
 import SaveBar from "./SaveBar";
 import SettingsBento from "./SettingsBento";
 
-export default function SettingsEditor({ settings, save, onSave }) {
+export default function SettingsEditor({
+  settings,
+  platformChannels,
+  whatsappTemplate,
+  save,
+  onSave,
+}) {
   const form = useSettingsForm(settings);
   const dirty = form.dirtyCount > 0;
 
@@ -21,7 +27,11 @@ export default function SettingsEditor({ settings, save, onSave }) {
 
   return (
     <>
-      <SettingsBento form={form} />
+      <SettingsBento
+        form={form}
+        platformChannels={platformChannels}
+        whatsappTemplate={whatsappTemplate}
+      />
       <SaveBar form={form} save={save} onSave={handleSave} />
     </>
   );

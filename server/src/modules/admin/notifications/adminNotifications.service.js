@@ -1,4 +1,9 @@
+import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import Notification from '../../../models/admin/notification.model.js'
+import {
+    dispatchExternalOrderAlerts,
+    isOrderEventEnabled,
+} from '../../../services/notificationDispatch.service.js'
 import { assertObjectId } from '../../../utils/http.js'
 
 const DEFAULT_NOTIFICATION_ROUTING = {
@@ -31,9 +36,15 @@ export async function emitOrderNotification({
     eventType,
     title,
     message,
+    orderData = null,
 }) {
+    const adminSetting = await AdminSetting.findOne({ adminId }).lean()
+    if (!isOrderEventEnabled(adminSetting, eventType)) {
+        return null
+    }
+
     const targetRoles = resolveTargetRoles(branch, eventType)
-    return Notification.create({
+    const created = await Notification.create({
         adminId,
         branchId: branch._id,
         orderId,
@@ -42,6 +53,18 @@ export async function emitOrderNotification({
         title,
         message,
     })
+
+    // Fire-and-forget SMTP Email & WhatsApp alerts
+    dispatchExternalOrderAlerts({
+        adminId,
+        branch,
+        eventType,
+        title,
+        message,
+        orderData,
+    })
+
+    return created
 }
 
 export function getActorRoleKey(request) {

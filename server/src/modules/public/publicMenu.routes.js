@@ -66,7 +66,7 @@ router.get('/branch', async (request, response) => {
             .lean(),
         AdminSetting.findOne({ adminId: branch.adminId })
             .select(
-                'appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl appearance.faviconUrl',
+                'appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl appearance.faviconUrl operations',
             )
             .lean(),
         SuperSetting.getSettings(),
@@ -121,6 +121,15 @@ router.get('/branch', async (request, response) => {
         },
         platformFeatures: {
             deliveryEnabled: Boolean(superSetting?.general?.deliveryEnabled),
+        },
+        billingConfig: {
+            taxRate: Number(adminSetting?.operations?.defaultTaxRate) || 0,
+            taxInclusive: Boolean(adminSetting?.operations?.taxInclusivePricing),
+            serviceChargePercent:
+                Number(adminSetting?.operations?.serviceChargePercent) || 0,
+            deliveryCharge: Number(adminSetting?.operations?.deliveryCharge) || 0,
+            freeDeliveryThreshold:
+                Number(adminSetting?.operations?.freeDeliveryThreshold) || 0,
         },
         branch: {
             id: String(branch._id),

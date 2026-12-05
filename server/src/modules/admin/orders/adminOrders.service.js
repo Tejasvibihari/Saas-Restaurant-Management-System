@@ -1,5 +1,6 @@
 import Branch from '../../../models/admin/branch.model.js'
 import Order from '../../../models/admin/order.model.js'
+import { generateInvoiceForOrder } from '../../../services/billing.service.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { emitOrderNotification } from '../notifications/adminNotifications.service.js'
 
@@ -109,10 +110,13 @@ export async function updateOrderStatus(
 
     order.status = nextStatus
 
+    const branch = await Branch.findById(order.branchId).lean()
+
     if (body.markPaid === true) {
         order.paymentStatus = 'paid'
         order.paidAt = new Date()
         order.confirmedByName = actorName
+        await generateInvoiceForOrder(order, adminId, branch)
     }
 
     if (nextStatus === 'completed' || nextStatus === 'cancelled') {
@@ -120,13 +124,13 @@ export async function updateOrderStatus(
             order.paymentStatus = 'paid'
             order.paidAt = order.paidAt || new Date()
             order.confirmedByName = order.confirmedByName || actorName
+            await generateInvoiceForOrder(order, adminId, branch)
         }
         order.sessionClosed = true
     }
 
     await order.save()
 
-    const branch = await Branch.findById(order.branchId).lean()
     if (branch && nextStatus === 'cancelled') {
         await emitOrderNotification({
             adminId,
@@ -169,6 +173,7 @@ export async function verifyOrderPayment(
         order.confirmedByName = actorName
         order.status = 'completed'
         order.sessionClosed = true
+        await generateInvoiceForOrder(order, adminId, branch)
         await order.save()
 
         if (branch) {
