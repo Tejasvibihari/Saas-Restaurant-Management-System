@@ -11,6 +11,7 @@
     "dev": "node --watch index.js",
     "seed:features": "node src/seeds/seedFeatures.js",
     "seed:plans": "node src/seeds/seedPlans.js",
+    "clear:admin": "node src/seeds/clearAdminData.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {

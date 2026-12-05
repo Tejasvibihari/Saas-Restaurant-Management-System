@@ -14,7 +14,7 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || ''
 const googleRedirectUri =
   process.env.GOOGLE_REDIRECT_URI ||
   `http://localhost:${port}/api/v1/admin/auth/google/callback`
-const adminClientUrl = process.env.ADMIN_CLIENT_URL || 'http://localhost:5173'
+const adminClientUrl = process.env.ADMIN_CLIENT_URL || 'http://localhost:5174'
 const corsOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())

@@ -16,7 +16,7 @@ function resolveBaseUrl() {
   return RAW_BASE_URL;
 }
 
-const BASE_URL = resolveBaseUrl();
+export const BASE_URL = resolveBaseUrl();
 
 export function getAuthToken() {
   try {

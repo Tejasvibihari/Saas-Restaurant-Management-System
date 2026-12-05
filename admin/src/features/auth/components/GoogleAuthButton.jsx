@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Button from "../../../components/ui/Button";
+import { BASE_URL as API_BASE } from "../../../lib/apiClient";
 import { resolveRedirectPath } from "../authRedirect";
 import useAuth from "../hooks/useAuth";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? "";
-const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
 function GoogleMark() {
   return (
