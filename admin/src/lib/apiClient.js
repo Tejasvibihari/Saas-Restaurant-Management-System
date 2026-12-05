@@ -1,4 +1,39 @@
-const BASE_URL = import.meta.env.VITE_API_URL ?? "";
+const RAW_BASE_URL = import.meta.env.VITE_API_URL ?? "";
+const TOKEN_KEY = "rms_admin_token";
+
+function resolveBaseUrl() {
+  if (!RAW_BASE_URL) return "";
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    const isRemoteHost = host !== "localhost" && host !== "127.0.0.1";
+    const pointsToLocal =
+      RAW_BASE_URL.includes("localhost") || RAW_BASE_URL.includes("127.0.0.1");
+    // When accessing via port-forwarding / devtunnels, route through Vite's same-origin /api proxy
+    if (isRemoteHost && pointsToLocal) {
+      return "";
+    }
+  }
+  return RAW_BASE_URL;
+}
+
+const BASE_URL = resolveBaseUrl();
+
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export class ApiError extends Error {
   constructor(status, message, data) {
@@ -9,11 +44,13 @@ export class ApiError extends Error {
 }
 
 async function request(path, { method = "GET", body, headers } = {}) {
+  const token = getAuthToken();
   const init = {
     method,
     credentials: "include",
     headers: {
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -36,10 +73,19 @@ async function request(path, { method = "GET", body, headers } = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      setAuthToken("");
+    }
     const message =
       (typeof data?.message === "string" && data.message) ||
       `Request failed (${response.status}).`;
     throw new ApiError(response.status, message, data);
+  }
+
+  if (data?.token && path.includes("/auth/")) {
+    setAuthToken(data.token);
+  } else if (path.endsWith("/auth/logout")) {
+    setAuthToken("");
   }
 
   return data;

@@ -14,21 +14,31 @@ import {
 const AUTH_COOKIE = 'adminToken'
 const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000
 
-function setAuthCookie(response, token) {
+function isHttpsRequest(request) {
+    if (request.secure) return true
+    const proto = String(request.headers['x-forwarded-proto'] ?? '').toLowerCase()
+    if (proto.includes('https')) return true
+    const origin = String(request.headers.origin ?? '').toLowerCase()
+    return origin.startsWith('https://')
+}
+
+function setAuthCookie(request, response, token) {
+    const isHttps = isHttpsRequest(request)
     response.cookie(AUTH_COOKIE, token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        secure: isHttps,
+        sameSite: isHttps ? 'none' : 'lax',
         maxAge: TOKEN_MAX_AGE,
         path: '/',
     })
 }
 
-function clearAuthCookie(response) {
+function clearAuthCookie(request, response) {
+    const isHttps = isHttpsRequest(request)
     response.clearCookie(AUTH_COOKIE, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        secure: isHttps,
+        sameSite: isHttps ? 'none' : 'lax',
         path: '/',
     })
 }
@@ -42,31 +52,34 @@ function sanitizeRedirect(raw) {
 
 export async function signUp(request, response) {
     const { admin, token } = await registerAdmin(request.body ?? {})
-    setAuthCookie(response, token)
+    setAuthCookie(request, response, token)
 
     response.status(201).json({
         message: 'Admin account created.',
         user: admin.toPublic(),
+        token,
     })
 }
 
 export async function login(request, response) {
     const { admin, token } = await authenticateAdmin(request.body ?? {})
-    setAuthCookie(response, token)
+    setAuthCookie(request, response, token)
 
     response.json({
         message: 'Login successful.',
         user: admin.toPublic(),
+        token,
     })
 }
 
 export async function googleAuth(request, response) {
     const { admin, token, isNew } = await authenticateWithGoogle(request.body ?? {})
-    setAuthCookie(response, token)
+    setAuthCookie(request, response, token)
 
     response.status(isNew ? 201 : 200).json({
         message: isNew ? 'Admin account created with Google.' : 'Google login successful.',
         user: admin.toPublic(),
+        token,
     })
 }
 
@@ -88,7 +101,7 @@ export async function googleCallback(request, response) {
 
     try {
         const { token } = await exchangeGoogleCode(code)
-        setAuthCookie(response, token)
+        setAuthCookie(request, response, token)
         return response.redirect(`${adminClientUrl}${redirect}`)
     } catch (err) {
         return response.redirect(
@@ -97,8 +110,8 @@ export async function googleCallback(request, response) {
     }
 }
 
-export async function logout(_request, response) {
-    clearAuthCookie(response)
+export async function logout(request, response) {
+    clearAuthCookie(request, response)
     response.json({ message: 'Logged out.' })
 }
 
@@ -108,11 +121,12 @@ export async function me(request, response) {
 
 export async function staffLogin(request, response) {
     const { user, token } = await authenticateStaffOrManager(request.body ?? {})
-    setAuthCookie(response, token)
+    setAuthCookie(request, response, token)
 
     response.json({
         message: 'Login successful.',
         user,
+        token,
     })
 }
 
@@ -128,10 +142,11 @@ export async function signupVerify(request, response) {
 
 export async function signupComplete(request, response) {
     const { admin, token } = await completeOtpSignup(request.body ?? {})
-    setAuthCookie(response, token)
+    setAuthCookie(request, response, token)
 
     response.status(201).json({
         message: 'Admin account created.',
         user: admin.toPublic(),
+        token,
     })
 }
