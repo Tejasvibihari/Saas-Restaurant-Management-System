@@ -15,6 +15,9 @@ const googleRedirectUri =
   process.env.GOOGLE_REDIRECT_URI ||
   `http://localhost:${port}/api/v1/admin/auth/google/callback`
 const adminClientUrl = process.env.ADMIN_CLIENT_URL || 'http://localhost:5174'
+const razorpayKeyId = process.env.RAZORPAY_KEY_ID || ''
+const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET || ''
+const razorpayPayeeName = process.env.RAZORPAY_PAYEE_NAME || 'Restaurant SaaS Platform'
 const corsOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
@@ -38,4 +41,7 @@ export {
   googleClientSecret,
   googleRedirectUri,
   adminClientUrl,
+  razorpayKeyId,
+  razorpayKeySecret,
+  razorpayPayeeName,
 }

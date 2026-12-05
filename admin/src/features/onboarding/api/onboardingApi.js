@@ -114,6 +114,20 @@ const mockApi = {
       onboarding: { isComplete: true, completedAt: new Date().toISOString() },
     });
   },
+  async getPlans() {
+    await wait(300);
+    return { plans: [], razorpay: { enabled: false }, defaultSubscription: { planName: "Free Trial", trialDays: 365 } };
+  },
+  async createRazorpayOrder(body) {
+    await wait(300);
+    return { freePlan: true, ...body };
+  },
+  async verifyRazorpayPayment() {
+    await wait(400);
+    return mockAdvance("completed", {
+      onboarding: { isComplete: true, completedAt: new Date().toISOString() },
+    });
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -130,6 +144,11 @@ const realApi = {
   saveManager: (body) => apiClient.patch(`${BASE}/onboarding/manager`, body),
   saveMenu: (body) => apiClient.patch(`${BASE}/onboarding/menu`, body),
   saveTheme: (body) => apiClient.patch(`${BASE}/onboarding/theme`, body),
+  getPlans: () => apiClient.get(`${BASE}/onboarding/plans`),
+  createRazorpayOrder: (body) =>
+    apiClient.post(`${BASE}/onboarding/razorpay/order`, body),
+  verifyRazorpayPayment: (body) =>
+    apiClient.post(`${BASE}/onboarding/razorpay/verify`, body),
   complete: () => apiClient.post(`${BASE}/onboarding/complete`),
 };
 

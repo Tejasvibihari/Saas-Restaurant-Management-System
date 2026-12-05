@@ -49,3 +49,24 @@ export async function complete(request, response) {
     const result = await onboardingService.completeOnboarding(request.admin)
     response.json(result)
 }
+
+export async function getPlans(request, response) {
+    const result = await onboardingService.getOnboardingPlans(request.admin)
+    response.json(result)
+}
+
+export async function createRazorpayOrder(request, response) {
+    const result = await onboardingService.createOnboardingRazorpayOrder(
+        request.admin,
+        request.body ?? {},
+    )
+    response.json(result)
+}
+
+export async function verifyRazorpayPayment(request, response) {
+    const result = await onboardingService.verifyOnboardingRazorpayPayment(
+        request.admin,
+        request.body ?? {},
+    )
+    response.json(result)
+}

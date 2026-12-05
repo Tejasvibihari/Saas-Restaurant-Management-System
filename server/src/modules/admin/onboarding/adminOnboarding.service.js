@@ -1,8 +1,15 @@
 import crypto from 'node:crypto'
+import {
+    razorpayKeyId,
+    razorpayKeySecret,
+    razorpayPayeeName,
+} from '../../../config/env.js'
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
-import { HttpError } from '../../../utils/http.js'
+import Plan from '../../../models/superAdmin/plans.model.js'
+import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
+import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
@@ -299,6 +306,169 @@ export async function completeOnboarding(admin) {
     admin.onboarding.isComplete = true
     admin.onboarding.currentStep = 'completed'
     admin.onboarding.completedAt = new Date()
+    await admin.save()
+
+    return { user: admin.toPublic() }
+}
+
+export async function getOnboardingPlans(admin) {
+    const [plans, superSettings] = await Promise.all([
+        Plan.find({ isActive: true })
+            .sort({ 'pricing.monthly': 1 })
+            .populate('features.feature', 'key name valueType unit')
+            .lean(),
+        SuperSetting.getSettings(),
+    ])
+
+    return {
+        plans: plans.map((p) => ({
+            id: String(p._id),
+            name: p.name,
+            slug: p.slug,
+            description: p.description || '',
+            pricing: {
+                monthly: Number(p.pricing?.monthly) || 0,
+                yearly: Number(p.pricing?.yearly) || 0,
+                currency: p.pricing?.currency || 'INR',
+            },
+            features: (p.features ?? [])
+                .filter((f) => f.enabled && f.feature?.name)
+                .map((f) => ({
+                    key: f.feature.key,
+                    name: f.feature.name,
+                    valueType: f.feature.valueType,
+                    limit: f.limit ?? null,
+                    unit: f.feature.unit || '',
+                })),
+        })),
+        razorpay: {
+            enabled: Boolean(razorpayKeyId && razorpayKeySecret),
+            keyId: razorpayKeyId,
+            payeeName: razorpayPayeeName,
+        },
+        defaultSubscription: {
+            planName: admin.subscription?.planName || 'Default Trial Plan',
+            trialDays: Number(superSettings?.subscription?.trialDays ?? 365),
+        },
+    }
+}
+
+export async function createOnboardingRazorpayOrder(admin, body = {}) {
+    assertObjectId(body.planId, 'planId')
+    const billingCycle = body.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+
+    const plan = await Plan.findOne({ _id: body.planId, isActive: true }).lean()
+    if (!plan) throw new HttpError(404, 'Selected plan not found.')
+
+    const price = Number(plan.pricing?.[billingCycle] ?? 0)
+    const amountPaise = Math.max(0, Math.round(price * 100))
+
+    if (amountPaise === 0) {
+        return { freePlan: true, planId: String(plan._id), billingCycle }
+    }
+
+    if (!razorpayKeyId || !razorpayKeySecret) {
+        throw new HttpError(
+            503,
+            'Razorpay is not configured on the server yet. You can skip payment to use the default free trial.',
+        )
+    }
+
+    const authHeader = Buffer.from(`${razorpayKeyId}:${razorpayKeySecret}`).toString('base64')
+    const res = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${authHeader}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            amount: amountPaise,
+            currency: plan.pricing?.currency || 'INR',
+            receipt: `onb_${String(admin._id).slice(-8)}_${Date.now().toString().slice(-6)}`,
+            notes: {
+                adminId: String(admin._id),
+                planId: String(plan._id),
+                billingCycle,
+            },
+        }),
+    })
+
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.id) {
+        throw new HttpError(
+            502,
+            data?.error?.description || 'Failed to create Razorpay payment order.',
+        )
+    }
+
+    return {
+        freePlan: false,
+        orderId: data.id,
+        amount: data.amount,
+        currency: data.currency || 'INR',
+        keyId: razorpayKeyId,
+        payeeName: razorpayPayeeName,
+        planName: plan.name,
+    }
+}
+
+export async function verifyOnboardingRazorpayPayment(admin, body = {}) {
+    assertObjectId(body.planId, 'planId')
+    const billingCycle = body.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+
+    const plan = await Plan.findOne({ _id: body.planId, isActive: true })
+        .populate('features.feature')
+        .lean()
+    if (!plan) throw new HttpError(404, 'Selected plan not found.')
+
+    const price = Number(plan.pricing?.[billingCycle] ?? 0)
+    if (price > 0) {
+        if (!razorpayKeySecret) {
+            throw new HttpError(503, 'Razorpay is not configured.')
+        }
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body
+        if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+            throw new HttpError(400, 'Missing Razorpay payment verification details.')
+        }
+        const expectedSig = crypto
+            .createHmac('sha256', razorpayKeySecret)
+            .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+            .digest('hex')
+
+        if (expectedSig !== razorpay_signature) {
+            throw new HttpError(400, 'Payment signature verification failed.')
+        }
+    }
+
+    const now = new Date()
+    const days = billingCycle === 'yearly' ? 365 : 30
+    const endsAt = new Date(now.getTime() + days * 86400000)
+
+    admin.subscription = {
+        planId: plan._id,
+        planName: plan.name,
+        planSlug: plan.slug,
+        billingCycle: price === 0 ? 'free' : billingCycle,
+        status: 'active',
+        trialEndsAt: null,
+        currentPeriodStart: now,
+        currentPeriodEnd: endsAt,
+        features: (plan.features ?? [])
+            .filter((item) => item.feature?.key)
+            .map((item) => ({
+                featureId: item.feature._id,
+                key: item.feature.key,
+                name: item.feature.name ?? '',
+                valueType: item.feature.valueType ?? 'boolean',
+                enabled: Boolean(item.enabled),
+                limit: item.limit ?? null,
+            })),
+    }
+
+    if (!admin.onboarding) admin.onboarding = {}
+    admin.onboarding.isComplete = true
+    admin.onboarding.currentStep = 'completed'
+    admin.onboarding.completedAt = now
     await admin.save()
 
     return { user: admin.toPublic() }
