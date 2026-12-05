@@ -11,6 +11,16 @@ import cx from "../../../lib/cx";
 const SUB_STATUSES = ["active", "trial", "none", "past_due", "cancelled"];
 const BILLING_CYCLES = ["free", "monthly", "yearly"];
 
+function toDateInput(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function buildFeatureState(catalog, userFeatures = []) {
   const map = new Map(
     userFeatures.map((f) => [String(f.featureId || f.key), f]),
@@ -48,6 +58,9 @@ export default function UserSubscriptionModal({
   const [billingCycle, setBillingCycle] = useState(
     user?.subscription?.billingCycle ?? "free",
   );
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [durationDays, setDurationDays] = useState("");
   const [features, setFeatures] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +73,13 @@ export default function UserSubscriptionModal({
     setPlanId(user.subscription?.planId ?? "");
     setSubStatus(user.subscription?.status ?? "active");
     setBillingCycle(user.subscription?.billingCycle ?? "free");
+    setStartDate(toDateInput(user.subscription?.currentPeriodStart));
+    setEndDate(
+      toDateInput(
+        user.subscription?.trialEndsAt || user.subscription?.currentPeriodEnd,
+      ),
+    );
+    setDurationDays("");
 
     Promise.all([
       axiosClient.get("/api/v1/super-admin/plans"),
@@ -121,6 +141,20 @@ export default function UserSubscriptionModal({
     );
   };
 
+  const handleDurationChange = (val) => {
+    setDurationDays(val);
+    if (val === "") return;
+    const days = Math.max(0, parseInt(val, 10) || 0);
+    const base = startDate ? new Date(`${startDate}T00:00:00`) : new Date();
+    if (!startDate) setStartDate(toDateInput(base));
+    if (days > 0) {
+      const end = new Date(base.getTime() + days * 86400000);
+      setEndDate(toDateInput(end));
+    } else {
+      setEndDate("");
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -130,6 +164,9 @@ export default function UserSubscriptionModal({
         planId: planId || null,
         status: subStatus,
         billingCycle,
+        currentPeriodStart: startDate || null,
+        currentPeriodEnd: endDate || null,
+        ...(durationDays !== "" ? { durationDays: Number(durationDays) } : {}),
         features: features.map((f) => ({
           featureId: f.featureId,
           enabled: f.enabled,
@@ -255,6 +292,52 @@ export default function UserSubscriptionModal({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-primary">
+                  Set / Extend Days
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="3650"
+                  value={durationDays}
+                  onChange={(e) => handleDurationChange(e.target.value)}
+                  placeholder="e.g. 365 or 15"
+                  className={cx(inputBase, inputState(false), "h-10 px-3 text-xs")}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-primary">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setDurationDays("");
+                  }}
+                  className={cx(inputBase, inputState(false), "h-10 px-3 text-xs")}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-primary">
+                  End / Expiry Date
+                </label>
+                <input
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setDurationDays("");
+                  }}
+                  className={cx(inputBase, inputState(false), "h-10 px-3 text-xs")}
+                />
               </div>
             </div>
 

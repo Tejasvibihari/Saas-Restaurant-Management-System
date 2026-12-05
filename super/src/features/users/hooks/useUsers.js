@@ -135,6 +135,68 @@ export default function useUsers() {
     [toast],
   );
 
+  const fetchUserDetails = useCallback(
+    async (userId) => {
+      try {
+        const { data } = await axiosClient.get(
+          `/api/v1/super-admin/users/${userId}`,
+        );
+        return data?.user ?? null;
+      } catch (err) {
+        toast.error(readError(err, "Couldn't load user details."));
+        return null;
+      }
+    },
+    [toast],
+  );
+
+  const updateUserProfile = useCallback(
+    async (userId, payload) => {
+      setUpdatingId(userId);
+      try {
+        const { data } = await axiosClient.patch(
+          `/api/v1/super-admin/users/${userId}/profile`,
+          payload,
+        );
+        if (data?.user) {
+          setUsers((prev) =>
+            prev.map((u) => (u.id === userId ? { ...u, ...data.user } : u)),
+          );
+        }
+        toast.success("Admin profile updated.");
+        return data?.user;
+      } catch (err) {
+        const msg = readError(err, "Couldn't update admin profile.");
+        toast.error(msg);
+        throw new Error(msg);
+      } finally {
+        setUpdatingId(null);
+      }
+    },
+    [toast],
+  );
+
+  const updateUserBranch = useCallback(
+    async (userId, branchId, payload) => {
+      setUpdatingId(userId);
+      try {
+        const { data } = await axiosClient.patch(
+          `/api/v1/super-admin/users/${userId}/branches/${branchId}`,
+          payload,
+        );
+        toast.success("Branch updated.");
+        return data?.user;
+      } catch (err) {
+        const msg = readError(err, "Couldn't update branch.");
+        toast.error(msg);
+        throw new Error(msg);
+      } finally {
+        setUpdatingId(null);
+      }
+    },
+    [toast],
+  );
+
   const updateUserSubscription = useCallback(
     async (userId, payload) => {
       setUpdatingId(userId);
@@ -174,5 +236,8 @@ export default function useUsers() {
     resetFilters,
     updateUserStatus,
     updateUserSubscription,
+    fetchUserDetails,
+    updateUserProfile,
+    updateUserBranch,
   };
 }

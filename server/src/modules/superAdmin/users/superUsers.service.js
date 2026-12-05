@@ -1,4 +1,11 @@
 import Admin from '../../../models/admin/admin.model.js'
+import AdminSetting from '../../../models/admin/adminSetting.model.js'
+import Branch from '../../../models/admin/branch.model.js'
+import BranchManager from '../../../models/admin/branchManager.model.js'
+import BranchStaff from '../../../models/admin/branchStaff.model.js'
+import MenuItem from '../../../models/admin/menuItem.model.js'
+import Order from '../../../models/admin/order.model.js'
+import Table from '../../../models/admin/table.model.js'
 import Feature from '../../../models/superAdmin/features.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import {
@@ -133,7 +140,157 @@ export async function getUser(id) {
     if (!admin) {
         throw new HttpError(404, 'User not found.')
     }
-    return admin.toPublic()
+
+    const [branches, managers, staffCounts, tableCounts, menuCounts, orderCounts, adminSettings] =
+        await Promise.all([
+            Branch.find({ adminId: admin._id })
+                .sort({ isMainBranch: -1, createdAt: 1 })
+                .lean(),
+            BranchManager.find({
+                adminId: admin._id,
+                inviteStatus: { $ne: 'revoked' },
+            })
+                .select('branchId name email phone status lastLoginAt')
+                .lean(),
+            BranchStaff.aggregate([
+                { $match: { adminId: admin._id } },
+                { $group: { _id: '$branchId', count: { $sum: 1 } } },
+            ]),
+            Table.aggregate([
+                { $match: { adminId: admin._id } },
+                { $group: { _id: '$branchId', count: { $sum: 1 } } },
+            ]),
+            MenuItem.aggregate([
+                { $match: { adminId: admin._id } },
+                { $group: { _id: '$branchId', count: { $sum: 1 } } },
+            ]),
+            Order.aggregate([
+                { $match: { adminId: admin._id } },
+                { $group: { _id: '$branchId', count: { $sum: 1 } } },
+            ]),
+            AdminSetting.findOne({ adminId: admin._id }).lean(),
+        ])
+
+    const managerMap = new Map(managers.map((m) => [String(m.branchId), m]))
+    const toCountMap = (rows) => new Map(rows.map((r) => [String(r._id), r.count]))
+    const staffMap = toCountMap(staffCounts)
+    const tableMap = toCountMap(tableCounts)
+    const menuMap = toCountMap(menuCounts)
+    const orderMap = toCountMap(orderCounts)
+
+    const enrichedBranches = branches.map((b) => {
+        const key = String(b._id)
+        return {
+            ...b,
+            _id: key,
+            manager: managerMap.get(key) ?? null,
+            staffCount: staffMap.get(key) ?? 0,
+            tableCount: tableMap.get(key) ?? 0,
+            menuItemCount: menuMap.get(key) ?? 0,
+            orderCount: orderMap.get(key) ?? 0,
+        }
+    })
+
+    return {
+        ...admin.toPublic(),
+        branches: enrichedBranches,
+        adminSettings: adminSettings ?? null,
+    }
+}
+
+export async function updateUserProfile(id, body = {}) {
+    assertObjectId(id, 'user id')
+    const admin = await Admin.findById(id)
+    if (!admin) throw new HttpError(404, 'User not found.')
+
+    if (body.name !== undefined) {
+        admin.name = String(body.name ?? '').trim().slice(0, 100)
+    }
+    if (body.email !== undefined) {
+        const email = String(body.email ?? '').trim().toLowerCase()
+        if (email) admin.email = email
+    }
+    if (body.phone !== undefined) {
+        admin.phone = String(body.phone ?? '').trim().slice(0, 20) || undefined
+    }
+    if (body.status !== undefined && VALID_STATUSES.includes(body.status)) {
+        admin.status = body.status
+    }
+    if (body.restaurant && typeof body.restaurant === 'object') {
+        admin.restaurant = {
+            ...(admin.restaurant?.toObject?.() ?? admin.restaurant ?? {}),
+            ...(body.restaurant.name !== undefined
+                ? { name: String(body.restaurant.name ?? '').trim().slice(0, 120) }
+                : {}),
+            ...(body.restaurant.businessType !== undefined
+                ? { businessType: String(body.restaurant.businessType ?? '').trim() }
+                : {}),
+            ...(body.restaurant.cuisineType !== undefined
+                ? { cuisineType: String(body.restaurant.cuisineType ?? '').trim() }
+                : {}),
+            ...(body.restaurant.address !== undefined
+                ? { address: String(body.restaurant.address ?? '').trim().slice(0, 300) }
+                : {}),
+            ...(body.restaurant.city !== undefined
+                ? { city: String(body.restaurant.city ?? '').trim().slice(0, 80) }
+                : {}),
+            ...(body.restaurant.country !== undefined
+                ? { country: String(body.restaurant.country ?? '').trim().slice(0, 80) }
+                : {}),
+        }
+    }
+
+    await admin.save()
+    return getUser(id)
+}
+
+export async function updateUserBranch(id, branchId, body = {}) {
+    assertObjectId(id, 'user id')
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId: id })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    if (body.name !== undefined) {
+        const name = String(body.name ?? '').trim().slice(0, 120)
+        if (!name) throw new HttpError(400, 'Branch name cannot be empty.')
+        branch.name = name
+    }
+    if (body.contactNumber !== undefined) {
+        branch.contactNumber = String(body.contactNumber ?? '').trim().slice(0, 20)
+    }
+    if (body.status !== undefined && ['active', 'inactive'].includes(body.status)) {
+        branch.status = body.status
+    }
+    if (body.fullAddress !== undefined) {
+        branch.address = {
+            ...(branch.address?.toObject?.() ?? branch.address ?? {}),
+            fullAddress: String(body.fullAddress ?? '').trim().slice(0, 400),
+        }
+    }
+    if (body.orderingEnabled !== undefined) {
+        branch.orderSettings = {
+            ...(branch.orderSettings?.toObject?.() ?? branch.orderSettings ?? {}),
+            orderingEnabled: Boolean(body.orderingEnabled),
+        }
+    }
+    if (
+        body.paymentMode !== undefined &&
+        ['pay_at_desk', 'manual_upi', 'razorpay'].includes(body.paymentMode)
+    ) {
+        branch.orderSettings = {
+            ...(branch.orderSettings?.toObject?.() ?? branch.orderSettings ?? {}),
+            paymentMode: body.paymentMode,
+        }
+    }
+    if (body.upiId !== undefined) {
+        branch.orderSettings = {
+            ...(branch.orderSettings?.toObject?.() ?? branch.orderSettings ?? {}),
+            upiId: String(body.upiId ?? '').trim().slice(0, 100),
+        }
+    }
+
+    await branch.save()
+    return getUser(id)
 }
 
 export async function updateUserStatus(id, status) {
@@ -217,6 +374,53 @@ export async function updateUserSubscription(id, body = {}) {
             throw new HttpError(400, 'Invalid billing cycle.')
         }
         nextSub.billingCycle = body.billingCycle
+    }
+
+    if (body.currentPeriodStart !== undefined) {
+        if (body.currentPeriodStart === null || body.currentPeriodStart === '') {
+            nextSub.currentPeriodStart = null
+        } else {
+            const parsedStart = new Date(body.currentPeriodStart)
+            if (Number.isNaN(parsedStart.getTime())) {
+                throw new HttpError(400, 'Invalid start date.')
+            }
+            nextSub.currentPeriodStart = parsedStart
+        }
+    }
+
+    if (body.currentPeriodEnd !== undefined) {
+        if (body.currentPeriodEnd === null || body.currentPeriodEnd === '') {
+            nextSub.currentPeriodEnd = null
+            if (nextSub.status === 'trial') {
+                nextSub.trialEndsAt = null
+            }
+        } else {
+            const parsedEnd = new Date(body.currentPeriodEnd)
+            if (Number.isNaN(parsedEnd.getTime())) {
+                throw new HttpError(400, 'Invalid end date.')
+            }
+            // Set to end of day if date-only string (YYYY-MM-DD)
+            if (/^\d{4}-\d{2}-\d{2}$/.test(String(body.currentPeriodEnd).trim())) {
+                parsedEnd.setHours(23, 59, 59, 999)
+            }
+            if (
+                nextSub.currentPeriodStart &&
+                parsedEnd.getTime() < nextSub.currentPeriodStart.getTime()
+            ) {
+                throw new HttpError(400, 'End date cannot be earlier than start date.')
+            }
+            nextSub.currentPeriodEnd = parsedEnd
+            nextSub.trialEndsAt = nextSub.status === 'trial' ? parsedEnd : null
+        }
+    } else if (body.durationDays !== undefined && body.durationDays !== '') {
+        const days = Math.max(0, parseInt(body.durationDays, 10) || 0)
+        const start = nextSub.currentPeriodStart ?? new Date()
+        const endsAt = days > 0 ? new Date(start.getTime() + days * 86400000) : null
+        nextSub.currentPeriodStart = start
+        nextSub.currentPeriodEnd = endsAt
+        if (nextSub.status === 'trial') {
+            nextSub.trialEndsAt = endsAt
+        }
     }
 
     if (Array.isArray(body.features)) {

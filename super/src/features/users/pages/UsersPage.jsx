@@ -10,7 +10,6 @@ import UserDetailModal from "../components/UserDetailModal";
 import UserFilters from "../components/UserFilters";
 import UserPagination from "../components/UserPagination";
 import UsersTable from "../components/UsersTable";
-import UserSubscriptionModal from "../components/UserSubscriptionModal";
 import useUsers from "../hooks/useUsers";
 
 export default function UsersPage() {
@@ -27,11 +26,18 @@ export default function UsersPage() {
     toggleSort,
     resetFilters,
     updateUserStatus,
-    updateUserSubscription,
+    fetchUserDetails,
+    updateUserProfile,
+    updateUserBranch,
   } = useUsers();
 
   const [selectedUser, setSelectedUser] = useState(null);
-  const [subModalUser, setSubModalUser] = useState(null);
+
+  const handleViewUser = async (user) => {
+    setSelectedUser(user);
+    const full = await fetchUserDetails(user.id);
+    if (full) setSelectedUser(full);
+  };
 
   const handleToggleStatus = async (user) => {
     const isSuspended = user.status === "suspended";
@@ -118,8 +124,7 @@ export default function UsersPage() {
             sortOrder={query.sortOrder}
             updatingId={updatingId}
             onSort={toggleSort}
-            onView={setSelectedUser}
-            onEditSubscription={setSubModalUser}
+            onView={handleViewUser}
             onToggleStatus={handleToggleStatus}
           />
           <UserPagination
@@ -132,16 +137,15 @@ export default function UsersPage() {
       <UserDetailModal
         user={selectedUser}
         onClose={() => setSelectedUser(null)}
+        onSaveProfile={async (userId, payload) => {
+          const updated = await updateUserProfile(userId, payload);
+          if (updated) setSelectedUser(updated);
+        }}
+        onSaveBranch={async (userId, branchId, payload) => {
+          const updated = await updateUserBranch(userId, branchId, payload);
+          if (updated) setSelectedUser(updated);
+        }}
       />
-
-      {subModalUser && (
-        <UserSubscriptionModal
-          open={Boolean(subModalUser)}
-          user={subModalUser}
-          onClose={() => setSubModalUser(null)}
-          onSave={updateUserSubscription}
-        />
-      )}
     </>
   );
 }

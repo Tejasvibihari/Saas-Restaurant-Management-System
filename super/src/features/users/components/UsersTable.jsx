@@ -56,7 +56,6 @@ export default function UsersTable({
   updatingId,
   onSort,
   onView,
-  onEditSubscription,
   onToggleStatus,
 }) {
   return (
@@ -170,9 +169,25 @@ export default function UsersTable({
                       <span className="text-xs font-medium text-primary">
                         {planName}
                       </span>
-                      <StatusBadge variant={SUB_VARIANT[subStatus] ?? "neutral"}>
-                        {subStatus.replace("_", " ")}
-                      </StatusBadge>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <StatusBadge variant={SUB_VARIANT[subStatus] ?? "neutral"}>
+                          {subStatus.replace("_", " ")}
+                        </StatusBadge>
+                        {(() => {
+                          const endDate =
+                            user.subscription?.trialEndsAt ||
+                            user.subscription?.currentPeriodEnd;
+                          if (!endDate) return null;
+                          const daysLeft = Math.ceil(
+                            (new Date(endDate).getTime() - Date.now()) / 86400000,
+                          );
+                          return (
+                            <span className="rounded-full bg-card-2 px-2 py-0.5 text-[10px] font-semibold text-secondary">
+                              {daysLeft > 0 ? `${daysLeft}d left` : "Expired"}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
                   </td>
 
@@ -202,13 +217,6 @@ export default function UsersTable({
                         onClick={() => onView(user)}
                       >
                         View
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onEditSubscription(user)}
-                      >
-                        Plan &amp; Features
                       </Button>
                       <Button
                         variant={isSuspended ? "secondary" : "danger"}

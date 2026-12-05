@@ -107,7 +107,7 @@ const superSettingSchema = new Schema(
 
         /* 5. SUBSCRIPTION: trial, expiry and renewal behaviour */
         subscription: {
-            trialDays: { type: Number, default: 14 },
+            trialDays: { type: Number, default: 365 },
             gracePeriodDays: { type: Number, default: 7 },
             autoSuspendAfterGrace: { type: Boolean, default: true },
             renewalReminderDays: { type: [Number], default: [7, 3, 1] }, // days before expiry

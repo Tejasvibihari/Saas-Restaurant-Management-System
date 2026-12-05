@@ -66,7 +66,17 @@ async function resolveDefaultSubscription() {
         plan = await Plan.findById(settings.onboarding.defaultPlanId).populate('features.feature')
     }
     if (!plan) {
-        plan = await Plan.findOne({ slug: 'free', isActive: true }).populate('features.feature')
+        plan = await Plan.findOne({
+            slug: { $in: ['enterprise', 'pro', 'premium'] },
+            isActive: true,
+        })
+            .sort({ 'pricing.monthly': -1 })
+            .populate('features.feature')
+    }
+    if (!plan) {
+        plan = await Plan.findOne({ isActive: true })
+            .sort({ 'pricing.monthly': -1 })
+            .populate('features.feature')
     }
     if (!plan) return undefined
 
@@ -81,12 +91,25 @@ async function resolveDefaultSubscription() {
             limit: item.limit ?? null,
         }))
 
+    const rawTrialDays = settings?.subscription?.trialDays
+    const trialDays =
+        typeof rawTrialDays === 'number' && Number.isFinite(rawTrialDays) && rawTrialDays >= 0
+            ? rawTrialDays
+            : 365
+
+    const now = new Date()
+    const endsAt =
+        trialDays > 0 ? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000) : null
+
     return {
         planId: plan._id,
         planName: plan.name,
         planSlug: plan.slug,
         billingCycle: 'free',
-        status: plan.pricing?.monthly === 0 ? 'active' : 'trial',
+        status: trialDays > 0 ? 'trial' : 'active',
+        trialEndsAt: endsAt,
+        currentPeriodStart: now,
+        currentPeriodEnd: endsAt,
         features,
     }
 }
