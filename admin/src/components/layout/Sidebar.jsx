@@ -70,6 +70,7 @@ export default function Sidebar({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  brandIconUrl = "",
 }) {
   const { user } = useAuth();
   const visibleGroups = NAV_GROUPS.map((group) => ({
@@ -102,7 +103,7 @@ export default function Sidebar({
       >
         {/* Brand */}
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-subtle pl-[14px] pr-3">
-          <BrandLogo className="size-10" />
+          <BrandLogo className="size-10" src={brandIconUrl} alt={APP_NAME} />
           <div
             className={cx(
               "min-w-0 flex-1 whitespace-nowrap transition-opacity duration-200",

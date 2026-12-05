@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import apiClient from "../../../lib/apiClient";
-import { applyBranchTheme, DEFAULT_THEME } from "../../../theme/branchTheme";
+import {
+  applyBranchTheme,
+  applyCustomerFavicon,
+  DEFAULT_THEME,
+} from "../../../theme/branchTheme";
 
 function getOrCreateSessionId(token) {
   if (!token) return "";
@@ -83,6 +87,7 @@ export default function useBranchMenu() {
       const res = await apiClient.get(`/api/v1/public/menu/branch?${qs.toString()}`);
       setData(res);
       applyBranchTheme(res?.branch?.customerTheme);
+      applyCustomerFavicon(res?.restaurant?.faviconUrl || res?.restaurant?.logoUrl);
       await loadActiveOrder(sessionId);
       setStatus("ready");
     } catch (err) {

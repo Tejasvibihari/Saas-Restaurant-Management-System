@@ -5,7 +5,10 @@ import TopNav from "../components/layout/TopNav";
 import { APP_NAME } from "../config/brand";
 import { findNavItem } from "../config/navigation";
 import useAuth from "../features/auth/hooks/useAuth";
-import { applyAppearance } from "../features/settings/applyAppearance";
+import {
+  APPEARANCE_EVENT,
+  applyAppearance,
+} from "../features/settings/applyAppearance";
 import useTheme from "../hooks/useTheme";
 import apiClient from "../lib/apiClient";
 import { readStorage, writeStorage } from "../lib/storage";
@@ -27,11 +30,12 @@ export default function AdminLayout() {
   const { user, logout } = useAuth();
   const { setTheme } = useTheme();
 
-  const isOwner = user?.userType === "admin" || (!user?.userType && user?.role === "admin");
+  const [brandIconUrl, setBrandIconUrl] = useState("");
 
-  // Hydrate saved primaryColor, wave config, and theme from MongoDB on owner login.
+  // Hydrate saved primaryColor, wave config, theme, icon, and favicon for all
+  // authenticated roles (Owner, Branch Manager, and Branch Staff).
   useEffect(() => {
-    if (!user?.id || !isOwner) return undefined;
+    if (!user?.id) return undefined;
     let cancelled = false;
     apiClient
       .get("/api/v1/admin/settings")
@@ -44,7 +48,19 @@ export default function AdminLayout() {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, isOwner, setTheme]);
+  }, [user?.id, setTheme]);
+
+  // Keep sidebar & profile icon synced whenever appearance settings are loaded or saved.
+  useEffect(() => {
+    const onUpdate = (e) => {
+      const app = e.detail;
+      if (!app) return;
+      const icon = app.iconLogoUrl || app.squareLogoUrl || app.logoUrl || "";
+      setBrandIconUrl(icon);
+    };
+    window.addEventListener(APPEARANCE_EVENT, onUpdate);
+    return () => window.removeEventListener(APPEARANCE_EVENT, onUpdate);
+  }, []);
 
   const roleDisplay =
     user?.userType === "branch_manager"
@@ -58,7 +74,7 @@ export default function AdminLayout() {
         name: user.name || user.email || user.phone || "Restaurant Admin",
         role: roleDisplay,
         email: user.email || user.phone || "",
-        avatarUrl: user.avatarUrl || "",
+        avatarUrl: user.avatarUrl || brandIconUrl || "",
       }
     : FALLBACK_USER;
 
@@ -103,6 +119,7 @@ export default function AdminLayout() {
         onToggleCollapse={toggleCollapsed}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
+        brandIconUrl={brandIconUrl}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">

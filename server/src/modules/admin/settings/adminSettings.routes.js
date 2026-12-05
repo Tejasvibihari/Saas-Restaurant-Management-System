@@ -1,5 +1,5 @@
 import express from 'express'
-import { requireAdmin } from '../../../middleware/requireAdmin.js'
+import { requireAdmin, requireSession } from '../../../middleware/requireAdmin.js'
 import {
     getSettings,
     resetSettings,
@@ -8,9 +8,8 @@ import {
 
 const router = express.Router()
 
-router.use(requireAdmin)
-router.get('/', getSettings)
-router.patch('/', updateSettings)
-router.post('/reset', resetSettings)
+router.get('/', requireSession, getSettings)
+router.patch('/', requireAdmin, updateSettings)
+router.post('/reset', requireAdmin, resetSettings)
 
 export default router

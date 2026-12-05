@@ -65,7 +65,9 @@ router.get('/branch', async (request, response) => {
             .select('restaurantName businessType status')
             .lean(),
         AdminSetting.findOne({ adminId: branch.adminId })
-            .select('appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl')
+            .select(
+                'appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl appearance.faviconUrl',
+            )
             .lean(),
         SuperSetting.getSettings(),
     ])
@@ -79,6 +81,7 @@ router.get('/branch', async (request, response) => {
         adminSetting?.appearance?.iconLogoUrl ||
         adminSetting?.appearance?.logoUrl ||
         ''
+    const faviconUrl = adminSetting?.appearance?.faviconUrl || ''
 
     let resolvedSplash = branch.splashScreen ?? {}
     if (!branch.isMainBranch && resolvedSplash.useMainBranchSplash) {
@@ -114,6 +117,7 @@ router.get('/branch', async (request, response) => {
             name: admin.restaurantName || 'Restaurant',
             businessType: admin.businessType || 'Restaurant',
             logoUrl,
+            faviconUrl,
         },
         platformFeatures: {
             deliveryEnabled: Boolean(superSetting?.general?.deliveryEnabled),
