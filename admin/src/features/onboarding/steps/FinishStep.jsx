@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
+import Modal from "../../../components/ui/Modal";
 import Spinner from "../../../components/ui/Spinner";
 import cx from "../../../lib/cx";
 import onboardingApi from "../api/onboardingApi";
@@ -46,6 +47,7 @@ export default function FinishStep({ flow }) {
 
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [billingCycle, setBillingCycle] = useState("monthly");
+  const [detailPlan, setDetailPlan] = useState(null);
   const [busyMode, setBusyMode] = useState(""); // "" | "pay" | "skip"
   const [error, setError] = useState("");
 
@@ -288,9 +290,29 @@ export default function FinishStep({ flow }) {
                       {plan.description}
                     </p>
                   )}
-                  <p className="mt-2 text-[11px] font-medium text-secondary">
-                    {plan.features.length} features included
-                  </p>
+                  <div className="mt-2.5 flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-medium text-secondary">
+                      {plan.features.length} features included
+                    </span>
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDetailPlan(plan);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDetailPlan(plan);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-accent hover:underline"
+                    >
+                      View features
+                    </span>
+                  </div>
                 </button>
               );
             })}
@@ -328,6 +350,101 @@ export default function FinishStep({ flow }) {
           Skip for now — Use {defaultSub.planName} ({defaultSub.trialDays} days free)
         </Button>
       </div>
+
+      {/* Plan Features Detail Modal */}
+      <Modal
+        open={Boolean(detailPlan)}
+        onClose={() => setDetailPlan(null)}
+        size="md"
+      >
+        {detailPlan && (
+          <>
+            <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
+              <div>
+                <h2 className="text-base font-bold text-primary">
+                  {detailPlan.name} — Included Features
+                </h2>
+                <p className="mt-0.5 text-xs text-secondary">
+                  ₹{detailPlan.pricing?.monthly ?? 0}/mo · ₹
+                  {detailPlan.pricing?.yearly ?? 0}/yr
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailPlan(null)}
+                aria-label="Close"
+                className="flex size-8 items-center justify-center rounded-full text-secondary hover:bg-card-2 hover:text-primary"
+              >
+                <Icon name="close" className="size-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[60vh] space-y-2.5 overflow-y-auto p-5">
+              {detailPlan.description && (
+                <p className="mb-3 text-xs leading-relaxed text-secondary">
+                  {detailPlan.description}
+                </p>
+              )}
+
+              {detailPlan.features.length === 0 ? (
+                <p className="py-6 text-center text-xs text-secondary">
+                  No features listed for this plan.
+                </p>
+              ) : (
+                detailPlan.features.map((feat) => (
+                  <div
+                    key={feat.key}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-subtle bg-card-2 px-3.5 py-2.5"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Icon
+                        name="check"
+                        className="mt-0.5 size-4 shrink-0 text-success"
+                      />
+                      <div>
+                        <p className="text-xs font-semibold text-primary">
+                          {feat.name}
+                        </p>
+                        {feat.description && (
+                          <p className="mt-0.5 text-[11px] text-secondary">
+                            {feat.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-accent/15 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                      {feat.valueType === "limit"
+                        ? feat.limit === null
+                          ? "Unlimited"
+                          : `${feat.limit}${feat.unit ? ` ${feat.unit}` : ""}`
+                        : "Included"}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setDetailPlan(null)}
+              >
+                Close
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setSelectedPlanId(detailPlan.id);
+                  setDetailPlan(null);
+                }}
+              >
+                Select {detailPlan.name}
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
     </section>
   );
 }

@@ -315,7 +315,7 @@ export async function getOnboardingPlans(admin) {
     const [plans, superSettings] = await Promise.all([
         Plan.find({ isActive: true })
             .sort({ 'pricing.monthly': 1 })
-            .populate('features.feature', 'key name valueType unit')
+            .populate('features.feature', 'key name description category valueType unit')
             .lean(),
         SuperSetting.getSettings(),
     ])
@@ -336,6 +336,8 @@ export async function getOnboardingPlans(admin) {
                 .map((f) => ({
                     key: f.feature.key,
                     name: f.feature.name,
+                    description: f.feature.description || '',
+                    category: f.feature.category || '',
                     valueType: f.feature.valueType,
                     limit: f.limit ?? null,
                     unit: f.feature.unit || '',
