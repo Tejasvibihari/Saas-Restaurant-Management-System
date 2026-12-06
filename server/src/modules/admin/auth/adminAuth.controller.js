@@ -1,4 +1,4 @@
-import { adminClientUrl } from '../../../config/env.js'
+import { adminClientUrl, googleMobileRedirectUri } from '../../../config/env.js'
 import crypto from 'node:crypto'
 import MobileOAuthTicket from '../../../models/admin/mobileOAuthTicket.model.js'
 import {
@@ -100,7 +100,10 @@ export async function googleMobileStart(request, response) {
     if (!readGoogleMobileState(state)) {
         return response.status(400).json({ message: 'A valid mobile redirect URL is required.' })
     }
-    return response.json({ state: clientState, authorizationUrl: buildGoogleOAuthUrl(state) })
+    return response.json({
+        state: clientState,
+        authorizationUrl: buildGoogleOAuthUrl(state, googleMobileRedirectUri),
+    })
 }
 
 function mobileCallbackUrl(redirectUri, params) {
@@ -131,7 +134,7 @@ export async function googleCallback(request, response) {
         }
 
         try {
-            const { admin, token } = await exchangeGoogleCode(code)
+            const { admin, token } = await exchangeGoogleCode(code, googleMobileRedirectUri)
             const ticket = crypto.randomBytes(32).toString('hex')
             await MobileOAuthTicket.create({
                 ticketHash: crypto.createHash('sha256').update(ticket).digest('hex'),

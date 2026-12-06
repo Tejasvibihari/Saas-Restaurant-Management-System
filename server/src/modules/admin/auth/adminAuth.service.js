@@ -287,7 +287,7 @@ export async function authenticateWithGoogle(payload) {
     return upsertGoogleAdmin(profile)
 }
 
-export function buildGoogleOAuthUrl(state = '/') {
+export function buildGoogleOAuthUrl(state = '/', redirectUri = googleRedirectUri) {
     if (!googleClientId || !googleClientSecret) {
         throw new HttpError(
             503,
@@ -297,7 +297,7 @@ export function buildGoogleOAuthUrl(state = '/') {
 
     const params = new URLSearchParams({
         client_id: googleClientId,
-        redirect_uri: googleRedirectUri,
+        redirect_uri: redirectUri,
         response_type: 'code',
         scope: 'openid email profile',
         access_type: 'online',
@@ -376,7 +376,7 @@ export function readGoogleMobileState(state) {
     }
 }
 
-export async function exchangeGoogleCode(code) {
+export async function exchangeGoogleCode(code, redirectUri = googleRedirectUri) {
     if (!googleClientId || !googleClientSecret) {
         throw new HttpError(503, 'Google OAuth is not configured on the server.')
     }
@@ -388,7 +388,7 @@ export async function exchangeGoogleCode(code) {
             code,
             client_id: googleClientId,
             client_secret: googleClientSecret,
-            redirect_uri: googleRedirectUri,
+            redirect_uri: redirectUri,
             grant_type: 'authorization_code',
         }),
     })

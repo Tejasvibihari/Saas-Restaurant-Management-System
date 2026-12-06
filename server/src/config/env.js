@@ -14,6 +14,9 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || ''
 const googleRedirectUri =
   process.env.GOOGLE_REDIRECT_URI ||
   `http://localhost:${port}/api/v1/admin/auth/google/callback`
+const googleMobileRedirectUri =
+  process.env.GOOGLE_MOBILE_REDIRECT_URI ||
+  'https://server.eatwana.in/api/auth/google/callback'
 const adminClientUrl = process.env.ADMIN_CLIENT_URL || 'http://localhost:5174'
 const razorpayKeyId = process.env.RAZORPAY_KEY_ID || ''
 const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET || ''
@@ -40,6 +43,7 @@ export {
   googleClientId,
   googleClientSecret,
   googleRedirectUri,
+  googleMobileRedirectUri,
   adminClientUrl,
   razorpayKeyId,
   razorpayKeySecret,
