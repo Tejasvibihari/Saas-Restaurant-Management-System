@@ -170,3 +170,29 @@ export async function requireAdmin(request, response, next) {
     request.userType = session.userType
     return next()
 }
+
+/** Requires Owner (admin) or Branch Manager (branch_manager); blocks regular staff. */
+export function requireManagerOrOwner(request, response, next) {
+    if (request.userType === 'admin' || request.userType === 'branch_manager') {
+        return next()
+    }
+    return response
+        .status(403)
+        .json({ message: 'Only the owner or branch manager can perform this action.' })
+}
+
+/** Requires Owner, Branch Manager, or a Staff member holding at least one listed permission. */
+export function requirePermission(...allowed) {
+    return (request, response, next) => {
+        if (request.userType === 'admin' || request.userType === 'branch_manager') {
+            return next()
+        }
+        const perms = Array.isArray(request.permissions) ? request.permissions : []
+        if (perms.includes('*') || allowed.some((p) => perms.includes(p))) {
+            return next()
+        }
+        return response
+            .status(403)
+            .json({ message: 'You do not have permission to perform this action.' })
+    }
+}

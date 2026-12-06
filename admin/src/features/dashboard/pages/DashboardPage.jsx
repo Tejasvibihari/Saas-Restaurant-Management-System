@@ -13,6 +13,11 @@ import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
 import { canAccessPath } from "../../auth/permissions";
+import {
+  OrdersLineChart,
+  RevenueAreaChart,
+  TopDishesPieChart,
+} from "../components/DashboardCharts";
 
 const ORDER_STATUS_TONE = {
   placed: "accent",
@@ -399,6 +404,34 @@ export default function DashboardPage() {
               </div>
             </DashboardCard>
           </section>
+
+          {/* Area Graph, Line Graph & Pie Chart */}
+          {(isOwner || isManager) && (
+            <section className="space-y-5">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <RevenueAreaChart
+                  trend={trend}
+                  subtitle={
+                    scopeMode === "all"
+                      ? "Combined across all branches"
+                      : activeBranch?.name || "Your branch"
+                  }
+                />
+                <OrdersLineChart
+                  trend={trend}
+                  subtitle={
+                    scopeMode === "all"
+                      ? "Daily order count (all branches)"
+                      : `Daily order count (${activeBranch?.name || "branch"})`
+                  }
+                />
+              </div>
+              <TopDishesPieChart
+                topDishes={data?.topDishes ?? []}
+                orderTypeSplit={data?.orderTypeSplit ?? []}
+              />
+            </section>
+          )}
 
           {/* Recent Orders + Role-Filtered Quick Access */}
           <section className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">

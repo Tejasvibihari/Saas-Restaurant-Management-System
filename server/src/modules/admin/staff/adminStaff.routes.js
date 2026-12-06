@@ -1,5 +1,9 @@
 import express from 'express'
-import { requireSession } from '../../../middleware/requireAdmin.js'
+import {
+    requireAdmin,
+    requirePermission,
+    requireSession,
+} from '../../../middleware/requireAdmin.js'
 import {
     bulkDeleteBranchStaff,
     createBranch,
@@ -14,17 +18,26 @@ import {
 
 const router = express.Router()
 
+// Branch creation, deletion, and manager assignment are Owner-only
+router.post('/branches', requireAdmin, createBranch)
+router.patch('/branches/:branchId/manager', requireAdmin, updateBranchManager)
+router.delete('/branches/:branchId', requireAdmin, deleteBranch)
+
 router.use(requireSession)
 
-router.get('/branches', getBranches)
-router.post('/branches', createBranch)
-router.patch('/branches/:branchId/manager', updateBranchManager)
-router.delete('/branches/:branchId', deleteBranch)
-
-router.get('/branches/:branchId/staff', getBranchStaff)
-router.post('/branches/:branchId/staff', createBranchStaff)
-router.post('/bulk-delete', bulkDeleteBranchStaff)
-router.patch('/:staffId', updateBranchStaff)
-router.delete('/:staffId', deleteBranchStaff)
+router.get('/branches', requirePermission('staff.view', 'staff.manage'), getBranches)
+router.get(
+    '/branches/:branchId/staff',
+    requirePermission('staff.view', 'staff.manage'),
+    getBranchStaff,
+)
+router.post(
+    '/branches/:branchId/staff',
+    requirePermission('staff.manage'),
+    createBranchStaff,
+)
+router.post('/bulk-delete', requirePermission('staff.manage'), bulkDeleteBranchStaff)
+router.patch('/:staffId', requirePermission('staff.manage'), updateBranchStaff)
+router.delete('/:staffId', requirePermission('staff.manage'), deleteBranchStaff)
 
 export default router

@@ -1,4 +1,6 @@
+import useAuth from "../../features/auth/hooks/useAuth";
 import useTheme from "../../hooks/useTheme";
+import apiClient from "../../lib/apiClient";
 import cx from "../../lib/cx";
 import Icon from "./Icon";
 import Pressable from "./Pressable";
@@ -6,11 +8,24 @@ import Pressable from "./Pressable";
 /** Dark / light switch. Sun and moon cross-rotate when the theme changes. */
 export default function ThemeToggle({ className = "" }) {
   const { isDark, toggleTheme } = useTheme();
+  const { user } = useAuth();
   const label = isDark ? "Switch to light theme" : "Switch to dark theme";
+
+  const handleToggle = () => {
+    const nextTheme = isDark ? "light" : "dark";
+    toggleTheme();
+    const isOwner =
+      user?.userType === "admin" || (!user?.userType && user?.role === "admin");
+    if (isOwner) {
+      apiClient
+        .patch("/api/v1/admin/settings", { appearance: { theme: nextTheme } })
+        .catch(() => {});
+    }
+  };
 
   return (
     <Pressable
-      onClick={toggleTheme}
+      onClick={handleToggle}
       aria-label={label}
       title={label}
       className={cx(

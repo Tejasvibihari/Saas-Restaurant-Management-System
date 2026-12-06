@@ -58,6 +58,8 @@ export async function getAdminDashboard(request) {
         branchBreakdownRaw,
         activeTableIds,
         uniquePhones,
+        topDishesRaw,
+        orderTypeSplitRaw,
     ] = await Promise.all([
         Branch.find(isOwner ? { adminId } : branchFilter)
             .sort({ isMainBranch: -1, createdAt: 1 })
@@ -213,6 +215,29 @@ export async function getAdminDashboard(request) {
             ...scopedFilter,
             customerPhone: { $ne: '' },
         }),
+        Order.aggregate([
+            { $match: { ...scopedFilter, status: { $ne: 'cancelled' } } },
+            { $unwind: '$items' },
+            {
+                $group: {
+                    _id: '$items.name',
+                    quantity: { $sum: '$items.quantity' },
+                    revenue: { $sum: '$items.lineTotal' },
+                },
+            },
+            { $sort: { quantity: -1, revenue: -1 } },
+            { $limit: 6 },
+        ]),
+        Order.aggregate([
+            { $match: { ...scopedFilter, status: { $ne: 'cancelled' } } },
+            {
+                $group: {
+                    _id: '$orderType',
+                    count: { $sum: 1 },
+                    revenue: { $sum: '$totalAmount' },
+                },
+            },
+        ]),
     ])
 
     const summary = ordersSummary[0] ?? {
@@ -317,6 +342,16 @@ export async function getAdminDashboard(request) {
         },
         statusCounts,
         dailyTrend,
+        topDishes: topDishesRaw.map((d) => ({
+            name: d._id || 'Item',
+            quantity: d.quantity || 0,
+            revenue: Math.round((d.revenue || 0) * 100) / 100,
+        })),
+        orderTypeSplit: orderTypeSplitRaw.map((t) => ({
+            orderType: t._id || 'dine_in',
+            count: t.count || 0,
+            revenue: Math.round((t.revenue || 0) * 100) / 100,
+        })),
         recentOrders: recentOrders.map((o) => ({
             id: String(o._id),
             orderNumber: o.orderNumber,
