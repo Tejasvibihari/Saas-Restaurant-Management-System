@@ -17,6 +17,39 @@ function getOrCreateSessionId(token) {
   return existing;
 }
 
+function getCustomerGps() {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      reject(new Error("Location is not supported by your browser."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+      },
+      (err) => {
+        if (err?.code === 1) {
+          reject(
+            new Error(
+              "Please allow location access to verify you are at the restaurant table.",
+            ),
+          );
+        } else {
+          reject(
+            new Error(
+              err?.message || "Unable to read your location. Please enable GPS and try again.",
+            ),
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  });
+}
+
 export function rotateSessionId(token) {
   if (!token) return "";
   const key = `rms_qr_session_${token}`;
@@ -112,6 +145,10 @@ export default function useBranchMenu() {
 
   const placeOrder = useCallback(
     async ({ items, customerName, customerPhone, customerNote }) => {
+      let coords = {};
+      if (data?.table?.orderType === "dine_in" || data?.branch?.geofenceEnabled) {
+        coords = await getCustomerGps();
+      }
       const res = await apiClient.post("/api/v1/public/orders", {
         token: qrParams.token,
         branchId: qrParams.branchId,
@@ -120,11 +157,18 @@ export default function useBranchMenu() {
         customerPhone,
         customerNote,
         items,
+        ...coords,
       });
       if (res?.order) setActiveOrder(res.order);
       return res;
     },
-    [qrParams.branchId, qrParams.token, sessionId],
+    [
+      data?.branch?.geofenceEnabled,
+      data?.table?.orderType,
+      qrParams.branchId,
+      qrParams.token,
+      sessionId,
+    ],
   );
 
   const submitPayment = useCallback(

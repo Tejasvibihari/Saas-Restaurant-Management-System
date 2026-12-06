@@ -68,8 +68,27 @@ export async function getTablesOverview(adminId, branchId, actorBranchId = null)
     }
 }
 
+function assertBranchGeofenceConfigured(branch) {
+    const lat = branch?.geofence?.latitude
+    const lng = branch?.geofence?.longitude
+    if (
+        lat === null ||
+        lat === undefined ||
+        lng === null ||
+        lng === undefined ||
+        Number.isNaN(Number(lat)) ||
+        Number.isNaN(Number(lng))
+    ) {
+        throw new HttpError(
+            400,
+            'Please set up the branch geo-fence (GPS location & radius) before creating tables.',
+        )
+    }
+}
+
 export async function createTable(adminId, body = {}, actorBranchId = null) {
     const branch = await resolveAdminBranch(adminId, body.branchId, actorBranchId)
+    assertBranchGeofenceConfigured(branch)
     const orderType = body.orderType === 'takeaway' ? 'takeaway' : 'dine_in'
 
     let tableNumber = 'TAKEAWAY'
@@ -124,6 +143,7 @@ export async function createTable(adminId, body = {}, actorBranchId = null) {
 
 export async function bulkCreateTables(adminId, body = {}, actorBranchId = null) {
     const branch = await resolveAdminBranch(adminId, body.branchId, actorBranchId)
+    assertBranchGeofenceConfigured(branch)
     const prefix = String(body.prefix ?? 'T-').trim().toUpperCase().slice(0, 12)
     const startNumber = Math.max(1, parseInt(body.startNumber, 10) || 1)
     const count = Math.min(50, Math.max(1, parseInt(body.count, 10) || 5))
@@ -239,7 +259,8 @@ export async function bulkDeleteTables(adminId, tableIds, actorBranchId = null) 
 
 export async function updateBranchGeofence(adminId, branchId, body = {}, actorBranchId = null) {
     const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
-    const enabled = Boolean(body.enabled)
+    // Geo-fencing is mandatory and cannot be disabled by any admin or manager
+    const enabled = true
     const radiusMeters = Math.min(
         5000,
         Math.max(10, Number(body.radiusMeters) || 100),
@@ -248,22 +269,20 @@ export async function updateBranchGeofence(adminId, branchId, body = {}, actorBr
     let latitude = body.latitude === '' || body.latitude === null ? null : Number(body.latitude)
     let longitude = body.longitude === '' || body.longitude === null ? null : Number(body.longitude)
 
-    if (enabled) {
-        if (
-            latitude === null ||
-            longitude === null ||
-            Number.isNaN(latitude) ||
-            Number.isNaN(longitude) ||
-            latitude < -90 ||
-            latitude > 90 ||
-            longitude < -180 ||
-            longitude > 180
-        ) {
-            throw new HttpError(
-                400,
-                'Valid restaurant latitude and longitude are required when geo-fencing is enabled.',
-            )
-        }
+    if (
+        latitude === null ||
+        longitude === null ||
+        Number.isNaN(latitude) ||
+        Number.isNaN(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+    ) {
+        throw new HttpError(
+            400,
+            'Valid restaurant latitude and longitude are required. Geo-fencing cannot be turned off.',
+        )
     }
 
     branch.geofence = {
@@ -686,14 +705,24 @@ export async function verifyTableGeofence(adminId, body = {}) {
     const branch = await Branch.findById(table.branchId).lean()
     if (!branch) throw new HttpError(404, 'Branch not found.')
 
-    if (table.orderType === 'takeaway' || !branch.geofence?.enabled) {
+    if (table.orderType === 'takeaway') {
         return {
             allowed: true,
             orderType: table.orderType,
             tableNumber: table.tableNumber,
-            geofenceEnabled: Boolean(branch.geofence?.enabled),
+            geofenceEnabled: false,
             distanceMeters: 0,
         }
+    }
+
+    if (
+        branch.geofence?.latitude == null ||
+        branch.geofence?.longitude == null
+    ) {
+        throw new HttpError(
+            403,
+            'Restaurant geo-fence is not configured yet. Please contact staff.',
+        )
     }
 
     const lat = Number(latitude)

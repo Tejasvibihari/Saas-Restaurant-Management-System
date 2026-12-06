@@ -42,6 +42,11 @@ export default function TablesPage() {
 
   const restaurantName = user?.restaurant?.name || "Restaurant";
   const branchName = branch?.name || "Main Branch";
+  const isGeofenceReady =
+    branch?.geofence?.latitude !== null &&
+    branch?.geofence?.latitude !== undefined &&
+    branch?.geofence?.longitude !== null &&
+    branch?.geofence?.longitude !== undefined;
 
   const takeawayTable = useMemo(
     () => tables.find((t) => t.orderType === "takeaway") ?? null,
@@ -160,6 +165,12 @@ export default function TablesPage() {
             </Button>
             <Button
               size="sm"
+              disabled={!isGeofenceReady}
+              title={
+                !isGeofenceReady
+                  ? "Configure geo-fence GPS coordinates first"
+                  : undefined
+              }
               onClick={() => setModal({ open: true, initial: null })}
             >
               + Add Tables
@@ -189,6 +200,13 @@ export default function TablesPage() {
 
       {status === "ready" && (
         <div className="flex flex-col gap-5">
+          {!isGeofenceReady && (
+            <DashboardCard className="border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning">
+              <strong>Geo-fence setup required:</strong> Set your branch GPS
+              latitude &amp; longitude and click <strong>Save geo-fence</strong>{" "}
+              below before creating tables or QR codes.
+            </DashboardCard>
+          )}
           {/* Top Bento Row: Geo-fencing + Takeaway QR */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:gap-5">
             <GeofenceBentoTile

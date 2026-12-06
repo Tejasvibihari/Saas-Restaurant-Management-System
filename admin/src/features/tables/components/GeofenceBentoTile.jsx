@@ -7,7 +7,11 @@ import cx from "../../../lib/cx";
 
 export default function GeofenceBentoTile({ branch, onSave, className = "" }) {
   const geo = branch?.geofence ?? {};
-  const [enabled, setEnabled] = useState(Boolean(geo.enabled));
+  const isConfigured =
+    geo.latitude !== null &&
+    geo.latitude !== undefined &&
+    geo.longitude !== null &&
+    geo.longitude !== undefined;
   const [latitude, setLatitude] = useState(geo.latitude ?? "");
   const [longitude, setLongitude] = useState(geo.longitude ?? "");
   const [radiusMeters, setRadiusMeters] = useState(geo.radiusMeters ?? 100);
@@ -16,7 +20,6 @@ export default function GeofenceBentoTile({ branch, onSave, className = "" }) {
   const [message, setMessage] = useState({ tone: "", text: "" });
 
   useEffect(() => {
-    setEnabled(Boolean(branch?.geofence?.enabled));
     setLatitude(branch?.geofence?.latitude ?? "");
     setLongitude(branch?.geofence?.longitude ?? "");
     setRadiusMeters(branch?.geofence?.radiusMeters ?? 100);
@@ -33,7 +36,6 @@ export default function GeofenceBentoTile({ branch, onSave, className = "" }) {
       (pos) => {
         setLatitude(Number(pos.coords.latitude.toFixed(6)));
         setLongitude(Number(pos.coords.longitude.toFixed(6)));
-        setEnabled(true);
         setLocating(false);
       },
       (err) => {
@@ -52,7 +54,7 @@ export default function GeofenceBentoTile({ branch, onSave, className = "" }) {
     setMessage({ tone: "", text: "" });
     try {
       await onSave({
-        enabled,
+        enabled: true,
         latitude: latitude === "" ? null : Number(latitude),
         longitude: longitude === "" ? null : Number(longitude),
         radiusMeters: Number(radiusMeters) || 100,
@@ -80,15 +82,11 @@ export default function GeofenceBentoTile({ branch, onSave, className = "" }) {
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setEnabled((v) => !v)}
-          className="focus-visible:outline-none"
-        >
-          <StatusBadge variant={enabled ? "success" : "neutral"} dot>
-            {enabled ? `Active (${radiusMeters}m)` : "Disabled"}
-          </StatusBadge>
-        </button>
+        <StatusBadge variant={isConfigured ? "success" : "warning"} dot>
+          {isConfigured
+            ? `Always Active (${radiusMeters}m)`
+            : "Setup Required"}
+        </StatusBadge>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

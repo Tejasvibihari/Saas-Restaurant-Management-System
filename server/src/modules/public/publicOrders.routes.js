@@ -12,6 +12,17 @@ import { emitOrderNotification } from '../admin/notifications/adminNotifications
 
 const router = express.Router()
 
+function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+    const toRad = (deg) => (deg * Math.PI) / 180
+    const R = 6371000
+    const dLat = toRad(lat2 - lat1)
+    const dLon = toRad(lon2 - lon1)
+    const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
 function applyOfferPrice(basePrice, discount) {
     const price = Number(basePrice) || 0
     if (!discount?.enabled || !(Number(discount.value) > 0)) return price
@@ -111,6 +122,38 @@ router.post('/', async (request, response) => {
 
     if (branch.orderSettings?.orderingEnabled === false) {
         throw new HttpError(403, 'Online ordering is currently paused for this branch.')
+    }
+
+    if (table.orderType === 'dine_in') {
+        const geoLat = branch.geofence?.latitude
+        const geoLng = branch.geofence?.longitude
+        if (geoLat == null || geoLng == null) {
+            throw new HttpError(
+                403,
+                'Restaurant geo-fence is not configured yet. Please contact staff.',
+            )
+        }
+        const custLat = Number(body.latitude)
+        const custLng = Number(body.longitude)
+        if (
+            body.latitude === undefined ||
+            body.longitude === undefined ||
+            Number.isNaN(custLat) ||
+            Number.isNaN(custLng)
+        ) {
+            throw new HttpError(
+                403,
+                'Location permission is required to place a dine-in order at this table.',
+            )
+        }
+        const radius = Number(branch.geofence?.radiusMeters) || 100
+        const dist = calculateDistanceMeters(geoLat, geoLng, custLat, custLng)
+        if (dist > radius) {
+            throw new HttpError(
+                403,
+                `You appear to be ${Math.round(dist)}m away from ${branch.name}. Dine-in orders are only allowed within ${radius}m of the restaurant.`,
+            )
+        }
     }
 
     if (body.orderType === 'delivery' || table.orderType === 'delivery') {

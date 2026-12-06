@@ -137,7 +137,11 @@ router.get('/branch', async (request, response) => {
             isMainBranch: Boolean(branch.isMainBranch),
             contactNumber: branch.contactNumber || '',
             address: branch.address?.fullAddress || branch.address?.city || '',
-            geofenceEnabled: Boolean(branch.geofence?.enabled),
+            geofenceEnabled:
+                table.orderType === 'dine_in' &&
+                branch.geofence?.latitude != null &&
+                branch.geofence?.longitude != null,
+            geofenceRadiusMeters: branch.geofence?.radiusMeters ?? 100,
             customerTheme: {
                 ...DEFAULT_THEME,
                 ...(branch.customerTheme ?? {}),
