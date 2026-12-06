@@ -15,3 +15,13 @@ export async function markAllRead(request, response) {
     await notificationService.markAllNotificationsRead(request)
     response.json({ message: 'All notifications marked as read.' })
 }
+
+export async function registerPushToken(request, response) {
+    const result = await notificationService.saveDevicePushToken(request, request.body ?? {})
+    response.status(201).json(result)
+}
+
+export async function unregisterPushToken(request, response) {
+    await notificationService.removeDevicePushToken(request, request.body ?? {})
+    response.json({ message: 'Push token removed.' })
+}

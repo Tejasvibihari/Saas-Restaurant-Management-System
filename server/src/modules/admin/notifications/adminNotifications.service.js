@@ -1,10 +1,11 @@
 import AdminSetting from '../../../models/admin/adminSetting.model.js'
+import DevicePushToken from '../../../models/admin/devicePushToken.model.js'
 import Notification from '../../../models/admin/notification.model.js'
 import {
     dispatchExternalOrderAlerts,
     isOrderEventEnabled,
 } from '../../../services/notificationDispatch.service.js'
-import { assertObjectId } from '../../../utils/http.js'
+import { assertObjectId, HttpError } from '../../../utils/http.js'
 
 const DEFAULT_NOTIFICATION_ROUTING = {
     orderCreatedRoles: ['owner', 'branch_manager', 'kitchen', 'waiter'],
@@ -12,21 +13,47 @@ const DEFAULT_NOTIFICATION_ROUTING = {
     paymentRoles: ['owner', 'branch_manager', 'cashier', 'waiter'],
 }
 
+const ORDER_EVENT_PERMISSIONS = {
+    order_created: ['*', 'orders.view', 'orders.create', 'orders.update_status', 'kitchen.kds'],
+    order_updated: ['*', 'orders.view', 'orders.create', 'orders.update_status', 'kitchen.kds'],
+    order_cancelled: ['*', 'orders.view', 'orders.create', 'orders.update_status', 'kitchen.kds'],
+    payment_submitted: ['*', 'billing.collect', 'orders.update_status', 'orders.view'],
+}
+
+function getRequiredPermissionsForEvent(eventType) {
+    return ORDER_EVENT_PERMISSIONS[eventType] || ORDER_EVENT_PERMISSIONS.order_created
+}
+
+function hasAnyPermission(userPermissions, requiredPermissions) {
+    if (!Array.isArray(userPermissions) || userPermissions.length === 0) return false
+    return userPermissions.some((p) => requiredPermissions.includes(p))
+}
+
 export function resolveTargetRoles(branch, eventType) {
     const cfg = branch?.orderSettings?.notifications ?? {}
+    let roles
     if (eventType === 'order_created' || eventType === 'order_updated') {
-        return Array.isArray(cfg.orderCreatedRoles) && cfg.orderCreatedRoles.length > 0
-            ? cfg.orderCreatedRoles
-            : DEFAULT_NOTIFICATION_ROUTING.orderCreatedRoles
+        roles =
+            Array.isArray(cfg.orderCreatedRoles) && cfg.orderCreatedRoles.length > 0
+                ? cfg.orderCreatedRoles
+                : DEFAULT_NOTIFICATION_ROUTING.orderCreatedRoles
+    } else if (eventType === 'order_cancelled') {
+        roles =
+            Array.isArray(cfg.orderCancelledRoles) && cfg.orderCancelledRoles.length > 0
+                ? cfg.orderCancelledRoles
+                : DEFAULT_NOTIFICATION_ROUTING.orderCancelledRoles
+    } else {
+        roles =
+            Array.isArray(cfg.paymentRoles) && cfg.paymentRoles.length > 0
+                ? cfg.paymentRoles
+                : DEFAULT_NOTIFICATION_ROUTING.paymentRoles
     }
-    if (eventType === 'order_cancelled') {
-        return Array.isArray(cfg.orderCancelledRoles) && cfg.orderCancelledRoles.length > 0
-            ? cfg.orderCancelledRoles
-            : DEFAULT_NOTIFICATION_ROUTING.orderCancelledRoles
+
+    // Only notify the owner/admin when they directly manage this branch.
+    if (branch?.managerType === 'assigned') {
+        return roles.filter((role) => role !== 'owner')
     }
-    return Array.isArray(cfg.paymentRoles) && cfg.paymentRoles.length > 0
-        ? cfg.paymentRoles
-        : DEFAULT_NOTIFICATION_ROUTING.paymentRoles
+    return roles
 }
 
 export async function emitOrderNotification({
@@ -64,6 +91,18 @@ export async function emitOrderNotification({
         orderData,
     })
 
+    // Fire-and-forget Expo mobile push notifications
+    dispatchExpoPushNotifications({
+        adminId,
+        branch,
+        orderId,
+        eventType,
+        targetRoles,
+        title,
+        message,
+        orderData,
+    }).catch(() => {})
+
     return created
 }
 
@@ -81,6 +120,37 @@ export async function listNotifications(request) {
     const actorRoleKey = getActorRoleKey(request)
     const actorId = getActorId(request)
     const actorBranchId = request.userType !== 'admin' ? request.branchId : null
+
+    if (request.userType === 'staff') {
+        const staffPerms = Array.isArray(request.permissions) ? request.permissions : []
+        const allowedEvents = Object.entries(ORDER_EVENT_PERMISSIONS)
+            .filter(([, perms]) => hasAnyPermission(staffPerms, perms))
+            .map(([eventType]) => eventType)
+
+        if (allowedEvents.length === 0) {
+            return []
+        }
+
+        const docs = await Notification.find({
+            adminId: request.admin._id,
+            ...(actorBranchId ? { branchId: actorBranchId } : {}),
+            eventType: { $in: allowedEvents },
+        })
+            .sort({ createdAt: -1 })
+            .limit(35)
+            .lean()
+
+        return docs.map((n) => ({
+            id: String(n._id),
+            branchId: String(n.branchId),
+            orderId: n.orderId ? String(n.orderId) : null,
+            eventType: n.eventType,
+            title: n.title,
+            message: n.message,
+            read: Array.isArray(n.readBy) && n.readBy.includes(actorId),
+            createdAt: n.createdAt,
+        }))
+    }
 
     const filter = {
         adminId: request.admin._id,
@@ -127,4 +197,120 @@ export async function markAllNotificationsRead(request) {
         },
         { $addToSet: { readBy: actorId } },
     )
+}
+
+export async function saveDevicePushToken(request, { token, platform = 'android' } = {}) {
+    if (typeof token !== 'string' || !token.trim()) {
+        throw new HttpError(400, 'A valid push token is required.')
+    }
+    const cleanToken = token.trim()
+    const actorRoleKey = getActorRoleKey(request)
+    const actorId = getActorId(request)
+    const branchId = request.userType !== 'admin' ? request.branchId || null : null
+    const permissions = Array.isArray(request.permissions) ? request.permissions : []
+
+    await DevicePushToken.findOneAndUpdate(
+        { token: cleanToken },
+        {
+            adminId: request.admin._id,
+            branchId,
+            actorId,
+            roleKey: actorRoleKey,
+            permissions,
+            token: cleanToken,
+            platform: ['android', 'ios', 'web'].includes(platform) ? platform : 'android',
+        },
+        { upsert: true, new: true },
+    )
+
+    return { ok: true }
+}
+
+export async function removeDevicePushToken(request, { token } = {}) {
+    if (typeof token !== 'string' || !token.trim()) return
+    await DevicePushToken.deleteOne({
+        token: token.trim(),
+        actorId: getActorId(request),
+    })
+}
+
+async function dispatchExpoPushNotifications({
+    adminId,
+    branch,
+    orderId,
+    eventType,
+    targetRoles,
+    title,
+    message,
+    orderData,
+}) {
+    const requiredPermissions = getRequiredPermissionsForEvent(eventType)
+    const allTokens = await DevicePushToken.find({
+        adminId,
+        $or: [{ branchId: null }, { branchId: branch._id }],
+    }).lean()
+
+    const tokens = allTokens.filter((item) => {
+        if (item.roleKey === 'owner') {
+            return branch?.managerType !== 'assigned' && targetRoles.includes('owner')
+        }
+        if (item.roleKey === 'branch_manager') {
+            return (
+                String(item.branchId) === String(branch._id) &&
+                targetRoles.includes('branch_manager')
+            )
+        }
+        // Staff: deliver based on assigned branch + order/payment permissions.
+        return (
+            String(item.branchId) === String(branch._id) &&
+            hasAnyPermission(item.permissions, requiredPermissions)
+        )
+    })
+
+    if (tokens.length === 0) return
+
+    const pushTitle =
+        eventType === 'order_created' && orderData?.total !== undefined
+            ? `New Order Received ₹${orderData.total}`
+            : title
+
+    const messages = tokens
+        .filter((item) => item.token.startsWith('ExponentPushToken[') || item.token.startsWith('ExpoPushToken['))
+        .map((item) => ({
+            to: item.token,
+            sound: 'default',
+            priority: 'high',
+            channelId: 'orders',
+            title: pushTitle,
+            body: branch?.name ? `${branch.name} · ${message}` : message,
+            data: {
+                type: eventType,
+                orderId: orderId ? String(orderId) : null,
+                branchId: String(branch._id),
+            },
+        }))
+
+    if (messages.length === 0) return
+
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(messages),
+    })
+    if (!res.ok) return
+
+    const payload = await res.json().catch(() => null)
+    const tickets = Array.isArray(payload?.data) ? payload.data : []
+    const deadTokens = []
+    tickets.forEach((ticket, idx) => {
+        if (ticket?.status === 'error' && ticket?.details?.error === 'DeviceNotRegistered') {
+            deadTokens.push(messages[idx].to)
+        }
+    })
+    if (deadTokens.length > 0) {
+        await DevicePushToken.deleteMany({ token: { $in: deadTokens } })
+    }
 }
