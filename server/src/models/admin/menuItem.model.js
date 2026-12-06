@@ -147,6 +147,22 @@ const menuItemSchema = new Schema(
             type: Boolean,
             default: true,
         },
+        /** Optional recipe ingredients linked to InventoryItem for auto-deduction on orders */
+        ingredients: {
+            type: [
+                {
+                    inventoryItemId: {
+                        type: Schema.Types.ObjectId,
+                        ref: "InventoryItem",
+                        required: true,
+                    },
+                    name: { type: String, trim: true, default: "" },
+                    quantityPerUnit: { type: Number, min: 0, required: true },
+                    unit: { type: String, trim: true, default: "" },
+                },
+            ],
+            default: [],
+        },
 
         /* Variants & Customizations */
         variants: {

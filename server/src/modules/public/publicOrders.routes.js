@@ -9,6 +9,7 @@ import { computeOrderCharges } from '../../services/billing.service.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 import { emitOrderNotification } from '../admin/notifications/adminNotifications.service.js'
+import { deductInventoryForOrder } from '../admin/inventory/adminInventory.service.js'
 
 const router = express.Router()
 
@@ -346,6 +347,8 @@ router.post('/', async (request, response) => {
             total: order.totalAmount,
         },
     })
+
+    await deductInventoryForOrder(order, normalizedItems)
 
     response.status(isUpdate ? 200 : 201).json({
         order: serializeOrder(order),

@@ -128,26 +128,6 @@ export default function DashboardPage() {
         description={description}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
-            {isOwner && sub && (
-              <StatusBadge
-                variant={
-                  sub.daysLeft !== null && sub.daysLeft <= 0
-                    ? "error"
-                    : sub.daysLeft !== null && sub.daysLeft <= 7
-                      ? "warning"
-                      : "accent"
-                }
-                dot
-              >
-                {sub.planName}
-                {sub.daysLeft !== null
-                  ? sub.daysLeft > 0
-                    ? ` · ${sub.daysLeft}d left`
-                    : " · Expired"
-                  : ""}
-              </StatusBadge>
-            )}
-
             {!isOwner && activeBranch && (
               <StatusBadge variant="accent" dot>
                 {isManager ? "Branch Manager" : (user?.role || "Staff").replace("_", " ")}

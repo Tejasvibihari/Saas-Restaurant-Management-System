@@ -1,6 +1,7 @@
 import express from 'express'
 import adminAuthRoutes from '../modules/admin/auth/adminAuth.routes.js'
 import adminDashboardRoutes from '../modules/admin/dashboard/adminDashboard.routes.js'
+import adminInventoryRoutes from '../modules/admin/inventory/adminInventory.routes.js'
 import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
 import adminNotificationsRoutes from '../modules/admin/notifications/adminNotifications.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
@@ -33,6 +34,7 @@ router.use('/public/orders', publicOrdersRoutes)
 // Admin Routes 
 router.use('/admin/auth', adminAuthRoutes)
 router.use('/admin/dashboard', adminDashboardRoutes)
+router.use('/admin/inventory', adminInventoryRoutes)
 router.use('/admin/menu', adminMenuRoutes)
 router.use('/admin/notifications', adminNotificationsRoutes)
 router.use('/admin/onboarding', adminOnboardingRoutes)

@@ -5,6 +5,8 @@ import AdminSetting from '../models/admin/adminSetting.model.js'
 import Branch from '../models/admin/branch.model.js'
 import BranchManager from '../models/admin/branchManager.model.js'
 import BranchStaff from '../models/admin/branchStaff.model.js'
+import InventoryItem from '../models/admin/inventoryItem.model.js'
+import InventoryTransaction from '../models/admin/inventoryTransaction.model.js'
 import MenuCategory from '../models/admin/menuCategory.model.js'
 import MenuItem from '../models/admin/menuItem.model.js'
 import Notification from '../models/admin/notification.model.js'
@@ -19,6 +21,8 @@ if (process.env.NODE_ENV === 'production') {
 
 const TARGETS = [
     ['orders (customer & order data)', Order],
+    ['inventory_transactions', InventoryTransaction],
+    ['inventory_items', InventoryItem],
     ['notifications', Notification],
     ['menu_items', MenuItem],
     ['menu_categories', MenuCategory],

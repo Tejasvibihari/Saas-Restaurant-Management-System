@@ -1,7 +1,9 @@
 import { useLocation } from "react-router-dom";
 import { findNavItem } from "../../config/navigation";
+import useAuth from "../../features/auth/hooks/useAuth";
 import Icon from "../ui/Icon";
 import Pressable from "../ui/Pressable";
+import StatusBadge from "../ui/StatusBadge";
 import ThemeToggle from "../ui/ThemeToggle";
 import NotificationMenu from "./NotificationMenu";
 import ProfileMenu from "./ProfileMenu";
@@ -18,7 +20,17 @@ export default function TopNav({
   onSearch,
 }) {
   const { pathname } = useLocation();
+  const { user: authUser } = useAuth();
   const current = findNavItem(pathname);
+
+  const isOwner =
+    authUser?.userType === "admin" ||
+    (!authUser?.userType && authUser?.role === "admin");
+  const sub = authUser?.subscription;
+  const subEnd = sub?.trialEndsAt || sub?.currentPeriodEnd;
+  const daysLeft = subEnd
+    ? Math.ceil((new Date(subEnd).getTime() - Date.now()) / 86400000)
+    : null;
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-subtle bg-app/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
@@ -69,6 +81,26 @@ export default function TopNav({
 
       {/* Right side */}
       <div className="ml-auto flex items-center gap-2 sm:gap-3 md:ml-0">
+        {isOwner && sub?.planName && (
+          <StatusBadge
+            variant={
+              daysLeft !== null && daysLeft <= 0
+                ? "error"
+                : daysLeft !== null && daysLeft <= 7
+                  ? "warning"
+                  : "accent"
+            }
+            dot
+            className="hidden sm:inline-flex"
+          >
+            {sub.planName}
+            {daysLeft !== null
+              ? daysLeft > 0
+                ? ` · ${daysLeft}d left`
+                : " · Expired"
+              : ""}
+          </StatusBadge>
+        )}
         <NotificationMenu notifications={notifications} />
         <ThemeToggle />
         <div aria-hidden="true" className="hidden h-6 w-px bg-subtle sm:block" />

@@ -1,6 +1,7 @@
 import Branch from '../../../models/admin/branch.model.js'
 import Order from '../../../models/admin/order.model.js'
 import { generateInvoiceForOrder } from '../../../services/billing.service.js'
+import { restoreInventoryForOrder } from '../inventory/adminInventory.service.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { emitOrderNotification } from '../notifications/adminNotifications.service.js'
 
@@ -132,6 +133,7 @@ export async function updateOrderStatus(
     await order.save()
 
     if (branch && nextStatus === 'cancelled') {
+        await restoreInventoryForOrder(order)
         await emitOrderNotification({
             adminId,
             branch,

@@ -7,6 +7,7 @@ import {
 } from "./features/auth/components/RouteGuards";
 import LoginPage from "./features/auth/pages/LoginPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
+import InventoryPage from "./features/inventory/pages/InventoryPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
 import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
@@ -24,6 +25,7 @@ const PAGE_ELEMENTS = {
   "/orders": <OrdersPage />,
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
+  "/inventory": <InventoryPage />,
   "/staff": <StaffPage />,
   "/customers": <CustomersPage />,
   "/branch-settings": <BranchThemePage />,
