@@ -4,6 +4,7 @@ import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
+import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import SubscriptionsPage from "./features/subscriptions/pages/SubscriptionsPage";
@@ -21,6 +22,7 @@ const PAGE_ELEMENTS = {
   "/plans": <PlansPage />,
   "/subscriptions": <SubscriptionsPage />,
   "/users": <UsersPage />,
+  "/audit-logs": <AuditLogsPage />,
   "/settings": <SettingPage />,
 };
 

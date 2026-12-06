@@ -55,7 +55,9 @@ export async function requireSuperAdmin(request, response, next) {
             .json({ message: 'Your session is invalid or has expired.' })
     }
 
-    const superAdmin = await SuperAdmin.findById(payload.sub).select('_id role')
+    const superAdmin = await SuperAdmin.findById(payload.sub).select(
+        '_id role name email',
+    )
     if (!superAdmin || superAdmin.role !== 'superAdmin') {
         return response
             .status(401)

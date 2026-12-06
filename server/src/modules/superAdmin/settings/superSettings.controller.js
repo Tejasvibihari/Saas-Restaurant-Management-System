@@ -1,4 +1,5 @@
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
+import { recordSuperAuditLog } from '../auditLogs/superAuditLogs.service.js'
 
 const SECTIONS = [
     'general',
@@ -117,6 +118,16 @@ export async function createSettings(request, response) {
             ...body,
             updatedBy: request.superAdmin._id,
         })
+        await recordSuperAuditLog({
+            request,
+            action: 'settings.create',
+            category: 'settings',
+            targetType: 'SuperSetting',
+            targetId: 'global',
+            targetLabel: 'Platform Settings',
+            summary: 'Created global platform settings',
+            metadata: { sections: Object.keys(body) },
+        })
         return response.status(201).json({ settings })
     } catch (error) {
         if (error.code === 11000) {
@@ -136,5 +147,15 @@ export async function updateSettings(request, response) {
         body,
         request.superAdmin._id,
     )
+    await recordSuperAuditLog({
+        request,
+        action: 'settings.update',
+        category: 'settings',
+        targetType: 'SuperSetting',
+        targetId: 'global',
+        targetLabel: 'Platform Settings',
+        summary: `Updated platform settings (${Object.keys(body).join(', ')})`,
+        metadata: { sections: Object.keys(body), payload: body },
+    })
     return response.json({ settings })
 }

@@ -1,3 +1,4 @@
+import { recordSuperAuditLog } from '../auditLogs/superAuditLogs.service.js'
 import {
     authenticateSuperAdmin,
     registerSuperAdmin,
@@ -31,6 +32,17 @@ export async function signUp(request, response) {
     )
     setAuthCookie(response, token)
 
+    await recordSuperAuditLog({
+        request,
+        actor: superAdmin,
+        action: 'auth.signup',
+        category: 'auth',
+        targetType: 'SuperAdmin',
+        targetId: superAdmin.id,
+        targetLabel: superAdmin.email,
+        summary: `Super-admin account created (${superAdmin.email})`,
+    })
+
     response.status(201).json({
         message: 'Super-admin account created.',
         user: toPublicSuperAdmin(superAdmin),
@@ -42,6 +54,17 @@ export async function login(request, response) {
         request.body ?? {},
     )
     setAuthCookie(response, token)
+
+    await recordSuperAuditLog({
+        request,
+        actor: superAdmin,
+        action: 'auth.login',
+        category: 'auth',
+        targetType: 'SuperAdmin',
+        targetId: superAdmin.id,
+        targetLabel: superAdmin.email,
+        summary: `Super-admin logged in (${superAdmin.email})`,
+    })
 
     response.json({
         message: 'Login successful.',
