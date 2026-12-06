@@ -279,8 +279,30 @@ export default function MenuImportModal({
         )}
 
         {stage === "review" && (
-          <div className="flex flex-col gap-5">
-            {/* Categories bar */}
+            <div className="flex flex-col gap-5">
+              {/* Reference Image Disclaimer */}
+              <div
+                role="note"
+                className="flex items-start gap-2.5 rounded-2xl border border-warning/35 bg-warning/10 px-4 py-3 text-xs text-primary"
+              >
+                <Icon
+                  name="bell"
+                  className="mt-0.5 size-4 shrink-0 text-warning"
+                />
+                <p className="leading-relaxed">
+                  <strong className="font-semibold text-warning">
+                    Image Disclaimer:
+                  </strong>{" "}
+                  Auto-matched dish images are for{" "}
+                  <strong>reference only</strong> and may not always match the
+                  exact dish name. Please review all dish photos below and
+                  replace any image that does not match before importing — you
+                  can also update or change these images anytime later from your
+                  Menu.
+                </p>
+              </div>
+
+              {/* Categories bar */}
             <div className="rounded-2xl border border-subtle bg-card-2/60 p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-primary">
