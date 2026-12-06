@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import {
+    googleAllowedClientIds,
     googleClientId,
     googleClientSecret,
     googleRedirectUri,
@@ -200,7 +201,7 @@ async function verifyGoogleProfile({ idToken, accessToken }) {
             throw new HttpError(401, 'Invalid Google credential.')
         }
         const info = await res.json()
-        if (googleClientId && info.aud !== googleClientId) {
+        if (googleAllowedClientIds.length > 0 && !googleAllowedClientIds.includes(info.aud)) {
             throw new HttpError(401, 'Google token audience mismatch.')
         }
         if (info.email_verified !== 'true' && info.email_verified !== true) {

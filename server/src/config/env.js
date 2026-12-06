@@ -10,6 +10,12 @@ const mongoUri = process.env.MONGODB_URI
 const superAdminSignupPin = process.env.SUPER_ADMIN_SIGNUP_PIN
 const jwtSecret = process.env.JWT_SECRET
 const googleClientId = process.env.GOOGLE_CLIENT_ID || ''
+const googleAllowedClientIds = [
+  googleClientId,
+  ...(process.env.GOOGLE_ALLOWED_CLIENT_IDS || '')
+    .split(',')
+    .map((id) => id.trim()),
+].filter(Boolean)
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || ''
 const googleRedirectUri =
   process.env.GOOGLE_REDIRECT_URI ||
@@ -41,6 +47,7 @@ export {
   superAdminSignupPin,
   jwtSecret,
   googleClientId,
+  googleAllowedClientIds,
   googleClientSecret,
   googleRedirectUri,
   googleMobileRedirectUri,
