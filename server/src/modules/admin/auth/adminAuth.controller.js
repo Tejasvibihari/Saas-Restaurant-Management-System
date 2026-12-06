@@ -1,11 +1,15 @@
 import { adminClientUrl } from '../../../config/env.js'
+import crypto from 'node:crypto'
+import MobileOAuthTicket from '../../../models/admin/mobileOAuthTicket.model.js'
 import {
     authenticateAdmin,
     authenticateStaffOrManager,
     authenticateWithGoogle,
     buildGoogleOAuthUrl,
+    createGoogleMobileState,
     completeOtpSignup,
     exchangeGoogleCode,
+    readGoogleMobileState,
     registerAdmin,
     requestSignupOtp,
     verifySignupOtp,
@@ -89,8 +93,64 @@ export async function googleRedirect(request, response) {
     response.redirect(url)
 }
 
+export async function googleMobileStart(request, response) {
+    const clientState = crypto.randomBytes(32).toString('hex')
+    const redirectUri = typeof request.body?.redirectUri === 'string' ? request.body.redirectUri : ''
+    const state = createGoogleMobileState(clientState, redirectUri)
+    if (!readGoogleMobileState(state)) {
+        return response.status(400).json({ message: 'A valid mobile redirect URL is required.' })
+    }
+    return response.json({ state: clientState, authorizationUrl: buildGoogleOAuthUrl(state) })
+}
+
+function mobileCallbackUrl(redirectUri, params) {
+    const url = new URL(redirectUri)
+    for (const [key, value] of Object.entries(params)) {
+        if (value) url.searchParams.set(key, value)
+    }
+    return url.toString()
+}
+
 export async function googleCallback(request, response) {
     const { code, state, error } = request.query
+    const mobileState = typeof state === 'string' && state.startsWith('mobile.')
+        ? readGoogleMobileState(state)
+        : null
+
+    if (typeof state === 'string' && state.startsWith('mobile.') && !mobileState) {
+        return response.status(400).send('Invalid or expired mobile Google sign-in state.')
+    }
+
+    if (mobileState) {
+        const callbackParams = { state: mobileState.clientState }
+        if (error || typeof code !== 'string' || !code) {
+            return response.redirect(mobileCallbackUrl(mobileState.redirectUri, {
+                ...callbackParams,
+                error: 'Google sign-in was cancelled.',
+            }))
+        }
+
+        try {
+            const { admin, token } = await exchangeGoogleCode(code)
+            const ticket = crypto.randomBytes(32).toString('hex')
+            await MobileOAuthTicket.create({
+                ticketHash: crypto.createHash('sha256').update(ticket).digest('hex'),
+                token,
+                user: admin.toPublic(),
+                expiresAt: new Date(Date.now() + 2 * 60 * 1000),
+            })
+            return response.redirect(mobileCallbackUrl(mobileState.redirectUri, {
+                ...callbackParams,
+                ticket,
+            }))
+        } catch (err) {
+            return response.redirect(mobileCallbackUrl(mobileState.redirectUri, {
+                ...callbackParams,
+                error: err.message || 'Google sign-in failed.',
+            }))
+        }
+    }
+
     const redirect = sanitizeRedirect(state)
 
     if (error || typeof code !== 'string' || !code) {
@@ -108,6 +168,24 @@ export async function googleCallback(request, response) {
             `${adminClientUrl}/login?error=${encodeURIComponent(err.message || 'Google sign-in failed.')}`,
         )
     }
+}
+
+export async function exchangeGoogleMobileTicket(request, response) {
+    const ticket = typeof request.body?.ticket === 'string' ? request.body.ticket : ''
+    if (!/^[a-f0-9]{64}$/.test(ticket)) {
+        return response.status(400).json({ message: 'A valid Google sign-in ticket is required.' })
+    }
+
+    const ticketHash = crypto.createHash('sha256').update(ticket).digest('hex')
+    const record = await MobileOAuthTicket.findOneAndDelete({
+        ticketHash,
+        expiresAt: { $gt: new Date() },
+    })
+    if (!record) {
+        return response.status(401).json({ message: 'This Google sign-in has expired. Please try again.' })
+    }
+
+    return response.json({ token: record.token, user: record.user })
 }
 
 export async function logout(request, response) {

@@ -308,6 +308,74 @@ export function buildGoogleOAuthUrl(state = '/') {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
 }
 
+export function createGoogleMobileState(clientState, redirectUri) {
+    if (!/^[a-f0-9]{64}$/.test(clientState) || !googleClientSecret) {
+        throw new HttpError(400, 'A valid mobile OAuth state is required.')
+    }
+
+    const issuedAt = Math.floor(Date.now() / 1000)
+    const encodedRedirectUri = Buffer.from(redirectUri).toString('base64url')
+    const payload = `mobile.${issuedAt}.${clientState}.${encodedRedirectUri}`
+    const signature = crypto
+        .createHmac('sha256', googleClientSecret)
+        .update(payload)
+        .digest('base64url')
+
+    return `${payload}.${signature}`
+}
+
+export function readGoogleMobileState(state) {
+    if (typeof state !== 'string') return null
+
+    const [prefix, issuedAtValue, clientState, encodedRedirectUri, signature, ...extra] = state.split('.')
+    if (
+        prefix !== 'mobile' ||
+        extra.length ||
+        !/^\d{10}$/.test(issuedAtValue || '') ||
+        !/^[a-f0-9]{64}$/.test(clientState || '') ||
+        !/^[A-Za-z0-9_-]+$/.test(encodedRedirectUri || '') ||
+        !/^[A-Za-z0-9_-]{43}$/.test(signature || '') ||
+        !googleClientSecret
+    ) return null
+
+    const issuedAt = Number(issuedAtValue)
+    const now = Math.floor(Date.now() / 1000)
+    if (issuedAt > now + 60 || now - issuedAt > 10 * 60) return null
+
+    const payload = `mobile.${issuedAtValue}.${clientState}.${encodedRedirectUri}`
+    const expected = crypto.createHmac('sha256', googleClientSecret).update(payload).digest()
+    const received = Buffer.from(signature, 'base64url')
+    if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) return null
+
+    try {
+        const redirectUri = Buffer.from(encodedRedirectUri, 'base64url').toString('utf8')
+        const parsed = new URL(redirectUri)
+        const isAppScheme =
+            ['saasrestaurant:', 'com.tejasvibihari.saasrestaurant:'].includes(parsed.protocol) &&
+            parsed.hostname === 'oauth' &&
+            parsed.pathname === '/google' &&
+            !parsed.search && !parsed.hash
+        const hostParts = parsed.hostname.split('.').map(Number)
+        const isPrivateLanIp =
+            hostParts.length === 4 &&
+            hostParts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) &&
+            (hostParts[0] === 10 ||
+                hostParts[0] === 127 ||
+                (hostParts[0] === 172 && hostParts[1] >= 16 && hostParts[1] <= 31) ||
+                (hostParts[0] === 192 && hostParts[1] === 168))
+        const isExpoGoDevScheme =
+            process.env.NODE_ENV !== 'production' &&
+            parsed.protocol === 'exp:' &&
+            (parsed.hostname === 'localhost' || isPrivateLanIp) &&
+            parsed.pathname === '/--/oauth/google' &&
+            !parsed.search && !parsed.hash
+        if (!isAppScheme && !isExpoGoDevScheme) return null
+        return { clientState, redirectUri }
+    } catch {
+        return null
+    }
+}
+
 export async function exchangeGoogleCode(code) {
     if (!googleClientId || !googleClientSecret) {
         throw new HttpError(503, 'Google OAuth is not configured on the server.')

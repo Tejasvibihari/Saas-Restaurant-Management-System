@@ -4,6 +4,8 @@ import { requireSession } from '../../../middleware/requireAdmin.js'
 import {
     googleAuth,
     googleCallback,
+    googleMobileStart,
+    exchangeGoogleMobileTicket,
     googleRedirect,
     login,
     logout,
@@ -32,6 +34,8 @@ router.post('/signup/complete', authRateLimit, signupComplete)
 router.post('/login', authRateLimit, login)
 router.post('/staff-login', authRateLimit, staffLogin)
 router.post('/google', authRateLimit, googleAuth)
+router.post('/google/mobile/start', authRateLimit, googleMobileStart)
+router.post('/google/mobile/exchange', authRateLimit, exchangeGoogleMobileTicket)
 router.get('/google', googleRedirect)
 router.get('/google/callback', googleCallback)
 router.post('/logout', logout)
