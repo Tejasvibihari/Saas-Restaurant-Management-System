@@ -68,9 +68,9 @@ const adminSettingSchema = new Schema(
 
         /* 2. GENERAL: regional & formatting defaults for the owner panel */
         general: {
-            defaultTimezone: { type: String, default: "UTC" },
+            defaultTimezone: { type: String, default: "Asia/Kolkata" },
             defaultLanguage: { type: String, default: "en" },
-            defaultCurrency: { type: String, default: "USD" },
+            defaultCurrency: { type: String, default: "INR" },
             dateFormat: { type: String, default: "DD/MM/YYYY" },
             timeFormat: { type: String, default: "12h" },
         },

@@ -60,9 +60,9 @@ const superSettingSchema = new Schema(
                 country: { type: String },
                 postalCode: { type: String },
             },
-            defaultTimezone: { type: String, default: "UTC" }, // IANA, e.g. "Asia/Kolkata"
+            defaultTimezone: { type: String, default: "Asia/Kolkata" }, // IANA, e.g. "Asia/Kolkata"
             defaultLanguage: { type: String, default: "en" },
-            defaultCurrency: { type: String, default: "USD" }, // ISO 4217, e.g. "INR"
+            defaultCurrency: { type: String, default: "INR" }, // ISO 4217, e.g. "INR"
             dateFormat: { type: String, default: "DD/MM/YYYY" }, // DD/MM/YYYY | MM/DD/YYYY | YYYY-MM-DD
             timeFormat: { type: String, default: "12h" }, // 12h | 24h
             deliveryEnabled: { type: Boolean, default: false },

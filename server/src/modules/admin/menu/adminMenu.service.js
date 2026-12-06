@@ -2,6 +2,11 @@ import Branch from '../../../models/admin/branch.model.js'
 import MenuCategory from '../../../models/admin/menuCategory.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import {
+    findExactLocalFoodImage,
+    listLocalFoodImages,
+    matchLocalFoodImagesWithAi,
+} from '../../../services/localFoodImages.service.js'
+import {
     deleteLocalUpload,
     saveBase64Image,
     saveRemoteImage,
@@ -1201,18 +1206,59 @@ export async function extractMenuFromFile(body = {}) {
     const extracted = sanitizeExtractedMenu(parsed)
 
     if (autoFetchImages && extracted.items.length > 0) {
-        const itemsToFetch = extracted.items.slice(0, 25)
-        await mapWithConcurrency(itemsToFetch, 4, async (item) => {
-            try {
-                const found = await searchDishImages(item.name)
-                if (found.images.length > 0) {
-                    item.imageUrl = found.images[0].url
-                    item.imageCandidates = found.images.slice(0, 4)
-                }
-            } catch {
-                // Ignore per-item image lookup failures
+        const localCatalog = listLocalFoodImages()
+        const unmatchedItems = []
+
+        // 1. Exact filename match in admin/public/food/
+        for (const item of extracted.items) {
+            const exact = findExactLocalFoodImage(item.name, localCatalog)
+            if (exact) {
+                item.imageUrl = exact.url
+                item.imageCandidates = [
+                    { url: exact.url, title: exact.baseName, source: 'local' },
+                ]
+            } else {
+                unmatchedItems.push(item)
             }
-        })
+        }
+
+        // 2. AI close match (with token fallback) in admin/public/food/
+        const stillUnmatched = []
+        if (unmatchedItems.length > 0 && localCatalog.length > 0) {
+            const aiMatches = await matchLocalFoodImagesWithAi(
+                unmatchedItems.map((i) => i.name),
+                localCatalog,
+            )
+            for (const item of unmatchedItems) {
+                const closeMatch = aiMatches.get(item.name)
+                if (closeMatch) {
+                    item.imageUrl = closeMatch.url
+                    item.imageCandidates = [
+                        { url: closeMatch.url, title: closeMatch.baseName, source: 'local-ai' },
+                    ]
+                } else {
+                    stillUnmatched.push(item)
+                }
+            }
+        } else {
+            stillUnmatched.push(...unmatchedItems)
+        }
+
+        // 3. Fallback to external image search ONLY when no close local image exists
+        if (stillUnmatched.length > 0) {
+            const itemsToFetch = stillUnmatched.slice(0, 25)
+            await mapWithConcurrency(itemsToFetch, 4, async (item) => {
+                try {
+                    const found = await searchDishImages(item.name)
+                    if (found.images.length > 0) {
+                        item.imageUrl = found.images[0].url
+                        item.imageCandidates = found.images.slice(0, 4)
+                    }
+                } catch {
+                    // Ignore per-item image lookup failures
+                }
+            })
+        }
     }
 
     return {

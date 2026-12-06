@@ -6,6 +6,7 @@ import { port } from './src/config/env.js'
 import corsMiddleware from './src/config/cors.js'
 import connectDatabase from './src/config/database.js'
 import routes from './src/routes/index.js'
+import { ADMIN_FOOD_DIR } from './src/services/localFoodImages.service.js'
 import { UPLOADS_ROOT } from './src/services/upload.service.js'
 
 const app = express()
@@ -15,6 +16,7 @@ app.use(bodyParser.json({ limit: '15mb' }))
 app.use(bodyParser.urlencoded({ extended: false, limit: '15mb' }))
 
 app.use('/uploads', express.static(UPLOADS_ROOT))
+app.use('/food', express.static(ADMIN_FOOD_DIR))
 app.use('/api/v1', routes)
 app.use((error, request, response, next) => {
     if (response.headersSent) {
