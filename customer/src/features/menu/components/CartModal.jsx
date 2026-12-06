@@ -7,6 +7,9 @@ export default function CartModal({
   cart,
   activeOrder,
   savedProfile,
+  requiresLocation = false,
+  locationState,
+  onRequestLocation,
   onUpdateQty,
   onClear,
   onPlaceOrder,
@@ -26,7 +29,17 @@ export default function CartModal({
       setCustomerPhone(digits.length > 10 ? digits.slice(-10) : digits);
     }
     setError("");
-  }, [open, savedProfile?.name, savedProfile?.phone]);
+    if (requiresLocation && locationState?.status === "idle") {
+      onRequestLocation?.().catch(() => {});
+    }
+  }, [
+    open,
+    savedProfile?.name,
+    savedProfile?.phone,
+    requiresLocation,
+    locationState?.status,
+    onRequestLocation,
+  ]);
 
   const total = cart.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
 
@@ -189,6 +202,39 @@ export default function CartModal({
               className="h-10 w-full rounded-2xl border border-black/15 bg-transparent px-3.5 text-xs outline-none"
             />
           </div>
+
+          {requiresLocation && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/10 bg-black/[0.03] px-3.5 py-2.5 text-xs">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {locationState?.status === "granted"
+                    ? "Table location verified"
+                    : locationState?.status === "requesting"
+                      ? "Checking your table location…"
+                      : "Table location required"}
+                </p>
+                {locationState?.error && (
+                  <p className="mt-0.5 text-[11px] text-red-600">
+                    {locationState.error}{" "}
+                    {typeof window !== "undefined" && !window.isSecureContext
+                      ? "(Open via HTTPS or localhost for GPS access.)"
+                      : "(Enable Location in browser site settings and tap Allow.)"}
+                  </p>
+                )}
+              </div>
+              {locationState?.status !== "granted" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={locationState?.status === "requesting"}
+                  onClick={() => onRequestLocation?.().catch(() => {})}
+                >
+                  Allow Location
+                </Button>
+              )}
+            </div>
+          )}
 
           {error && <p className="text-xs font-medium text-red-600">{error}</p>}
 

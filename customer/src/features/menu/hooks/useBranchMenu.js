@@ -83,6 +83,24 @@ export default function useBranchMenu() {
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
+  const [locationState, setLocationState] = useState({
+    status: "idle", // idle | requesting | granted | denied | error
+    coords: null,
+    error: "",
+  });
+
+  const requestLocation = useCallback(async () => {
+    setLocationState((prev) => ({ ...prev, status: "requesting", error: "" }));
+    try {
+      const coords = await getCustomerGps();
+      setLocationState({ status: "granted", coords, error: "" });
+      return coords;
+    } catch (err) {
+      const msg = err?.message || "Unable to read your location.";
+      setLocationState({ status: "denied", coords: null, error: msg });
+      throw err;
+    }
+  }, []);
 
   const loadActiveOrder = useCallback(
     async (sid = sessionId) => {
@@ -143,11 +161,16 @@ export default function useBranchMenu() {
     return () => clearInterval(id);
   }, [activeOrder, loadActiveOrder]);
 
+  const requiresLocation =
+    data?.table?.orderType === "dine_in" ||
+    qrParams.orderType === "dine_in" ||
+    Boolean(data?.branch?.geofenceEnabled);
+
   const placeOrder = useCallback(
     async ({ items, customerName, customerPhone, customerNote }) => {
       let coords = {};
-      if (data?.table?.orderType === "dine_in" || data?.branch?.geofenceEnabled) {
-        coords = await getCustomerGps();
+      if (requiresLocation) {
+        coords = locationState.coords ?? (await requestLocation());
       }
       const res = await apiClient.post("/api/v1/public/orders", {
         token: qrParams.token,
@@ -163,10 +186,11 @@ export default function useBranchMenu() {
       return res;
     },
     [
-      data?.branch?.geofenceEnabled,
-      data?.table?.orderType,
+      locationState.coords,
       qrParams.branchId,
       qrParams.token,
+      requestLocation,
+      requiresLocation,
       sessionId,
     ],
   );
@@ -216,6 +240,9 @@ export default function useBranchMenu() {
     categories: data?.categories ?? [],
     items: data?.items ?? [],
     activeOrder,
+    requiresLocation,
+    locationState,
+    requestLocation,
     reload: loadBranch,
     refreshOrder: loadActiveOrder,
     placeOrder,

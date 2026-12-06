@@ -43,6 +43,9 @@ export default function BranchMenuPage() {
     categories,
     items,
     activeOrder,
+    requiresLocation,
+    locationState,
+    requestLocation,
     placeOrder,
     submitPayment,
     cancelOrder,
@@ -563,6 +566,9 @@ export default function BranchMenuPage() {
           cart={cart}
           activeOrder={activeOrder}
           savedProfile={savedProfile}
+          requiresLocation={requiresLocation}
+          locationState={locationState}
+          onRequestLocation={requestLocation}
           onUpdateQty={updateCartQty}
           onClear={() => dispatch(clearCartForToken(qrParams.token))}
           onPlaceOrder={handlePlaceOrder}
