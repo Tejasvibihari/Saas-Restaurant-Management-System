@@ -40,7 +40,8 @@ export default function TablesPage() {
   const [downloading, setDownloading] = useState(false);
   const [modal, setModal] = useState({ open: false, initial: null });
 
-  const restaurantName = user?.restaurant?.name || "Restaurant";
+  const restaurantName =
+    branch?.restaurantName?.trim() || user?.restaurant?.name || "Restaurant";
   const branchName = branch?.name || "Main Branch";
   const isGeofenceReady =
     branch?.geofence?.latitude !== null &&

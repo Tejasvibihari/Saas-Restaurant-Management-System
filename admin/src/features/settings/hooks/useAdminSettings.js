@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import useTheme from "../../../hooks/useTheme";
 import apiClient from "../../../lib/apiClient";
+import useAuth from "../../auth/hooks/useAuth";
 import { applyAppearance } from "../applyAppearance";
 import { toDraft } from "./settingsModel";
 
@@ -9,6 +10,7 @@ import { toDraft } from "./settingsModel";
  */
 export default function useAdminSettings() {
   const { setTheme } = useTheme();
+  const { user, applyUser } = useAuth();
   const [settings, setSettings] = useState(null);
   const [platformChannels, setPlatformChannels] = useState(null);
   const [whatsappTemplate, setWhatsappTemplate] = useState(null);
@@ -19,10 +21,16 @@ export default function useAdminSettings() {
   const hydrateFromResponse = useCallback(
     (data, themeSetter) => {
       const normalized = {
-        ...toDraft(data?.settings),
+        ...toDraft({
+          ...(data?.settings ?? {}),
+          restaurant: data?.restaurant ?? {},
+        }),
         updatedAt: data?.settings?.updatedAt ?? null,
       };
       setSettings(normalized);
+      if (data?.restaurant && user) {
+        applyUser({ ...user, restaurant: data.restaurant });
+      }
       if (data?.platformChannels) setPlatformChannels(data.platformChannels);
       if (data?.whatsappTemplate) setWhatsappTemplate(data.whatsappTemplate);
       applyAppearance(normalized.appearance, themeSetter);

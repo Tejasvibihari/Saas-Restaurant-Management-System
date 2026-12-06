@@ -29,15 +29,48 @@ export async function getSettings(request, response) {
         settingsService.getAdminSettings(request.admin._id),
         getPlatformNotificationMeta(),
     ])
-    return response.json({ settings: settings.toClient(), ...meta })
+    return response.json({
+        settings: settings.toClient(),
+        restaurant: request.admin?.restaurant ?? {},
+        ...meta,
+    })
 }
 
 export async function updateSettings(request, response) {
+    const body = request.body ?? {}
+    const { restaurant: restaurantPatch, ...settingBody } = body
+
+    if (restaurantPatch && typeof restaurantPatch === 'object') {
+        const existing = request.admin.restaurant?.toObject?.() ?? request.admin.restaurant ?? {}
+        const nextRestaurant = { ...existing }
+        if (restaurantPatch.name !== undefined) {
+            nextRestaurant.name = String(restaurantPatch.name ?? '').trim().slice(0, 120)
+        }
+        if (restaurantPatch.cuisine !== undefined) {
+            nextRestaurant.cuisine = String(restaurantPatch.cuisine ?? '').trim().slice(0, 80)
+        }
+        if (restaurantPatch.city !== undefined) {
+            nextRestaurant.city = String(restaurantPatch.city ?? '').trim().slice(0, 80)
+        }
+        if (restaurantPatch.country !== undefined) {
+            nextRestaurant.country = String(restaurantPatch.country ?? '').trim().slice(0, 80)
+        }
+        request.admin.restaurant = nextRestaurant
+        await request.admin.save()
+    }
+
+    const hasSettingKeys = Object.keys(settingBody).length > 0
     const [settings, meta] = await Promise.all([
-        settingsService.updateAdminSettings(request.admin._id, request.body ?? {}),
+        hasSettingKeys
+            ? settingsService.updateAdminSettings(request.admin._id, settingBody)
+            : settingsService.getAdminSettings(request.admin._id),
         getPlatformNotificationMeta(),
     ])
-    return response.json({ settings: settings.toClient(), ...meta })
+    return response.json({
+        settings: settings.toClient(),
+        restaurant: request.admin?.restaurant ?? {},
+        ...meta,
+    })
 }
 
 export async function resetSettings(request, response) {
@@ -45,5 +78,9 @@ export async function resetSettings(request, response) {
         settingsService.resetAdminSettings(request.admin._id),
         getPlatformNotificationMeta(),
     ])
-    return response.json({ settings: settings.toClient(), ...meta })
+    return response.json({
+        settings: settings.toClient(),
+        restaurant: request.admin?.restaurant ?? {},
+        ...meta,
+    })
 }

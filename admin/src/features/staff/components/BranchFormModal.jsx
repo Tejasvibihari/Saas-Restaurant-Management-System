@@ -7,12 +7,14 @@ import cx from "../../../lib/cx";
 
 export default function BranchFormModal({
   open,
+  globalRestaurantName = "",
   ownerAlreadyManagesOne,
   onClose,
   onCreate,
 }) {
   const titleId = useId();
   const [name, setName] = useState("");
+  const [restaurantName, setRestaurantName] = useState(globalRestaurantName);
   const [contactNumber, setContactNumber] = useState("");
   const [address, setAddress] = useState("");
   const [managerType, setManagerType] = useState(
@@ -58,6 +60,7 @@ export default function BranchFormModal({
     try {
       await onCreate({
         name: name.trim(),
+        restaurantName: restaurantName.trim() || globalRestaurantName,
         contactNumber: contactNumber.trim(),
         address: { fullAddress: address.trim() },
         managerType,
@@ -120,15 +123,18 @@ export default function BranchFormModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[13px] font-medium text-primary">
-              Branch name
+              Branch identifier (Internal)
             </label>
             <input
               type="text"
               value={name}
-              placeholder="e.g. Boring Road Branch"
+              placeholder="e.g. Boring Road Outlet"
               onChange={(e) => setName(e.target.value)}
               className={cx(inputBase, inputState(false), "h-11 px-3.5")}
             />
+            <p className="mt-1 text-[11px] text-secondary">
+              Internal label to identify this branch by location (not shown as restaurant brand).
+            </p>
           </div>
           <div>
             <label className="mb-1.5 block text-[13px] font-medium text-primary">
@@ -142,6 +148,22 @@ export default function BranchFormModal({
               className={cx(inputBase, inputState(false), "h-11 px-3.5")}
             />
           </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-[13px] font-medium text-primary">
+            Restaurant name for this branch (Customer-facing)
+          </label>
+          <input
+            type="text"
+            value={restaurantName}
+            placeholder={globalRestaurantName || "Uses global restaurant name"}
+            onChange={(e) => setRestaurantName(e.target.value)}
+            className={cx(inputBase, inputState(false), "h-11 px-3.5")}
+          />
+          <p className="mt-1 text-[11px] text-secondary">
+            Shown on customer QR menu, splash screen, and thermal invoices for this branch. Defaults to your global restaurant name.
+          </p>
         </div>
 
         <div>

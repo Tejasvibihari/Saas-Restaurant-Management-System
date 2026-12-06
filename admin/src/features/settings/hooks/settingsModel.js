@@ -35,6 +35,12 @@ export const DEFAULTS = {
     dateFormat: "DD/MM/YYYY",
     timeFormat: "12h",
   },
+  restaurant: {
+    name: "",
+    cuisine: "",
+    city: "",
+    country: "",
+  },
   notifications: {
     emailEnabled: true,
     whatsappEnabled: false,

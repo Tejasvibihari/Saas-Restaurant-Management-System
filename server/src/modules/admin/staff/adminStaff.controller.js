@@ -31,6 +31,16 @@ export async function createBranch(request, response) {
     response.status(201).json({ branch })
 }
 
+export async function updateBranchDetails(request, response) {
+    assertActorBranchAccess(request, request.params.branchId)
+    const branch = await staffService.updateBranchDetails(
+        request.admin._id,
+        request.params.branchId,
+        request.body ?? {},
+    )
+    response.json({ branch })
+}
+
 export async function updateBranchManager(request, response) {
     const branch = await staffService.updateBranchManager(
         request.admin._id,

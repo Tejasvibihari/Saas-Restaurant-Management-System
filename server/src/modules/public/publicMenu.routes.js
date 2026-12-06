@@ -62,7 +62,7 @@ router.get('/branch', async (request, response) => {
 
     const [admin, adminSetting, superSetting] = await Promise.all([
         Admin.findById(branch.adminId)
-            .select('restaurantName businessType status')
+            .select('restaurant.name restaurant.category restaurantName businessType status')
             .lean(),
         AdminSetting.findOne({ adminId: branch.adminId })
             .select(
@@ -112,10 +112,16 @@ router.get('/branch', async (request, response) => {
             .lean(),
     ])
 
+    const displayRestaurantName =
+        branch.restaurantName?.trim() ||
+        admin.restaurant?.name ||
+        admin.restaurantName ||
+        'Restaurant'
+
     response.json({
         restaurant: {
-            name: admin.restaurantName || 'Restaurant',
-            businessType: admin.businessType || 'Restaurant',
+            name: displayRestaurantName,
+            businessType: admin.restaurant?.category || admin.businessType || 'Restaurant',
             logoUrl,
             faviconUrl,
         },
@@ -152,14 +158,14 @@ router.get('/branch', async (request, response) => {
                 upiId: branch.orderSettings?.upiId || '',
                 upiMerchantName:
                     branch.orderSettings?.upiMerchantName ||
-                    admin.restaurantName ||
+                    displayRestaurantName ||
                     branch.name,
                 merchantPhone: branch.orderSettings?.merchantPhone || '',
             },
             splashScreen: {
                 enabled: resolvedSplash.enabled !== false,
                 header: resolvedSplash.header ?? 'Namaste & Welcome',
-                heading: resolvedSplash.heading || admin.restaurantName || branch.name,
+                heading: resolvedSplash.heading || displayRestaurantName || branch.name,
                 logoUrl: resolvedSplash.logoUrl || logoUrl,
                 extraImageUrl: resolvedSplash.extraImageUrl || '',
                 quote:

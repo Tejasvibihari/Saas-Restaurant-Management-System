@@ -184,6 +184,10 @@ export async function createBranch(admin, body = {}) {
     const branch = await Branch.create({
         adminId,
         name,
+        restaurantName:
+            String(body.restaurantName ?? '').trim().slice(0, 120) ||
+            admin.restaurant?.name ||
+            '',
         isMainBranch: existingCount === 0,
         address,
         contactNumber,
@@ -249,6 +253,56 @@ export async function createBranch(admin, body = {}) {
     }
 
     const list = await listBranchesWithSummary(adminId)
+    return list.find((b) => String(b._id) === String(branch._id))
+}
+
+export async function updateBranchDetails(adminId, branchId, body = {}) {
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    if (body.name !== undefined) {
+        const name = String(body.name ?? '').trim().slice(0, 120)
+        if (!name) throw new HttpError(400, 'Branch identifier cannot be empty.')
+        branch.name = name
+    }
+
+    if (body.restaurantName !== undefined) {
+        branch.restaurantName = String(body.restaurantName ?? '').trim().slice(0, 120)
+    }
+
+    if (body.contactNumber !== undefined) {
+        const contact = String(body.contactNumber ?? '').trim().slice(0, 20)
+        if (!contact) throw new HttpError(400, 'Branch contact number cannot be empty.')
+        branch.contactNumber = contact
+    }
+
+    if (body.status !== undefined && ['active', 'inactive'].includes(body.status)) {
+        branch.status = body.status
+    }
+
+    if (body.address && typeof body.address === 'object') {
+        const existing = branch.address?.toObject?.() ?? branch.address ?? {}
+        branch.address = {
+            ...existing,
+            ...(body.address.fullAddress !== undefined
+                ? { fullAddress: String(body.address.fullAddress ?? '').trim().slice(0, 400) }
+                : {}),
+            ...(body.address.city !== undefined
+                ? { city: String(body.address.city ?? '').trim().slice(0, 80) }
+                : {}),
+            ...(body.address.state !== undefined
+                ? { state: String(body.address.state ?? '').trim().slice(0, 80) }
+                : {}),
+            ...(body.address.postalCode !== undefined
+                ? { postalCode: String(body.address.postalCode ?? '').trim().slice(0, 20) }
+                : {}),
+        }
+    }
+
+    await branch.save()
+
+    const list = await listBranchesWithSummary(adminId, branchId)
     return list.find((b) => String(b._id) === String(branch._id))
 }
 

@@ -50,12 +50,18 @@ export async function generateInvoiceForOrder(order, adminId, branch) {
     if (order.invoice?.invoiceNumber) return order.invoice
 
     const [admin, adminSetting] = await Promise.all([
-        Admin.findById(adminId).select('restaurantName').lean(),
+        Admin.findById(adminId).select('restaurant.name restaurantName').lean(),
         AdminSetting.findOne({ adminId }).select('billing').lean(),
     ])
 
     const prefix = String(adminSetting?.billing?.invoicePrefix || 'INV').trim() || 'INV'
     const suffix = String(order.orderNumber || '').replace(/^ORD-/, '') || String(order._id).slice(-6).toUpperCase()
+    const displayRestaurantName =
+        branch?.restaurantName?.trim() ||
+        admin?.restaurant?.name ||
+        admin?.restaurantName ||
+        branch?.name ||
+        'Restaurant'
 
     order.invoice = {
         invoiceNumber: `${prefix}-${suffix}`,
@@ -64,7 +70,7 @@ export async function generateInvoiceForOrder(order, adminId, branch) {
         receiptFooter:
             String(adminSetting?.billing?.receiptFooter || '').trim() ||
             'Thank you for dining with us!',
-        restaurantName: admin?.restaurantName || branch?.name || 'Restaurant',
+        restaurantName: displayRestaurantName,
         branchName: branch?.name || '',
         branchAddress: branch?.address?.fullAddress || branch?.address?.city || '',
         branchPhone: branch?.contactNumber || '',

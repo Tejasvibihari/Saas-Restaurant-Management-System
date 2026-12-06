@@ -1,6 +1,7 @@
 import express from 'express'
 import {
     requireAdmin,
+    requireManagerOrOwner,
     requirePermission,
     requireSession,
 } from '../../../middleware/requireAdmin.js'
@@ -12,6 +13,7 @@ import {
     deleteBranchStaff,
     getBranches,
     getBranchStaff,
+    updateBranchDetails,
     updateBranchManager,
     updateBranchStaff,
 } from './adminStaff.controller.js'
@@ -24,6 +26,9 @@ router.patch('/branches/:branchId/manager', requireAdmin, updateBranchManager)
 router.delete('/branches/:branchId', requireAdmin, deleteBranch)
 
 router.use(requireSession)
+
+// Owner can update any branch; Branch Manager can update only their assigned branch
+router.patch('/branches/:branchId', requireManagerOrOwner, updateBranchDetails)
 
 router.get('/branches', requirePermission('staff.view', 'staff.manage'), getBranches)
 router.get(

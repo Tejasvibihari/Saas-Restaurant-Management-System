@@ -8,6 +8,8 @@ import Spinner from "../../../components/ui/Spinner";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
+import useAuth from "../../auth/hooks/useAuth";
+import BranchEditModal from "../components/BranchEditModal";
 import BranchFormModal from "../components/BranchFormModal";
 import BranchManagerModal from "../components/BranchManagerModal";
 import StaffCard from "../components/StaffCard";
@@ -15,7 +17,12 @@ import StaffFormModal from "../components/StaffFormModal";
 import useStaff from "../hooks/useStaff";
 
 export default function StaffPage() {
+  const { user } = useAuth();
   const confirm = useConfirm();
+  const canEditActiveBranch =
+    user?.userType === "admin" ||
+    (!user?.userType && user?.role === "admin") ||
+    user?.userType === "branch_manager";
   const {
     branches,
     activeBranch,
@@ -29,6 +36,7 @@ export default function StaffPage() {
     reload,
     selectBranch,
     createBranch,
+    updateBranchDetails,
     updateBranchManager,
     deleteBranch,
     createStaff,
@@ -42,6 +50,7 @@ export default function StaffPage() {
   const [selectedIds, setSelectedIds] = useState([]);
 
   const [branchModalOpen, setBranchModalOpen] = useState(false);
+  const [editBranchOpen, setEditBranchOpen] = useState(false);
   const [managerModalOpen, setManagerModalOpen] = useState(false);
   const [staffModal, setStaffModal] = useState({ open: false, initial: null });
 
@@ -189,15 +198,26 @@ export default function StaffPage() {
                     {activeBranch?.name || "Select a branch"}
                   </h2>
                 </div>
-                {activeBranch && !activeBranch.isMainBranch && branches.length > 1 && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={handleDeleteBranch}
-                  >
-                    Delete branch
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeBranch && canEditActiveBranch && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditBranchOpen(true)}
+                    >
+                      Edit branch
+                    </Button>
+                  )}
+                  {activeBranch && !activeBranch.isMainBranch && branches.length > 1 && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={handleDeleteBranch}
+                    >
+                      Delete branch
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -382,9 +402,20 @@ export default function StaffPage() {
       {branchModalOpen && (
         <BranchFormModal
           open={branchModalOpen}
+          globalRestaurantName={user?.restaurant?.name || ""}
           ownerAlreadyManagesOne={ownerAlreadyManagesOne}
           onClose={() => setBranchModalOpen(false)}
           onCreate={createBranch}
+        />
+      )}
+
+      {editBranchOpen && activeBranch && (
+        <BranchEditModal
+          open={editBranchOpen}
+          branch={activeBranch}
+          globalRestaurantName={user?.restaurant?.name || ""}
+          onClose={() => setEditBranchOpen(false)}
+          onSave={updateBranchDetails}
         />
       )}
 

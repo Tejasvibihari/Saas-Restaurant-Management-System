@@ -105,7 +105,7 @@ export async function dispatchExternalOrderAlerts({
 }) {
     try {
         const [admin, adminSetting, superSetting] = await Promise.all([
-            Admin.findById(adminId).select('email restaurantName name').lean(),
+            Admin.findById(adminId).select('email restaurant.name restaurantName name').lean(),
             AdminSetting.findOne({ adminId }).lean(),
             SuperSetting.getSettings(),
         ])
@@ -135,7 +135,12 @@ export async function dispatchExternalOrderAlerts({
             const vars = {
                 customerName: orderData?.customerName || 'Guest',
                 orderNumber: orderData?.orderNumber || '',
-                restaurantName: admin?.restaurantName || branch?.name || 'Restaurant',
+                restaurantName:
+                    branch?.restaurantName?.trim() ||
+                    admin?.restaurant?.name ||
+                    admin?.restaurantName ||
+                    branch?.name ||
+                    'Restaurant',
                 status: eventType === 'order_cancelled' ? 'cancelled' : 'received',
                 total: orderData?.total ?? '',
             }

@@ -5,6 +5,7 @@ import adminMenuRoutes from '../modules/admin/menu/adminMenu.routes.js'
 import adminNotificationsRoutes from '../modules/admin/notifications/adminNotifications.routes.js'
 import adminOnboardingRoutes from '../modules/admin/onboarding/adminOnboarding.routes.js'
 import adminOrdersRoutes from '../modules/admin/orders/adminOrders.routes.js'
+import adminReportsRoutes from '../modules/admin/reports/adminReports.routes.js'
 import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.js'
 import adminStaffRoutes from '../modules/admin/staff/adminStaff.routes.js'
 import adminTablesRoutes from '../modules/admin/tables/adminTables.routes.js'
@@ -36,6 +37,7 @@ router.use('/admin/menu', adminMenuRoutes)
 router.use('/admin/notifications', adminNotificationsRoutes)
 router.use('/admin/onboarding', adminOnboardingRoutes)
 router.use('/admin/orders', adminOrdersRoutes)
+router.use('/admin/reports', adminReportsRoutes)
 router.use('/admin/settings', adminSettingsRoutes)
 router.use('/admin/staff', adminStaffRoutes)
 router.use('/admin/tables', adminTablesRoutes)

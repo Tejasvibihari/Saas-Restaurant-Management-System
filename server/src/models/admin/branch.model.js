@@ -29,6 +29,13 @@ const branchSchema = new Schema(
             maxlength: 120,
             default: "Main Branch",
         },
+        /** Optional per-branch customer-facing restaurant name (falls back to Admin's global restaurant.name) */
+        restaurantName: {
+            type: String,
+            trim: true,
+            maxlength: 120,
+            default: "",
+        },
         isMainBranch: {
             type: Boolean,
             default: false,

@@ -89,6 +89,19 @@ export default function useStaff() {
     [],
   );
 
+  const updateBranchDetails = useCallback(async (branchId, payload) => {
+    const data = await apiClient.patch(
+      `/api/v1/admin/staff/branches/${branchId}`,
+      payload,
+    );
+    if (data?.branch) {
+      setBranches((prev) =>
+        prev.map((b) => (String(b._id) === String(branchId) ? data.branch : b)),
+      );
+    }
+    return data?.branch;
+  }, []);
+
   const updateBranchManager = useCallback(async (branchId, payload) => {
     const data = await apiClient.patch(
       `/api/v1/admin/staff/branches/${branchId}/manager`,
@@ -204,6 +217,7 @@ export default function useStaff() {
     reload: () => loadAll(),
     selectBranch,
     createBranch,
+    updateBranchDetails,
     updateBranchManager,
     deleteBranch,
     createStaff,

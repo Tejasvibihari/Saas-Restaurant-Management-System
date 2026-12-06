@@ -1,5 +1,5 @@
 import BentoCard from "../BentoCard";
-import { FieldGrid, SelectField, TextField } from "../FormFields";
+import { FieldGrid, SelectField, SubHeading, TextField } from "../FormFields";
 
 const LANGUAGES = [
   { value: "en", label: "English" },
@@ -30,11 +30,43 @@ export default function GeneralSection({ form, changes, className }) {
     <BentoCard
       icon="globe"
       title="General & Region"
-      description="Default timezone, currency, and date formats across your branches."
+      description="Restaurant brand identity, timezone, currency, and date formats across your branches."
       changes={changes}
       className={className}
     >
-      <FieldGrid>
+      <div>
+        <SubHeading className="mb-3">Restaurant Identity</SubHeading>
+        <FieldGrid>
+          <TextField
+            form={form}
+            path="restaurant.name"
+            label="Restaurant name"
+            placeholder="e.g. Bihari Dhaba"
+          />
+          <TextField
+            form={form}
+            path="restaurant.cuisine"
+            label="Cuisine"
+            placeholder="e.g. North Indian"
+          />
+          <TextField
+            form={form}
+            path="restaurant.city"
+            label="City"
+            placeholder="e.g. Patna"
+          />
+          <TextField
+            form={form}
+            path="restaurant.country"
+            label="Country"
+            placeholder="e.g. India"
+          />
+        </FieldGrid>
+      </div>
+
+      <div className="border-t border-subtle pt-4">
+        <SubHeading className="mb-3">Region &amp; Formats</SubHeading>
+        <FieldGrid>
         <TextField
           form={form}
           path="general.defaultTimezone"
@@ -66,7 +98,8 @@ export default function GeneralSection({ form, changes, className }) {
           label="Time format"
           options={TIME_FORMATS}
         />
-      </FieldGrid>
+        </FieldGrid>
+      </div>
     </BentoCard>
   );
 }
