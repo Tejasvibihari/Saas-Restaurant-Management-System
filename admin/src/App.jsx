@@ -18,6 +18,7 @@ import ReportsPage from "./features/reports/pages/ReportsPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import StaffPage from "./features/staff/pages/StaffPage";
 import BranchThemePage from "./features/tables/pages/BranchThemePage";
+import TableStatusPage from "./features/tables/pages/TableStatusPage";
 import TablesPage from "./features/tables/pages/TablesPage";
 import AdminLayout from "./layouts/AdminLayout";
 
@@ -25,6 +26,7 @@ const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
   "/orders": <OrdersPage />,
   "/take-order": <TakeOrderPage />,
+  "/table-status": <TableStatusPage />,
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/inventory": <InventoryPage />,

@@ -2,7 +2,8 @@ const ROUTE_PERMISSIONS = {
   "/": null, // Dashboard visible to all signed-in roles
   "/orders": ["orders.view", "orders.create", "orders.update_status", "kitchen.kds"],
   "/take-order": ["orders.create", "orders.update_status"],
-  "/tables": ["tables.manage"],
+  "/table-status": ["tables.manage", "orders.view", "orders.create"],
+  "/tables": ["tables.manage", "orders.view", "orders.create"],
   "/menu": ["menu.view", "menu.availability"],
   "/inventory": ["inventory.view", "inventory.update"],
   "/staff": ["staff.view", "staff.manage"],

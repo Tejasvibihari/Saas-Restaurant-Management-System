@@ -254,7 +254,7 @@ export async function getPosContext(adminId, branchId, actorBranchId = null) {
             sessionClosed: false,
             status: { $nin: ['completed', 'cancelled'] },
         })
-            .select('tableId orderNumber status totalAmount items customerName customerPhone')
+            .select('tableId orderNumber status totalAmount items customerName customerPhone createdAt')
             .sort({ createdAt: -1 })
             .lean(),
         MenuCategory.find({ adminId, branchId: branch._id, isActive: { $ne: false } })
@@ -293,6 +293,18 @@ export async function getPosContext(adminId, branchId, actorBranchId = null) {
                 itemCount: Array.isArray(o.items)
                     ? o.items.reduce((s, it) => s + (it.quantity || 1), 0)
                     : 0,
+                items: Array.isArray(o.items)
+                    ? o.items.map((it) => ({
+                          name: it.name,
+                          variantName: it.variantName || '',
+                          customizations: it.customizations ?? [],
+                          quantity: it.quantity || 1,
+                          unitPrice: it.unitPrice ?? 0,
+                          lineTotal: it.lineTotal ?? 0,
+                          notes: it.notes || '',
+                      }))
+                    : [],
+                createdAt: o.createdAt,
                 customerName: o.customerName || '',
                 customerPhone: o.customerPhone || '',
             })

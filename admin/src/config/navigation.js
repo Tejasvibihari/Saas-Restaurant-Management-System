@@ -31,10 +31,16 @@ export const NAV_GROUPS = [
         description: "Create a manual dine-in order for a table.",
       },
       {
-        to: "/tables",
-        label: "Tables",
+        to: "/table-status",
+        label: "Table Status",
         icon: "tables",
-        description: "Floor layout, seating capacity, and table status.",
+        description: "Vacant and occupied tables with live running orders.",
+      },
+      {
+        to: "/tables",
+        label: "Tables & QR",
+        icon: "tables",
+        description: "Floor layout, seating capacity, and table QR codes.",
       },
       {
         to: "/menu",
