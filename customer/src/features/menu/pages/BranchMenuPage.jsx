@@ -563,6 +563,7 @@ export default function BranchMenuPage() {
 
         <CartModal
           open={cartOpen}
+          qrToken={qrParams.token}
           cart={cart}
           activeOrder={activeOrder}
           savedProfile={savedProfile}

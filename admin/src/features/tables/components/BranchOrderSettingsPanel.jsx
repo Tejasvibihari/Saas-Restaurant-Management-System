@@ -56,6 +56,25 @@ export default function BranchOrderSettingsPanel({
   error,
   notice,
 }) {
+  const enabledModes =
+    Array.isArray(settings.paymentModes) && settings.paymentModes.length > 0
+      ? settings.paymentModes
+      : [settings.paymentMode || "pay_at_desk"];
+
+  const togglePaymentMode = (modeId) => {
+    const isSelected = enabledModes.includes(modeId);
+    if (isSelected && enabledModes.length === 1) {
+      return; // Keep at least one payment option enabled
+    }
+    const next = isSelected
+      ? enabledModes.filter((m) => m !== modeId)
+      : [...enabledModes, modeId];
+    onChange({
+      paymentModes: next,
+      paymentMode: next[0],
+    });
+  };
+
   const toggleRole = (eventKey, roleId) => {
     const current = settings.notifications?.[eventKey] ?? [];
     const next = current.includes(roleId)
@@ -98,35 +117,47 @@ export default function BranchOrderSettingsPanel({
         </label>
 
         <div className="flex flex-col gap-2">
+          <p className="text-[11px] font-medium text-secondary">
+            Select one or more payment methods customers can use:
+          </p>
           {PAYMENT_MODES.map((mode) => {
-            const active = settings.paymentMode === mode.id;
+            const active = enabledModes.includes(mode.id);
             return (
               <button
                 key={mode.id}
                 type="button"
-                onClick={() => onChange({ paymentMode: mode.id })}
+                onClick={() => togglePaymentMode(mode.id)}
                 className={cx(
-                  "rounded-2xl border p-3.5 text-left transition-colors",
+                  "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors",
                   active
                     ? "border-accent/60 bg-accent/10"
                     : "border-subtle bg-card-2/50 hover:bg-card-2",
                 )}
               >
-                <p
-                  className={cx(
-                    "text-xs font-bold",
-                    active ? "text-accent" : "text-primary",
-                  )}
-                >
-                  {mode.title}
-                </p>
-                <p className="mt-1 text-[11px] text-secondary">{mode.desc}</p>
+                <input
+                  type="checkbox"
+                  readOnly
+                  checked={active}
+                  tabIndex={-1}
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
+                />
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={cx(
+                      "text-xs font-bold",
+                      active ? "text-accent" : "text-primary",
+                    )}
+                  >
+                    {mode.title}
+                  </p>
+                  <p className="mt-1 text-[11px] text-secondary">{mode.desc}</p>
+                </div>
               </button>
             );
           })}
         </div>
 
-        {settings.paymentMode === "manual_upi" && (
+        {enabledModes.includes("manual_upi") && (
           <div className="grid gap-3 rounded-2xl border border-subtle bg-card-2/50 p-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-primary">

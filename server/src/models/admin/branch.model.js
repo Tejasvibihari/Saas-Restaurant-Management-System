@@ -136,6 +136,11 @@ const branchSchema = new Schema(
                 enum: ["pay_at_desk", "manual_upi", "razorpay"],
                 default: "pay_at_desk",
             },
+            paymentModes: {
+                type: [String],
+                enum: ["pay_at_desk", "manual_upi", "razorpay"],
+                default: ["pay_at_desk"],
+            },
             upiId: { type: String, trim: true, maxlength: 100, default: "" },
             upiMerchantName: { type: String, trim: true, maxlength: 100, default: "" },
             merchantPhone: { type: String, trim: true, maxlength: 20, default: "" },

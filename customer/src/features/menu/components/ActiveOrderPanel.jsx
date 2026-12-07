@@ -48,6 +48,7 @@ export default function ActiveOrderPanel({
   const { showToast } = useToast();
 
   const [selectedApp, setSelectedApp] = useState("gpay");
+  const [selectedMode, setSelectedMode] = useState("");
   const [paymentRef, setPaymentRef] = useState("");
   const [screenshotDataUrl, setScreenshotDataUrl] = useState("");
   const [submittingPay, setSubmittingPay] = useState(false);
@@ -56,7 +57,16 @@ export default function ActiveOrderPanel({
   if (!order) return null;
 
   const orderSettings = branch?.orderSettings ?? {};
-  const paymentMode = order.paymentMode || orderSettings.paymentMode || "pay_at_desk";
+  const enabledModes =
+    Array.isArray(orderSettings.paymentModes) && orderSettings.paymentModes.length > 0
+      ? orderSettings.paymentModes
+      : [order.paymentMode || orderSettings.paymentMode || "pay_at_desk"];
+  const paymentMode =
+    selectedMode && enabledModes.includes(selectedMode)
+      ? selectedMode
+      : enabledModes.includes(order.paymentMode)
+        ? order.paymentMode
+        : enabledModes[0];
   const currentStepIndex = Math.max(
     0,
     STATUS_STEPS.findIndex((s) => s.id === order.status),
@@ -268,23 +278,52 @@ export default function ActiveOrderPanel({
             </Button>
           }
         />
-      ) : paymentMode === "pay_at_desk" ? (
-        <Card>
-          <h3 className="text-sm font-bold">Pay at Counter / Desk</h3>
-          <p className="mt-1 text-xs opacity-75">
-            Enjoy your meal! Please pay ₹{order.totalAmount} at the manager or cashier
-            desk when you finish.
-          </p>
-        </Card>
-      ) : paymentMode === "razorpay" ? (
-        <Card>
-          <h3 className="text-sm font-bold">Online Payment (Razorpay)</h3>
-          <p className="mt-1 text-xs opacity-75">
-            Razorpay checkout is coming soon. Please pay at the desk for now.
-          </p>
-        </Card>
       ) : (
-        <Card className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
+          {enabledModes.length > 1 && order.paymentStatus !== "verification_pending" && (
+            <Card className="flex flex-col gap-2">
+              <p className="text-xs font-bold">Choose Payment Method</p>
+              <div className="flex flex-wrap gap-2">
+                {enabledModes.map((mode) => {
+                  const label =
+                    mode === "pay_at_desk"
+                      ? "Pay at Counter / Desk"
+                      : mode === "manual_upi"
+                        ? "Pay via UPI App"
+                        : "Online (Razorpay)";
+                  const active = paymentMode === mode;
+                  return (
+                    <Button
+                      key={mode}
+                      size="sm"
+                      variant={active ? "primary" : "outline"}
+                      onClick={() => setSelectedMode(mode)}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+
+          {paymentMode === "pay_at_desk" ? (
+            <Card>
+              <h3 className="text-sm font-bold">Pay at Counter / Desk</h3>
+              <p className="mt-1 text-xs opacity-75">
+                Enjoy your meal! Please pay ₹{order.totalAmount} at the manager or cashier
+                desk when you finish.
+              </p>
+            </Card>
+          ) : paymentMode === "razorpay" ? (
+            <Card>
+              <h3 className="text-sm font-bold">Online Payment (Razorpay)</h3>
+              <p className="mt-1 text-xs opacity-75">
+                Razorpay checkout is coming soon. Please choose another payment option.
+              </p>
+            </Card>
+          ) : (
+            <Card className="flex flex-col gap-4">
           <div>
             <h3 className="text-sm font-bold">Pay via UPI App</h3>
             <p className="mt-0.5 text-xs opacity-75">
@@ -379,6 +418,8 @@ export default function ActiveOrderPanel({
             </>
           )}
         </Card>
+          )}
+        </div>
       )}
     </div>
   );

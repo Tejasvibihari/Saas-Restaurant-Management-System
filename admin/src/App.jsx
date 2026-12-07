@@ -6,6 +6,7 @@ import {
   PublicOnlyRoute,
 } from "./features/auth/components/RouteGuards";
 import LoginPage from "./features/auth/pages/LoginPage";
+import CouponsPage from "./features/coupons/pages/CouponsPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import InventoryPage from "./features/inventory/pages/InventoryPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
@@ -32,6 +33,7 @@ const PAGE_ELEMENTS = {
   "/inventory": <InventoryPage />,
   "/staff": <StaffPage />,
   "/customers": <CustomersPage />,
+  "/coupons": <CouponsPage />,
   "/branch-settings": <BranchThemePage />,
   "/reports": <ReportsPage />,
   "/settings": <SettingsPage />,

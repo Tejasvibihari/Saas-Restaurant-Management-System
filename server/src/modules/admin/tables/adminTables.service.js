@@ -441,16 +441,34 @@ export async function updateBranchOrderSettings(
     const current = branch.orderSettings ?? {}
     const currentNotif = current.notifications ?? {}
 
-    const paymentMode = VALID_PAYMENT_MODES.includes(body.paymentMode)
-        ? body.paymentMode
-        : current.paymentMode || 'pay_at_desk'
+    const currentModes =
+        Array.isArray(current.paymentModes) && current.paymentModes.length > 0
+            ? current.paymentModes.filter((m) => VALID_PAYMENT_MODES.includes(m))
+            : [
+                  VALID_PAYMENT_MODES.includes(current.paymentMode)
+                      ? current.paymentMode
+                      : 'pay_at_desk',
+              ]
+
+    let paymentModes = currentModes
+    if (Array.isArray(body.paymentModes)) {
+        paymentModes = Array.from(
+            new Set(body.paymentModes.filter((m) => VALID_PAYMENT_MODES.includes(m))),
+        )
+        if (paymentModes.length === 0) {
+            throw new HttpError(400, 'Select at least one payment option.')
+        }
+    } else if (VALID_PAYMENT_MODES.includes(body.paymentMode)) {
+        paymentModes = [body.paymentMode]
+    }
+    const paymentMode = paymentModes[0]
 
     const upiId =
         body.upiId !== undefined
             ? String(body.upiId ?? '').trim().slice(0, 100)
             : current.upiId ?? ''
 
-    if (paymentMode === 'manual_upi' && !upiId) {
+    if (paymentModes.includes('manual_upi') && !upiId) {
         throw new HttpError(400, 'UPI ID is required when Manual UPI Payment is enabled.')
     }
 
@@ -460,6 +478,7 @@ export async function updateBranchOrderSettings(
                 ? Boolean(body.orderingEnabled)
                 : current.orderingEnabled !== false,
         paymentMode,
+        paymentModes,
         upiId,
         upiMerchantName:
             body.upiMerchantName !== undefined

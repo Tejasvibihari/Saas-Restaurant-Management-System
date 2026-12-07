@@ -10,6 +10,7 @@ import Spinner from "../../../components/ui/Spinner";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import apiClient, { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import useAuth from "../../auth/hooks/useAuth";
 
 function getOfferPrice(price, discount) {
   if (!discount?.enabled || !discount.value) return price;
@@ -38,6 +39,14 @@ function formatCurrency(val) {
 
 export default function TakeOrderPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canApplyDiscount =
+    user?.userType === "admin" ||
+    user?.userType === "branch_manager" ||
+    (!user?.userType && user?.role === "admin") ||
+    user?.role === "cashier" ||
+    (Array.isArray(user?.permissions) &&
+      (user.permissions.includes("*") || user.permissions.includes("billing.collect")));
 
   const [branchId, setBranchId] = useState("");
   const [context, setContext] = useState(null);
@@ -51,6 +60,8 @@ export default function TakeOrderPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerNote, setCustomerNote] = useState("");
+  const [discountType, setDiscountType] = useState("percentage");
+  const [discountValue, setDiscountValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
@@ -107,6 +118,13 @@ export default function TakeOrderPage() {
     () => cart.reduce((sum, entry) => sum + entry.unitPrice * entry.quantity, 0),
     [cart],
   );
+  const manualDiscountAmount = useMemo(() => {
+    const val = Number(discountValue) || 0;
+    if (!canApplyDiscount || val <= 0) return 0;
+    return discountType === "percentage"
+      ? Math.round((cartSubtotal * Math.min(100, val)) / 100)
+      : Math.min(cartSubtotal, val);
+  }, [canApplyDiscount, discountType, discountValue, cartSubtotal]);
 
   const openItemPicker = (item) => {
     const variants = Array.isArray(item.variants) ? item.variants : [];
@@ -223,6 +241,9 @@ export default function TakeOrderPage() {
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerNote: customerNote.trim(),
+        ...(canApplyDiscount && Number(discountValue) > 0
+          ? { discountType, discountValue: Number(discountValue) }
+          : {}),
         items: cart.map((c) => ({
           menuItemId: c.menuItemId,
           variantName: c.variantName,
@@ -603,12 +624,61 @@ export default function TakeOrderPage() {
               </div>
             )}
 
+            {canApplyDiscount && cart.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl border border-subtle bg-card-2 p-3 text-xs">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-secondary">
+                  Manual Discount (Optional)
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType("percentage")}
+                    className={cx(
+                      "flex-1 rounded-lg border px-2 py-1.5 font-semibold",
+                      discountType === "percentage"
+                        ? "border-accent bg-accent/15 text-accent"
+                        : "border-subtle bg-card text-secondary",
+                    )}
+                  >
+                    % Percent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiscountType("flat")}
+                    className={cx(
+                      "flex-1 rounded-lg border px-2 py-1.5 font-semibold",
+                      discountType === "flat"
+                        ? "border-accent bg-accent/15 text-accent"
+                        : "border-subtle bg-card text-secondary",
+                    )}
+                  >
+                    ₹ Flat
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  max={discountType === "percentage" ? "100" : undefined}
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(e.target.value)}
+                  placeholder={discountType === "percentage" ? "Discount %" : "Discount ₹"}
+                  className={cx(inputBase, inputState(false), "h-9 px-3 text-xs")}
+                />
+              </div>
+            )}
+
             {submitError && <p className="text-xs font-semibold text-error">{submitError}</p>}
 
             <div className="border-t border-subtle pt-3">
+              {manualDiscountAmount > 0 && (
+                <div className="mb-1 flex items-center justify-between text-xs font-semibold text-success">
+                  <span>Manual Discount</span>
+                  <span>-{formatCurrency(manualDiscountAmount)}</span>
+                </div>
+              )}
               <div className="mb-3 flex items-center justify-between text-sm font-bold text-primary">
                 <span>Items Subtotal</span>
-                <span>{formatCurrency(cartSubtotal)}</span>
+                <span>{formatCurrency(Math.max(0, cartSubtotal - manualDiscountAmount))}</span>
               </div>
               <Button
                 className="w-full"

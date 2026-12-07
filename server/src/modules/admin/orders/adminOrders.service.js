@@ -373,6 +373,7 @@ export async function createManualOrder(
     body = {},
     actorBranchId = null,
     actorName = 'Staff',
+    canApplyDiscount = false,
 ) {
     const branch = await resolveTargetBranch(adminId, body.branchId, actorBranchId)
     assertObjectId(body.tableId, 'tableId')
@@ -486,6 +487,21 @@ export async function createManualOrder(
         .select('operations')
         .lean()
 
+    let discountAmount = 0
+    let manualDiscountType = ''
+    let manualDiscountValue = 0
+    const rawDiscountVal = Number(body.discountValue) || 0
+    if (rawDiscountVal > 0) {
+        if (!canApplyDiscount) {
+            throw new HttpError(403, 'Only managers or cashiers can apply manual discounts.')
+        }
+        manualDiscountType = body.discountType === 'percentage' ? 'percentage' : 'flat'
+        if (manualDiscountType === 'percentage' && rawDiscountVal > 100) {
+            throw new HttpError(400, 'Percentage discount cannot exceed 100%.')
+        }
+        manualDiscountValue = rawDiscountVal
+    }
+
     let order = await Order.findOne({
         adminId,
         branchId: branch._id,
@@ -499,7 +515,18 @@ export async function createManualOrder(
     if (order) {
         order.items.push(...normalizedItems)
         const subtotal = order.items.reduce((sum, it) => sum + it.lineTotal, 0)
-        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting)
+        if (manualDiscountValue > 0) {
+            discountAmount =
+                manualDiscountType === 'percentage'
+                    ? Math.round((subtotal * manualDiscountValue) / 100)
+                    : Math.min(subtotal, manualDiscountValue)
+            order.manualDiscountType = manualDiscountType
+            order.manualDiscountValue = manualDiscountValue
+            order.manualDiscountBy = actorName
+        } else {
+            discountAmount = order.discountAmount || 0
+        }
+        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting, discountAmount)
         Object.assign(order, charges)
         if (customerName) order.customerName = customerName
         if (customerPhone) order.customerPhone = customerPhone
@@ -510,7 +537,13 @@ export async function createManualOrder(
     } else {
         const orderNumber = `ORD-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 90)}`
         const subtotal = normalizedItems.reduce((sum, it) => sum + it.lineTotal, 0)
-        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting)
+        if (manualDiscountValue > 0) {
+            discountAmount =
+                manualDiscountType === 'percentage'
+                    ? Math.round((subtotal * manualDiscountValue) / 100)
+                    : Math.min(subtotal, manualDiscountValue)
+        }
+        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting, discountAmount)
         order = await Order.create({
             adminId,
             branchId: branch._id,
@@ -523,6 +556,9 @@ export async function createManualOrder(
             customerPhone,
             customerNote: String(body.customerNote ?? '').trim().slice(0, 300),
             items: normalizedItems,
+            manualDiscountType,
+            manualDiscountValue,
+            manualDiscountBy: manualDiscountValue > 0 ? actorName : '',
             ...charges,
             status: 'placed',
             paymentMode: branch.orderSettings?.paymentMode || 'pay_at_desk',
@@ -555,6 +591,58 @@ export async function createManualOrder(
         orderNumber: order.orderNumber,
         items: normalizedItems,
     }).catch(() => {})
+
+    return {
+        ...order.toObject(),
+        id: String(order._id),
+        branchId: String(order.branchId),
+        tableId: String(order.tableId),
+    }
+}
+
+export async function applyManualDiscount(
+    adminId,
+    orderId,
+    body = {},
+    actorBranchId = null,
+    actorName = 'Manager',
+) {
+    assertObjectId(orderId, 'orderId')
+    const order = await Order.findOne({
+        _id: orderId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
+    if (!order) throw new HttpError(404, 'Order not found.')
+    if (order.sessionClosed || order.status === 'completed' || order.status === 'cancelled') {
+        throw new HttpError(400, 'Cannot apply discount to a closed or cancelled order.')
+    }
+
+    const discountType = body.discountType === 'percentage' ? 'percentage' : 'flat'
+    const discountValue = Number(body.discountValue) || 0
+    if (discountValue < 0) {
+        throw new HttpError(400, 'Discount value cannot be negative.')
+    }
+    if (discountType === 'percentage' && discountValue > 100) {
+        throw new HttpError(400, 'Percentage discount cannot exceed 100%.')
+    }
+
+    const subtotal = order.items.reduce((sum, it) => sum + it.lineTotal, 0)
+    const discountAmount =
+        discountValue === 0
+            ? 0
+            : discountType === 'percentage'
+              ? Math.round((subtotal * discountValue) / 100)
+              : Math.min(subtotal, discountValue)
+
+    const adminSetting = await AdminSetting.findOne({ adminId }).select('operations').lean()
+    const charges = computeOrderCharges(subtotal, order.orderType, adminSetting, discountAmount)
+    Object.assign(order, charges)
+    order.manualDiscountType = discountValue > 0 ? discountType : ''
+    order.manualDiscountValue = discountValue > 0 ? discountValue : 0
+    order.manualDiscountBy = discountValue > 0 ? actorName : ''
+
+    await order.save()
 
     return {
         ...order.toObject(),

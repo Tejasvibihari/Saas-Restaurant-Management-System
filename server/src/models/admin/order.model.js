@@ -81,6 +81,11 @@ const orderSchema = new Schema(
 
         items: { type: [orderItemSchema], default: [] },
         subtotal: { type: Number, required: true, min: 0, default: 0 },
+        couponCode: { type: String, trim: true, uppercase: true, default: '' },
+        discountAmount: { type: Number, min: 0, default: 0 },
+        manualDiscountType: { type: String, enum: ['', 'percentage', 'flat'], default: '' },
+        manualDiscountValue: { type: Number, min: 0, default: 0 },
+        manualDiscountBy: { type: String, trim: true, default: '' },
         taxRate: { type: Number, min: 0, default: 0 },
         taxInclusive: { type: Boolean, default: false },
         taxAmount: { type: Number, min: 0, default: 0 },

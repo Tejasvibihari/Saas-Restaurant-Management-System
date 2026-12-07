@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import bcrypt from 'bcrypt'
 import {
     razorpayKeyId,
     razorpayKeySecret,
@@ -11,6 +12,7 @@ import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
+import { DEFAULT_STAFF_PIN } from '../staff/adminStaff.service.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -196,10 +198,12 @@ export async function saveManagerStep(admin, body = {}) {
             branchId: branch._id,
         })
 
+        const pinHash = await bcrypt.hash(DEFAULT_STAFF_PIN, 12)
         if (manager) {
             manager.name = managerName
             manager.email = idType === 'email' ? normalizedValue : undefined
             manager.phone = idType === 'phone' ? normalizedValue : undefined
+            manager.pinHash = manager.pinHash || pinHash
             manager.inviteStatus = 'pending'
             manager.inviteTokenHash = inviteTokenHash
             manager.inviteExpiresAt = inviteExpiresAt
@@ -211,6 +215,7 @@ export async function saveManagerStep(admin, body = {}) {
                 branchId: branch._id,
                 name: managerName,
                 [idType]: normalizedValue,
+                pinHash,
                 inviteStatus: 'pending',
                 inviteTokenHash,
                 inviteExpiresAt,

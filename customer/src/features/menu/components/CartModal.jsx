@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import Button from "../../../components/ui/Button";
 import Modal from "../../../components/ui/Modal";
+import apiClient from "../../../lib/apiClient";
 
 export default function CartModal({
   open,
+  qrToken,
   cart,
   activeOrder,
   savedProfile,
@@ -18,6 +20,11 @@ export default function CartModal({
   const [customerName, setCustomerName] = useState(savedProfile?.name || "");
   const [customerPhone, setCustomerPhone] = useState(savedProfile?.phone || "");
   const [customerNote, setCustomerNote] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -42,6 +49,40 @@ export default function CartModal({
   ]);
 
   const total = cart.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  const finalEstimate = Math.max(0, total - couponDiscount);
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError("Enter a coupon code.");
+      return;
+    }
+    setCouponError("");
+    setCouponBusy(true);
+    try {
+      const res = await apiClient.post("/api/v1/public/orders/validate-coupon", {
+        qrToken,
+        code,
+        subtotal: total,
+        customerPhone: customerPhone.replace(/\D/g, ""),
+      });
+      setAppliedCoupon(res?.coupon ?? { code });
+      setCouponDiscount(Number(res?.discountAmount) || 0);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponDiscount(0);
+      setCouponError(err?.message || "Invalid coupon code.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponDiscount(0);
+    setCouponInput("");
+    setCouponError("");
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -75,6 +116,7 @@ export default function CartModal({
         customerName: cleanName,
         customerPhone: cleanPhone,
         customerNote: customerNote.trim(),
+        ...(appliedCoupon?.code ? { couponCode: appliedCoupon.code } : {}),
       });
       onClose?.();
     } catch (err) {
@@ -203,6 +245,49 @@ export default function CartModal({
             />
           </div>
 
+          <div className="flex flex-col gap-2 rounded-2xl border border-black/10 p-3">
+            <p className="text-[11px] font-semibold opacity-80">Have a Coupon?</p>
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700">
+                <span className="font-bold">
+                  {appliedCoupon.code} applied · You save ₹{couponDiscount}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="font-semibold underline"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => {
+                    setCouponInput(e.target.value.toUpperCase());
+                    setCouponError("");
+                  }}
+                  placeholder="Enter code (e.g. SAVE20)"
+                  className="h-9 flex-1 rounded-xl border border-black/15 bg-transparent px-3 font-mono text-xs uppercase outline-none"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={couponBusy}
+                  onClick={handleApplyCoupon}
+                >
+                  Apply
+                </Button>
+              </div>
+            )}
+            {couponError && (
+              <p className="text-[11px] font-medium text-red-600">{couponError}</p>
+            )}
+          </div>
+
           {requiresLocation && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/10 bg-black/[0.03] px-3.5 py-2.5 text-xs">
               <div className="min-w-0 flex-1">
@@ -240,12 +325,14 @@ export default function CartModal({
 
           <div className="flex items-center justify-between border-t border-black/10 pt-3">
             <div>
-              <p className="text-[11px] opacity-70">Cart Total</p>
+              <p className="text-[11px] opacity-70">
+                {couponDiscount > 0 ? `Subtotal ₹${total} · Discount -₹${couponDiscount}` : "Cart Total"}
+              </p>
               <p
                 className="text-lg font-extrabold"
                 style={{ color: "var(--cust-primary)" }}
               >
-                ₹{total}
+                ₹{finalEstimate}
               </p>
             </div>
             <div className="flex gap-2">

@@ -9,6 +9,7 @@ import StatusBadge from "../../../components/ui/StatusBadge";
 import useConfirm from "../../../hooks/useConfirm";
 import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import useAuth from "../../auth/hooks/useAuth";
 import useTables from "../../tables/hooks/useTables";
 import ThermalInvoiceModal from "../components/ThermalInvoiceModal";
 
@@ -28,8 +29,17 @@ const NEXT_STATUS = {
 
 export default function OrdersPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const confirm = useConfirm();
   const { branches, branch, selectBranch } = useTables();
+
+  const canApplyDiscount =
+    user?.userType === "admin" ||
+    user?.userType === "branch_manager" ||
+    (!user?.userType && user?.role === "admin") ||
+    user?.role === "cashier" ||
+    (Array.isArray(user?.permissions) &&
+      (user.permissions.includes("*") || user.permissions.includes("billing.collect")));
 
   const [statusFilter, setStatusFilter] = useState("active");
   const [orders, setOrders] = useState([]);
@@ -38,6 +48,10 @@ export default function OrdersPage() {
   const [busyId, setBusyId] = useState(null);
   const [previewScreenshot, setPreviewScreenshot] = useState(null);
   const [invoiceOrder, setInvoiceOrder] = useState(null);
+  const [discountOrder, setDiscountOrder] = useState(null);
+  const [discountType, setDiscountType] = useState("percentage");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountError, setDiscountError] = useState("");
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
 
   useEffect(() => {
@@ -117,6 +131,42 @@ export default function OrdersPage() {
       confirmLabel: "Cancel Order",
       onConfirm: () => handleStatusChange(order, "cancelled"),
     });
+  };
+
+  const openDiscountModal = (order) => {
+    setDiscountOrder(order);
+    setDiscountType(order.manualDiscountType || "percentage");
+    setDiscountValue(
+      order.manualDiscountValue > 0 ? String(order.manualDiscountValue) : "",
+    );
+    setDiscountError("");
+  };
+
+  const handleApplyDiscount = async (e) => {
+    e.preventDefault();
+    if (!discountOrder) return;
+    setBusyId(discountOrder.id);
+    setDiscountError("");
+    try {
+      const data = await apiClient.patch(
+        `/api/v1/admin/orders/${discountOrder.id}/discount`,
+        {
+          discountType,
+          discountValue: Number(discountValue) || 0,
+        },
+      );
+      if (data?.order) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === discountOrder.id ? data.order : o)),
+        );
+      }
+      setDiscountOrder(null);
+      loadOrders();
+    } catch (err) {
+      setDiscountError(err?.message || "Couldn't apply discount.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -264,7 +314,8 @@ export default function OrdersPage() {
                       <span className="font-bold text-primary">₹{it.lineTotal}</span>
                     </div>
                   ))}
-                  {(order.taxAmount > 0 ||
+                  {(order.discountAmount > 0 ||
+                    order.taxAmount > 0 ||
                     order.serviceChargeAmount > 0 ||
                     order.deliveryCharge > 0) && (
                     <div className="mt-1 space-y-0.5 border-t border-subtle pt-1.5 text-[11px] text-secondary">
@@ -272,6 +323,19 @@ export default function OrdersPage() {
                         <span>Subtotal</span>
                         <span>₹{order.subtotal}</span>
                       </div>
+                      {order.discountAmount > 0 && (
+                        <div className="flex justify-between font-semibold text-success">
+                          <span>
+                            Discount
+                            {order.couponCode
+                              ? ` (${order.couponCode})`
+                              : order.manualDiscountType === "percentage"
+                                ? ` (${order.manualDiscountValue}%)`
+                                : ""}
+                          </span>
+                          <span>-₹{order.discountAmount}</span>
+                        </div>
+                      )}
                       {order.taxAmount > 0 && (
                         <div className="flex justify-between">
                           <span>
@@ -354,6 +418,17 @@ export default function OrdersPage() {
                           {nextAction.label}
                         </Button>
                       )}
+                      {canApplyDiscount &&
+                        order.status !== "cancelled" &&
+                        order.status !== "completed" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => openDiscountModal(order)}
+                          >
+                            {order.discountAmount > 0 ? "Edit Discount" : "Discount"}
+                          </Button>
+                        )}
                       {order.status !== "cancelled" && order.status !== "completed" && (
                         <Button
                           size="sm"
@@ -405,6 +480,71 @@ export default function OrdersPage() {
         order={invoiceOrder}
         onClose={() => setInvoiceOrder(null)}
       />
+
+      {discountOrder && (
+        <Modal
+          open={Boolean(discountOrder)}
+          onClose={() => setDiscountOrder(null)}
+          size="sm"
+          title={`Apply Discount — ${discountOrder.orderNumber}`}
+        >
+          <form onSubmit={handleApplyDiscount} className="flex flex-col gap-3.5 p-5 text-xs">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDiscountType("percentage")}
+                className={cx(
+                  "flex-1 rounded-xl border px-3 py-2 font-semibold",
+                  discountType === "percentage"
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-subtle bg-card-2 text-secondary",
+                )}
+              >
+                Percentage (%)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiscountType("flat")}
+                className={cx(
+                  "flex-1 rounded-xl border px-3 py-2 font-semibold",
+                  discountType === "flat"
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-subtle bg-card-2 text-secondary",
+                )}
+              >
+                Flat Amount (₹)
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-primary">
+                {discountType === "percentage" ? "Percentage (%)" : "Amount (₹)"}
+              </label>
+              <input
+                type="number"
+                min="0"
+                max={discountType === "percentage" ? "100" : undefined}
+                step="any"
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value)}
+                placeholder="0 (leave 0 to remove discount)"
+                className="h-10 w-full rounded-xl border border-subtle bg-card-2 px-3 text-xs text-primary outline-none focus:border-accent"
+              />
+            </div>
+
+            {discountError && <p className="font-semibold text-error">{discountError}</p>}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setDiscountOrder(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" loading={busyId === discountOrder.id}>
+                Apply Discount
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }

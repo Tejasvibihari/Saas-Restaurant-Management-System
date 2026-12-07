@@ -8,6 +8,10 @@ import SuperSetting from '../../models/superAdmin/superSetting.model.js'
 import { computeOrderCharges } from '../../services/billing.service.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
+import {
+    recordCouponRedemption,
+    validateAndComputeCoupon,
+} from '../admin/coupons/adminCoupons.service.js'
 import { emitOrderNotification } from '../admin/notifications/adminNotifications.service.js'
 import { deductInventoryForOrder } from '../admin/inventory/adminInventory.service.js'
 
@@ -298,7 +302,31 @@ router.post('/', async (request, response) => {
     if (order) {
         order.items.push(...normalizedItems)
         const subtotal = order.items.reduce((sum, it) => sum + it.lineTotal, 0)
-        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting)
+        const activeCouponCode =
+            typeof body.couponCode === 'string' && body.couponCode.trim()
+                ? body.couponCode.trim()
+                : order.couponCode
+        let discountAmount = 0
+        let appliedCoupon = null
+        if (activeCouponCode) {
+            try {
+                const validated = await validateAndComputeCoupon({
+                    adminId: branch.adminId,
+                    branchId: branch._id,
+                    code: activeCouponCode,
+                    subtotal,
+                    customerPhone: customerPhone || order.customerPhone,
+                })
+                discountAmount = validated.discountAmount
+                appliedCoupon = validated
+                order.couponCode = validated.summary.code
+            } catch (err) {
+                if (typeof body.couponCode === 'string' && body.couponCode.trim()) {
+                    throw err
+                }
+            }
+        }
+        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting, discountAmount)
         Object.assign(order, charges)
         if (customerName) order.customerName = customerName
         if (customerPhone) order.customerPhone = customerPhone
@@ -306,10 +334,33 @@ router.post('/', async (request, response) => {
             order.customerNote = String(body.customerNote).trim().slice(0, 300)
         }
         await order.save()
+        if (appliedCoupon && typeof body.couponCode === 'string' && body.couponCode.trim()) {
+            await recordCouponRedemption({
+                couponId: appliedCoupon.coupon._id,
+                orderId: order._id,
+                orderNumber: order.orderNumber,
+                customerName: order.customerName,
+                customerPhone: order.customerPhone,
+                discountAmount,
+                orderTotal: order.totalAmount,
+            })
+        }
     } else {
         const orderNumber = `ORD-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 90)}`
         const subtotal = normalizedItems.reduce((sum, it) => sum + it.lineTotal, 0)
-        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting)
+        let discountAmount = 0
+        let appliedCoupon = null
+        if (typeof body.couponCode === 'string' && body.couponCode.trim()) {
+            appliedCoupon = await validateAndComputeCoupon({
+                adminId: branch.adminId,
+                branchId: branch._id,
+                code: body.couponCode,
+                subtotal,
+                customerPhone,
+            })
+            discountAmount = appliedCoupon.discountAmount
+        }
+        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting, discountAmount)
         order = await Order.create({
             adminId: branch.adminId,
             branchId: branch._id,
@@ -322,11 +373,32 @@ router.post('/', async (request, response) => {
             customerPhone,
             customerNote: String(body.customerNote ?? '').trim().slice(0, 300),
             items: normalizedItems,
+            couponCode: appliedCoupon ? appliedCoupon.summary.code : '',
             ...charges,
             status: 'placed',
-            paymentMode: branch.orderSettings?.paymentMode || 'pay_at_desk',
+            paymentMode: (() => {
+                const enabledModes =
+                    Array.isArray(branch.orderSettings?.paymentModes) &&
+                    branch.orderSettings.paymentModes.length > 0
+                        ? branch.orderSettings.paymentModes
+                        : [branch.orderSettings?.paymentMode || 'pay_at_desk']
+                return enabledModes.includes(body.paymentMode)
+                    ? body.paymentMode
+                    : enabledModes[0]
+            })(),
             paymentStatus: 'unpaid',
         })
+        if (appliedCoupon) {
+            await recordCouponRedemption({
+                couponId: appliedCoupon.coupon._id,
+                orderId: order._id,
+                orderNumber: order.orderNumber,
+                customerName: order.customerName,
+                customerPhone: order.customerPhone,
+                discountAmount,
+                orderTotal: order.totalAmount,
+            })
+        }
     }
 
     const tableLabel =
@@ -432,6 +504,33 @@ router.post('/:orderId/cancel', async (request, response) => {
     })
 
     response.json({ order: serializeOrder(order) })
+})
+
+/** POST /api/v1/public/orders/validate-coupon */
+router.post('/validate-coupon', async (request, response) => {
+    const body = request.body ?? {}
+    const qrToken = String(body.qrToken ?? '').trim()
+    if (!qrToken) {
+        throw new HttpError(400, 'Valid table qrToken is required.')
+    }
+    const table = await Table.findOne({ qrToken }).lean()
+    if (!table) throw new HttpError(404, 'Table QR not found.')
+
+    const branch = await Branch.findById(table.branchId).lean()
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+
+    const result = await validateAndComputeCoupon({
+        adminId: branch.adminId,
+        branchId: branch._id,
+        code: body.code,
+        subtotal: body.subtotal,
+        customerPhone: body.customerPhone,
+    })
+
+    response.json({
+        coupon: result.summary,
+        discountAmount: result.discountAmount,
+    })
 })
 
 export default router

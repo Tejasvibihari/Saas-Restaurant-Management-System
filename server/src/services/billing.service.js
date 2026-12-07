@@ -5,20 +5,22 @@ function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100
 }
 
-export function computeOrderCharges(subtotal, orderType, adminSetting) {
+export function computeOrderCharges(subtotal, orderType, adminSetting, discountAmount = 0) {
     const ops = adminSetting?.operations ?? {}
     const sub = round2(subtotal)
+    const discount = Math.min(sub, Math.max(0, round2(discountAmount)))
+    const discountedSub = Math.max(0, round2(sub - discount))
     const taxRate = Math.max(0, Number(ops.defaultTaxRate) || 0)
     const taxInclusive = Boolean(ops.taxInclusivePricing)
     const serviceChargePercent = Math.max(0, Number(ops.serviceChargePercent) || 0)
 
-    const serviceChargeAmount = round2(sub * (serviceChargePercent / 100))
+    const serviceChargeAmount = round2(discountedSub * (serviceChargePercent / 100))
 
     let taxAmount = 0
     if (taxRate > 0) {
         taxAmount = taxInclusive
-            ? round2(sub - sub / (1 + taxRate / 100))
-            : round2(sub * (taxRate / 100))
+            ? round2(discountedSub - discountedSub / (1 + taxRate / 100))
+            : round2(discountedSub * (taxRate / 100))
     }
 
     let deliveryCharge = 0
@@ -31,11 +33,12 @@ export function computeOrderCharges(subtotal, orderType, adminSetting) {
     }
 
     const totalAmount = round2(
-        sub + (taxInclusive ? 0 : taxAmount) + serviceChargeAmount + deliveryCharge,
+        discountedSub + (taxInclusive ? 0 : taxAmount) + serviceChargeAmount + deliveryCharge,
     )
 
     return {
         subtotal: sub,
+        discountAmount: discount,
         taxRate,
         taxInclusive,
         taxAmount,

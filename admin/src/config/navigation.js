@@ -72,6 +72,12 @@ export const NAV_GROUPS = [
         description: "Customer names, mobile numbers, and order counts.",
       },
       {
+        to: "/coupons",
+        label: "Coupons",
+        icon: "reports",
+        description: "Promo codes, discount limits, and redemption tracking.",
+      },
+      {
         to: "/branch-settings",
         label: "Branch Settings",
         icon: "palette",

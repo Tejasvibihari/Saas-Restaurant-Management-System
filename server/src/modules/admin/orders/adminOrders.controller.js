@@ -59,12 +59,31 @@ export async function getPosContext(request, response) {
     response.json(context)
 }
 
+function canApplyDiscount(request) {
+    if (request.userType === 'admin' || request.userType === 'branch_manager') return true
+    if (request.authUser?.role === 'cashier') return true
+    const perms = Array.isArray(request.permissions) ? request.permissions : []
+    return perms.includes('*') || perms.includes('billing.collect')
+}
+
 export async function createManualOrder(request, response) {
     const order = await orderService.createManualOrder(
         request.admin._id,
         request.body ?? {},
         getActorBranchId(request),
         getActorName(request),
+        canApplyDiscount(request),
     )
     response.status(201).json({ order })
+}
+
+export async function applyDiscount(request, response) {
+    const order = await orderService.applyManualDiscount(
+        request.admin._id,
+        request.params.id,
+        request.body ?? {},
+        getActorBranchId(request),
+        getActorName(request),
+    )
+    response.json({ order })
 }

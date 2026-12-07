@@ -212,9 +212,14 @@ function areSplashesEqual(a, b) {
 function normalizeOrderSettings(raw) {
   const src = raw ?? {};
   const notif = src.notifications ?? {};
+  const paymentModes =
+    Array.isArray(src.paymentModes) && src.paymentModes.length > 0
+      ? src.paymentModes
+      : [src.paymentMode || "pay_at_desk"];
   return {
     orderingEnabled: src.orderingEnabled !== false,
-    paymentMode: src.paymentMode || "pay_at_desk",
+    paymentMode: paymentModes[0],
+    paymentModes,
     upiId: src.upiId ?? "",
     upiMerchantName: src.upiMerchantName ?? "",
     merchantPhone: src.merchantPhone ?? "",

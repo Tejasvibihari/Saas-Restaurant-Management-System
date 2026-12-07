@@ -9,6 +9,8 @@ import Spinner from "../../../components/ui/Spinner";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import useAuth from "../../auth/hooks/useAuth";
+import { canAccessPath } from "../../auth/permissions";
 
 function formatCurrency(val) {
   const n = Number(val) || 0;
@@ -24,6 +26,8 @@ const ORDER_STATUS_TONE = {
 
 export default function TableStatusPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canTakeOrder = canAccessPath(user, "/take-order");
   const [branchId, setBranchId] = useState("");
   const [context, setContext] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -97,9 +101,11 @@ export default function TableStatusPage() {
             <Button variant="secondary" size="sm" onClick={() => loadTables()}>
               Refresh
             </Button>
-            <Button size="sm" onClick={() => navigate("/take-order")}>
-              + Take Order
-            </Button>
+            {canTakeOrder && (
+              <Button size="sm" onClick={() => navigate("/take-order")}>
+                + Take Order
+              </Button>
+            )}
           </div>
         }
       />
@@ -211,8 +217,12 @@ export default function TableStatusPage() {
                   <button
                     key={table.id}
                     type="button"
-                    onClick={() => navigate("/take-order")}
-                    className="flex flex-col items-start gap-1.5 rounded-2xl border border-subtle bg-card-2 p-4 text-left transition-all hover:border-accent hover:bg-elevated"
+                    disabled={!canTakeOrder}
+                    onClick={() => canTakeOrder && navigate("/take-order")}
+                    className={cx(
+                      "flex flex-col items-start gap-1.5 rounded-2xl border border-subtle bg-card-2 p-4 text-left transition-all",
+                      canTakeOrder ? "hover:border-accent hover:bg-elevated" : "cursor-default",
+                    )}
                   >
                     <div className="flex w-full items-center justify-between">
                       <span className="text-base font-bold text-primary">
@@ -223,9 +233,11 @@ export default function TableStatusPage() {
                     <p className="text-xs text-secondary">
                       {table.area} · {table.capacity} seats
                     </p>
-                    <span className="mt-1 text-[11px] font-semibold text-accent">
-                      + Take order →
-                    </span>
+                    {canTakeOrder && (
+                      <span className="mt-1 text-[11px] font-semibold text-accent">
+                        + Take order →
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -320,15 +332,17 @@ export default function TableStatusPage() {
               >
                 Open in Orders
               </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setSelectedTable(null);
-                  navigate("/take-order");
-                }}
-              >
-                + Add More Items
-              </Button>
+              {canTakeOrder && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setSelectedTable(null);
+                    navigate("/take-order");
+                  }}
+                >
+                  + Add More Items
+                </Button>
+              )}
             </div>
           </div>
         </Modal>

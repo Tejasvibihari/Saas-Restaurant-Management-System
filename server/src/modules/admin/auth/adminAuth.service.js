@@ -441,15 +441,15 @@ export async function authenticateStaffOrManager({ phone, pin }) {
         throw new HttpError(400, 'Enter your 6-digit login PIN.')
     }
 
-    // Check BranchStaff first, then BranchManager
+    // Check BranchManager and BranchStaff (if a phone exists in both, allow whichever matches the active account + PIN)
     const staff = await BranchStaff.findOne(phoneQuery).select('+pinHash')
-    if (staff) {
-        if (staff.status === 'suspended' || staff.status === 'inactive') {
-            throw new HttpError(403, 'Your staff account is inactive or suspended.')
-        }
-        if (!staff.pinHash || !(await bcrypt.compare(cleanedPin, staff.pinHash))) {
-            throw new HttpError(401, 'Invalid mobile number or PIN.')
-        }
+    if (
+        staff &&
+        staff.status !== 'suspended' &&
+        staff.status !== 'inactive' &&
+        staff.pinHash &&
+        (await bcrypt.compare(cleanedPin, staff.pinHash))
+    ) {
         staff.lastLoginAt = new Date()
         await staff.save()
 
@@ -505,6 +505,10 @@ export async function authenticateStaffOrManager({ phone, pin }) {
             },
             token,
         }
+    }
+
+    if (staff && (staff.status === 'suspended' || staff.status === 'inactive')) {
+        throw new HttpError(403, 'Your staff account is inactive or suspended.')
     }
 
     throw new HttpError(401, 'Invalid mobile number or PIN.')
