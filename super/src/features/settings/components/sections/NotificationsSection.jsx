@@ -46,7 +46,15 @@ export default function NotificationsSection({ form, changes, className }) {
       </div>
 
       <div className="space-y-3 border-t border-subtle pt-4">
-        <SubHeading>SMTP Configuration</SubHeading>
+        <SubHeading>SMTP Configuration (Auth, OTP &amp; Verification Only)</SubHeading>
+        <p className="text-xs text-secondary">
+          Used strictly for Admin email verification, signup OTP, password reset, and staff PIN reset emails.
+        </p>
+        <SwitchField
+          form={form}
+          path="notifications.smtp.secure"
+          label="Use SSL/TLS (Port 465)"
+        />
         <FieldGrid>
           <TextField
             form={form}

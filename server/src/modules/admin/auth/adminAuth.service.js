@@ -15,6 +15,7 @@ import SignupOtp from '../../../models/admin/signupOtp.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { HttpError } from '../../../utils/http.js'
+import { sendAuthOtpEmail } from '../../../services/notificationDispatch.service.js'
 import { getAdminSettings } from '../settings/adminSettings.service.js'
 
 const SALT_ROUNDS = 12
@@ -185,6 +186,26 @@ export async function authenticateAdmin({ email, password }) {
 
     admin.failedLoginAttempts = 0
     admin.lockUntil = null
+
+    if (!admin.emailVerified) {
+        const { sent } = await issueEmailOtp({
+            purpose: 'email_verify',
+            email: admin.email,
+            subject: 'Verify your email address',
+            heading: 'Email Verification Code',
+        })
+        await admin.save()
+        const err = new HttpError(
+            403,
+            sent
+                ? 'Please verify your email address. We sent a 6-digit verification code to your email.'
+                : 'Please verify your email address before signing in.',
+        )
+        err.code = 'EMAIL_NOT_VERIFIED'
+        err.email = admin.email
+        throw err
+    }
+
     admin.lastLoginAt = new Date()
     admin.lastLoginProvider = 'local'
     await admin.save()
@@ -541,6 +562,294 @@ function hashOtp(code) {
     return crypto.createHash('sha256').update(String(code)).digest('hex')
 }
 
+async function issueEmailOtp({ purpose, email, subject, heading }) {
+    const normalizedEmail = validateEmail(email)
+    const code = String(crypto.randomInt(100000, 1000000))
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000)
+
+    await SignupOtp.findOneAndUpdate(
+        { purpose, type: 'email', value: normalizedEmail },
+        {
+            $set: {
+                purpose,
+                codeHash: hashOtp(code),
+                attempts: 0,
+                verifiedAt: null,
+                expiresAt,
+            },
+        },
+        { upsert: true, new: true },
+    )
+
+    let sent = false
+    try {
+        sent = await sendAuthOtpEmail({
+            to: normalizedEmail,
+            subject,
+            text: `${heading}\n\nYour 6-digit verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not request this, please ignore this email.`,
+            html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:12px"><h2 style="margin:0 0 12px;color:#111827">${heading}</h2><p style="color:#4b5563;font-size:14px">Use the 6-digit code below to continue. It expires in 10 minutes.</p><div style="margin:20px 0;padding:14px;background:#f3f4f6;border-radius:8px;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#111827">${code}</div><p style="color:#6b7280;font-size:12px">If you did not request this code, you can safely ignore this email.</p></div>`,
+        })
+    } catch {
+        sent = false
+    }
+
+    if (process.env.NODE_ENV !== 'production') {
+        console.info(`[Admin Auth OTP:${purpose}] email=${normalizedEmail} code=${code} smtpSent=${sent}`)
+    }
+
+    return { sent, email: normalizedEmail }
+}
+
+async function verifyScopedOtp({ purpose, type, value, code }) {
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
+        throw new HttpError(400, 'Enter the 6-digit verification code.')
+    }
+    const record = await SignupOtp.findOne({ purpose, type, value })
+    if (!record || record.expiresAt <= new Date()) {
+        throw new HttpError(400, 'Verification code has expired. Request a new one.')
+    }
+    if (record.attempts >= 5) {
+        throw new HttpError(429, 'Too many incorrect attempts. Request a new code.')
+    }
+    const expected = Buffer.from(record.codeHash, 'hex')
+    const candidate = Buffer.from(hashOtp(code.trim()), 'hex')
+    const matches =
+        expected.length === candidate.length &&
+        crypto.timingSafeEqual(expected, candidate)
+    if (!matches) {
+        record.attempts += 1
+        await record.save()
+        throw new HttpError(400, 'That code is incorrect. Please try again.')
+    }
+    return record
+}
+
+export async function verifyLoginEmailOtp({ email, code }) {
+    ensureJwtSecret()
+    const normalizedEmail = validateEmail(email)
+    const record = await verifyScopedOtp({
+        purpose: 'email_verify',
+        type: 'email',
+        value: normalizedEmail,
+        code,
+    })
+
+    const admin = await Admin.findOne({ email: normalizedEmail })
+    if (!admin) throw new HttpError(404, 'Account not found.')
+    if (admin.status === 'suspended') {
+        throw new HttpError(403, 'Your account has been suspended.')
+    }
+
+    admin.emailVerified = true
+    admin.failedLoginAttempts = 0
+    admin.lockUntil = null
+    admin.lastLoginAt = new Date()
+    admin.lastLoginProvider = 'local'
+    await Promise.all([admin.save(), SignupOtp.deleteOne({ _id: record._id })])
+
+    return { admin, token: createToken(admin) }
+}
+
+export async function resendLoginEmailOtp({ email }) {
+    const normalizedEmail = validateEmail(email)
+    const admin = await Admin.findOne({ email: normalizedEmail }).select('emailVerified status')
+    if (!admin || admin.status === 'suspended' || admin.emailVerified) {
+        return { resendInSeconds: 30 }
+    }
+    await issueEmailOtp({
+        purpose: 'email_verify',
+        email: normalizedEmail,
+        subject: 'Verify your email address',
+        heading: 'Email Verification Code',
+    })
+    return { resendInSeconds: 30 }
+}
+
+export async function requestPasswordReset({ email }) {
+    const normalizedEmail = validateEmail(email)
+    const admin = await Admin.findOne({ email: normalizedEmail }).select('status')
+    if (admin && admin.status !== 'suspended') {
+        await issueEmailOtp({
+            purpose: 'password_reset',
+            email: normalizedEmail,
+            subject: 'Reset your password',
+            heading: 'Password Reset Code',
+        })
+    }
+    return {
+        message: 'If an account exists for that email, a 6-digit reset code has been sent.',
+        resendInSeconds: 30,
+    }
+}
+
+export async function resetPasswordWithOtp({ email, code, newPassword }) {
+    ensureJwtSecret()
+    const normalizedEmail = validateEmail(email)
+    const validPassword = validatePassword(newPassword)
+    const record = await verifyScopedOtp({
+        purpose: 'password_reset',
+        type: 'email',
+        value: normalizedEmail,
+        code,
+    })
+
+    const admin = await Admin.findOne({ email: normalizedEmail }).select(
+        '+passwordHash +failedLoginAttempts +lockUntil',
+    )
+    if (!admin) throw new HttpError(404, 'Account not found.')
+    if (admin.status === 'suspended') {
+        throw new HttpError(403, 'Your account has been suspended.')
+    }
+
+    admin.passwordHash = await bcrypt.hash(validPassword, SALT_ROUNDS)
+    if (!admin.authProviders.includes('local')) {
+        admin.authProviders.push('local')
+    }
+    admin.emailVerified = true
+    admin.failedLoginAttempts = 0
+    admin.lockUntil = null
+    await Promise.all([admin.save(), SignupOtp.deleteOne({ _id: record._id })])
+
+    return { message: 'Password reset successfully. You can now sign in.' }
+}
+
+export async function changeOwnPin(request, { currentPin, newPin } = {}) {
+    if (request.userType !== 'staff' && request.userType !== 'branch_manager') {
+        throw new HttpError(403, 'Only staff and branch managers have a login PIN.')
+    }
+    const cur = typeof currentPin === 'string' ? currentPin.trim() : ''
+    const next = typeof newPin === 'string' ? newPin.trim() : ''
+    if (!/^\d{6}$/.test(cur)) {
+        throw new HttpError(400, 'Enter your current 6-digit PIN.')
+    }
+    if (!/^\d{6}$/.test(next)) {
+        throw new HttpError(400, 'New PIN must be exactly 6 digits.')
+    }
+
+    const Model = request.userType === 'branch_manager' ? BranchManager : BranchStaff
+    const account = await Model.findById(request.authUser.id).select('+pinHash')
+    if (!account) throw new HttpError(404, 'Account not found.')
+
+    if (!account.pinHash || !(await bcrypt.compare(cur, account.pinHash))) {
+        throw new HttpError(401, 'Current PIN is incorrect.')
+    }
+
+    account.pinHash = await bcrypt.hash(next, SALT_ROUNDS)
+    await account.save()
+    return { message: 'Your 6-digit PIN has been updated.' }
+}
+
+function buildPhoneQuery(phone) {
+    const cleanedPhone =
+        typeof phone === 'string' ? phone.trim().replace(/[\s\-().]/g, '') : ''
+    if (!cleanedPhone || !PHONE_PATTERN.test(cleanedPhone)) {
+        throw new HttpError(400, 'Enter a valid mobile number.')
+    }
+    const digits = cleanedPhone.replace(/\D/g, '')
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits
+    const phoneCandidates = Array.from(
+        new Set(
+            [
+                cleanedPhone,
+                digits,
+                last10,
+                last10 ? `+91${last10}` : '',
+                last10 ? `91${last10}` : '',
+                last10 ? `0${last10}` : '',
+            ].filter(Boolean),
+        ),
+    )
+    return {
+        cleanedPhone,
+        last10,
+        phoneQuery:
+            last10.length === 10
+                ? { $or: [{ phone: { $in: phoneCandidates } }, { phone: new RegExp(`${last10}$`) }] }
+                : { phone: { $in: phoneCandidates } },
+    }
+}
+
+export async function requestStaffPinReset({ phone } = {}) {
+    const { phoneQuery, last10, cleanedPhone } = buildPhoneQuery(phone)
+    const [staff, manager] = await Promise.all([
+        BranchStaff.findOne(phoneQuery).select('email status name'),
+        BranchManager.findOne({ ...phoneQuery, inviteStatus: { $ne: 'revoked' } }).select('email status name'),
+    ])
+
+    const account =
+        (staff && staff.status !== 'suspended' && staff.status !== 'inactive' ? staff : null) ||
+        (manager && manager.status !== 'suspended' ? manager : null)
+
+    if (account?.email) {
+        const key = last10 || cleanedPhone
+        const code = String(crypto.randomInt(100000, 1000000))
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000)
+
+        await SignupOtp.findOneAndUpdate(
+            { purpose: 'pin_reset', type: 'phone', value: key.toLowerCase() },
+            {
+                $set: {
+                    purpose: 'pin_reset',
+                    codeHash: hashOtp(code),
+                    attempts: 0,
+                    verifiedAt: null,
+                    expiresAt,
+                },
+            },
+            { upsert: true, new: true },
+        )
+
+        await sendAuthOtpEmail({
+            to: account.email,
+            subject: 'Staff PIN Reset Code',
+            text: `Hi ${account.name || 'Team Member'},\n\nYour 6-digit PIN reset code is: ${code}\n\nThis code expires in 10 minutes. If you do not have access to this email, ask your Restaurant Owner or Branch Manager to reset your PIN.`,
+        }).catch(() => {})
+
+        if (process.env.NODE_ENV !== 'production') {
+            console.info(`[Staff PIN Reset OTP] phone=${key} email=${account.email} code=${code}`)
+        }
+    }
+
+    return {
+        message:
+            'If a registered email is linked to this mobile number, a 6-digit reset code has been sent. Otherwise, ask your Owner or Branch Manager to reset your PIN.',
+        resendInSeconds: 30,
+    }
+}
+
+export async function resetStaffPinWithOtp({ phone, code, newPin } = {}) {
+    const { phoneQuery, last10, cleanedPhone } = buildPhoneQuery(phone)
+    const next = typeof newPin === 'string' ? newPin.trim() : ''
+    if (!/^\d{6}$/.test(next)) {
+        throw new HttpError(400, 'New PIN must be exactly 6 digits.')
+    }
+
+    const key = (last10 || cleanedPhone).toLowerCase()
+    const record = await verifyScopedOtp({
+        purpose: 'pin_reset',
+        type: 'phone',
+        value: key,
+        code,
+    })
+
+    const [staff, manager] = await Promise.all([
+        BranchStaff.findOne(phoneQuery).select('+pinHash'),
+        BranchManager.findOne({ ...phoneQuery, inviteStatus: { $ne: 'revoked' } }).select('+pinHash'),
+    ])
+
+    const account =
+        (staff && staff.status !== 'suspended' && staff.status !== 'inactive' ? staff : null) ||
+        (manager && manager.status !== 'suspended' ? manager : null)
+
+    if (!account) {
+        throw new HttpError(404, 'Staff or manager account not found.')
+    }
+
+    account.pinHash = await bcrypt.hash(next, SALT_ROUNDS)
+    await Promise.all([account.save(), SignupOtp.deleteOne({ _id: record._id })])
+    return { message: 'Your 6-digit PIN has been reset. You can now sign in.' }
+}
+
 export async function requestSignupOtp({ name, identifier }) {
     if (name !== undefined && (typeof name !== 'string' || name.trim().length > 100)) {
         throw new HttpError(400, 'Name must be 100 characters or fewer.')
@@ -556,13 +865,24 @@ export async function requestSignupOtp({ name, identifier }) {
         )
     }
 
+    if (normalized.type === 'email') {
+        const { sent } = await issueEmailOtp({
+            purpose: 'signup',
+            email: normalized.value,
+            subject: 'Your verification code',
+            heading: 'Verify your email address',
+        })
+        return { resendInSeconds: 30, emailSent: sent }
+    }
+
     const code = String(crypto.randomInt(100000, 1000000))
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000)
 
     await SignupOtp.findOneAndUpdate(
-        { type: normalized.type, value: normalized.value },
+        { purpose: 'signup', type: normalized.type, value: normalized.value },
         {
             $set: {
+                purpose: 'signup',
                 codeHash: hashOtp(code),
                 attempts: 0,
                 verifiedAt: null,
@@ -588,6 +908,7 @@ export async function verifySignupOtp({ identifier, code }) {
     }
 
     const record = await SignupOtp.findOne({
+        purpose: 'signup',
         type: normalized.type,
         value: normalized.value,
     })

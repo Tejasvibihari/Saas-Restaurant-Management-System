@@ -6,12 +6,19 @@ import {
     authenticateStaffOrManager,
     authenticateWithGoogle,
     buildGoogleOAuthUrl,
+    changeOwnPin,
     createGoogleMobileState,
     completeOtpSignup,
     exchangeGoogleCode,
     readGoogleMobileState,
     registerAdmin,
+    requestPasswordReset,
     requestSignupOtp,
+    requestStaffPinReset,
+    resendLoginEmailOtp,
+    resetPasswordWithOtp,
+    resetStaffPinWithOtp,
+    verifyLoginEmailOtp,
     verifySignupOtp,
 } from './adminAuth.service.js'
 
@@ -66,14 +73,65 @@ export async function signUp(request, response) {
 }
 
 export async function login(request, response) {
-    const { admin, token } = await authenticateAdmin(request.body ?? {})
-    setAuthCookie(request, response, token)
+    try {
+        const { admin, token } = await authenticateAdmin(request.body ?? {})
+        setAuthCookie(request, response, token)
 
+        response.json({
+            message: 'Login successful.',
+            user: admin.toPublic(),
+            token,
+        })
+    } catch (err) {
+        if (err?.code === 'EMAIL_NOT_VERIFIED') {
+            return response.status(403).json({
+                message: err.message,
+                code: 'EMAIL_NOT_VERIFIED',
+                email: err.email,
+            })
+        }
+        throw err
+    }
+}
+
+export async function verifyLoginEmail(request, response) {
+    const { admin, token } = await verifyLoginEmailOtp(request.body ?? {})
+    setAuthCookie(request, response, token)
     response.json({
-        message: 'Login successful.',
+        message: 'Email verified and signed in.',
         user: admin.toPublic(),
         token,
     })
+}
+
+export async function resendLoginVerification(request, response) {
+    const result = await resendLoginEmailOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function forgotPassword(request, response) {
+    const result = await requestPasswordReset(request.body ?? {})
+    response.json(result)
+}
+
+export async function resetPassword(request, response) {
+    const result = await resetPasswordWithOtp(request.body ?? {})
+    response.json(result)
+}
+
+export async function updateOwnPin(request, response) {
+    const result = await changeOwnPin(request, request.body ?? {})
+    response.json(result)
+}
+
+export async function staffForgotPin(request, response) {
+    const result = await requestStaffPinReset(request.body ?? {})
+    response.json(result)
+}
+
+export async function staffResetPin(request, response) {
+    const result = await resetStaffPinWithOtp(request.body ?? {})
+    response.json(result)
 }
 
 export async function googleAuth(request, response) {

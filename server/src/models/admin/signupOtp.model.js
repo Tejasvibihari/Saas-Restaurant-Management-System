@@ -9,6 +9,11 @@ const { Schema } = mongoose;
 
 const signupOtpSchema = new Schema(
     {
+        purpose: {
+            type: String,
+            enum: ["signup", "email_verify", "password_reset", "pin_reset"],
+            default: "signup",
+        },
         type: {
             type: String,
             enum: ["email", "phone"],
@@ -44,7 +49,7 @@ const signupOtpSchema = new Schema(
     },
 );
 
-signupOtpSchema.index({ type: 1, value: 1 });
+signupOtpSchema.index({ purpose: 1, type: 1, value: 1 });
 
 const SignupOtp =
     mongoose.models.SignupOtp || mongoose.model("SignupOtp", signupOtpSchema);

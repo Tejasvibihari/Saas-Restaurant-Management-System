@@ -16,26 +16,42 @@ export function isOrderEventEnabled(adminSettings, eventType) {
     return true
 }
 
-export async function sendSmtpEmail({ to, subject, text, superSettings }) {
+export async function sendSmtpEmail({ to, subject, text, html, superSettings }) {
     const smtp = superSettings?.notifications?.smtp ?? {}
-    if (!smtp.host || !to) return false
+    const host = smtp.host || process.env.SMTP_HOST || ''
+    const port = Number(smtp.port || process.env.SMTP_PORT) || 587
+    const secure =
+        smtp.host
+            ? Boolean(smtp.secure)
+            : String(process.env.SMTP_SECURE || '').toLowerCase() === 'true'
+    const user = smtp.user || process.env.SMTP_USER || ''
+    const pass = smtp.pass || process.env.SMTP_PASS || ''
+
+    if (!host || !to) return false
 
     const transporter = nodemailer.createTransport({
-        host: smtp.host,
-        port: Number(smtp.port) || 587,
-        secure: Boolean(smtp.secure),
-        ...(smtp.user
+        host,
+        port,
+        secure,
+        ...(user
             ? {
                   auth: {
-                      user: smtp.user,
-                      pass: smtp.pass || '',
+                      user,
+                      pass,
                   },
               }
             : {}),
     })
 
-    const fromName = superSettings?.notifications?.fromName || 'Restaurant SaaS'
-    const fromEmail = superSettings?.notifications?.fromEmail || smtp.user || 'noreply@localhost'
+    const fromName =
+        superSettings?.notifications?.fromName ||
+        process.env.SMTP_FROM_NAME ||
+        'Restaurant SaaS'
+    const fromEmail =
+        superSettings?.notifications?.fromEmail ||
+        process.env.SMTP_FROM_EMAIL ||
+        user ||
+        'noreply@localhost'
 
     await transporter.sendMail({
         from: `"${fromName}" <${fromEmail}>`,
@@ -45,8 +61,24 @@ export async function sendSmtpEmail({ to, subject, text, superSettings }) {
             : {}),
         subject,
         text,
+        ...(html ? { html } : {}),
     })
     return true
+}
+
+/**
+ * Platform-only SMTP sender reserved for mandatory Admin/Staff auth emails:
+ * signup OTP, login email verification, password reset, and staff PIN reset.
+ */
+export async function sendAuthOtpEmail({ to, subject, text, html }) {
+    const superSetting = await SuperSetting.getSettings()
+    return sendSmtpEmail({
+        to,
+        subject,
+        text,
+        html,
+        superSettings: superSetting,
+    })
 }
 
 function normalizePhone(phone) {
@@ -115,19 +147,8 @@ export async function dispatchExternalOrderAlerts({
         const platformChannels = superSetting?.notifications?.channels ?? {}
         const adminNotif = adminSetting?.notifications ?? {}
 
-        // 1. Email channel (Super Admin SMTP + platform toggle + admin toggle)
-        const emailAllowed =
-            platformChannels.emailEnabled !== false && adminNotif.emailEnabled !== false
-        if (emailAllowed && admin?.email) {
-            await sendSmtpEmail({
-                to: admin.email,
-                subject: title,
-                text: `${title}\n\n${message}`,
-                superSettings: superSetting,
-            }).catch(() => {})
-        }
-
-        // 2. WhatsApp channel (Super Admin template + platform toggle + admin credentials & toggle)
+        // Platform SMTP is reserved strictly for Admin OTP, email verification, and password/PIN reset.
+        // WhatsApp channel (Super Admin template + platform toggle + admin credentials & toggle)
         const whatsappAllowed =
             platformChannels.whatsappEnabled !== false && adminNotif.whatsappEnabled === true
         if (whatsappAllowed) {

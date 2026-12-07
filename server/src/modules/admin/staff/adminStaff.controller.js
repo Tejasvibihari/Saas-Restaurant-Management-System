@@ -80,12 +80,17 @@ export async function updateBranchStaff(request, response) {
         request.admin._id,
         request.params.staffId,
         request.body ?? {},
+        getActorBranchId(request),
     )
     response.json({ staff })
 }
 
 export async function deleteBranchStaff(request, response) {
-    await staffService.deleteBranchStaff(request.admin._id, request.params.staffId)
+    await staffService.deleteBranchStaff(
+        request.admin._id,
+        request.params.staffId,
+        getActorBranchId(request),
+    )
     response.json({ message: 'Staff member deleted.' })
 }
 
@@ -93,6 +98,7 @@ export async function bulkDeleteBranchStaff(request, response) {
     const result = await staffService.bulkDeleteBranchStaff(
         request.admin._id,
         request.body?.staffIds,
+        getActorBranchId(request),
     )
     response.json({
         message: `${result.deletedCount} staff members removed.`,

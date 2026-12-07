@@ -508,9 +508,18 @@ export async function createBranchStaff(admin, branchId, body = {}) {
     return staff.toPublic()
 }
 
-export async function updateBranchStaff(adminId, staffId, body = {}) {
+export async function updateBranchStaff(
+    adminId,
+    staffId,
+    body = {},
+    actorBranchId = null,
+) {
     assertObjectId(staffId, 'staffId')
-    const staff = await BranchStaff.findOne({ _id: staffId, adminId })
+    const staff = await BranchStaff.findOne({
+        _id: staffId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!staff) throw new HttpError(404, 'Staff member not found.')
 
     if (body.name !== undefined) {
@@ -554,17 +563,25 @@ export async function updateBranchStaff(adminId, staffId, body = {}) {
     return staff.toPublic()
 }
 
-export async function deleteBranchStaff(adminId, staffId) {
+export async function deleteBranchStaff(adminId, staffId, actorBranchId = null) {
     assertObjectId(staffId, 'staffId')
-    const deleted = await BranchStaff.findOneAndDelete({ _id: staffId, adminId })
+    const deleted = await BranchStaff.findOneAndDelete({
+        _id: staffId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     if (!deleted) throw new HttpError(404, 'Staff member not found.')
 }
 
-export async function bulkDeleteBranchStaff(adminId, staffIds) {
+export async function bulkDeleteBranchStaff(adminId, staffIds, actorBranchId = null) {
     if (!Array.isArray(staffIds) || staffIds.length === 0) {
         throw new HttpError(400, 'Select at least one staff member to delete.')
     }
     for (const id of staffIds) assertObjectId(id, 'staffId')
-    const res = await BranchStaff.deleteMany({ _id: { $in: staffIds }, adminId })
+    const res = await BranchStaff.deleteMany({
+        _id: { $in: staffIds },
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
     return { deletedCount: res.deletedCount ?? 0 }
 }

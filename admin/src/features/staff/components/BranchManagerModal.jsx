@@ -19,6 +19,7 @@ export default function BranchManagerModal({
   const [name, setName] = useState(branch?.manager?.name ?? "");
   const [email, setEmail] = useState(branch?.manager?.email ?? "");
   const [phone, setPhone] = useState(branch?.manager?.phone ?? "");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -34,6 +35,10 @@ export default function BranchManagerModal({
         setError("Manager mobile number is required.");
         return;
       }
+      if (pin.trim() && !/^\d{6}$/.test(pin.trim())) {
+        setError("Manager PIN must be exactly 6 digits.");
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -45,6 +50,7 @@ export default function BranchManagerModal({
                 name: name.trim(),
                 email: email.trim(),
                 phone: phone.trim(),
+                ...(pin.trim() ? { pin: pin.trim() } : {}),
               },
             }
           : {}),
@@ -145,6 +151,20 @@ export default function BranchManagerModal({
                 placeholder="manager@restaurant.com"
                 onChange={(e) => setEmail(e.target.value)}
                 className={cx(inputBase, inputState(false), "h-10 px-3 text-xs")}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-primary">
+                6-digit Login PIN Override (default: 801109)
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={pin}
+                placeholder="Leave blank for 801109"
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className={cx(inputBase, inputState(false), "h-10 px-3 font-mono text-xs tracking-[0.2em]")}
               />
             </div>
           </>
