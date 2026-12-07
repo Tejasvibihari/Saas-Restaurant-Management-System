@@ -18,6 +18,16 @@ function resolveBaseUrl() {
 
 export const BASE_URL = resolveBaseUrl();
 
+export function resolveMediaUrl(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/food/")) {
+    return BASE_URL ? `${BASE_URL.replace(/\/$/, "")}${trimmed}` : trimmed;
+  }
+  return trimmed;
+}
+
 export function getAuthToken() {
   try {
     return localStorage.getItem(TOKEN_KEY) || "";

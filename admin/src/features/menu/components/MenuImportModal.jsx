@@ -4,6 +4,7 @@ import Icon from "../../../components/ui/Icon";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
 import Modal from "../../../components/ui/Modal";
 import StatusBadge from "../../../components/ui/StatusBadge";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -379,7 +380,7 @@ export default function MenuImportModal({
                         <div className="size-20 overflow-hidden rounded-xl border border-subtle bg-elevated">
                           {item.imageUrl ? (
                             <img
-                              src={item.imageUrl}
+                              src={resolveMediaUrl(item.imageUrl)}
                               alt={item.name}
                               className="size-full object-cover"
                             />

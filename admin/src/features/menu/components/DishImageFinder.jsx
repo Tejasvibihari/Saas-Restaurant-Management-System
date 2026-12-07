@@ -2,6 +2,7 @@ import { useState } from "react";
 import Button from "../../../components/ui/Button";
 import ImageUpload from "../../../components/ui/ImageUpload";
 import Spinner from "../../../components/ui/Spinner";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 
 /**
@@ -93,7 +94,7 @@ export default function DishImageFinder({
                 )}
               >
                 <img
-                  src={img.thumbUrl || img.url}
+                  src={resolveMediaUrl(img.thumbUrl || img.url)}
                   alt={img.title}
                   className="size-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />

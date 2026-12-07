@@ -3,7 +3,27 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-export const ADMIN_FOOD_DIR = path.resolve(__dirname, '../../../admin/public/food')
+const CANDIDATE_FOOD_DIRS = [
+    process.env.FOOD_IMAGES_DIR ? path.resolve(process.env.FOOD_IMAGES_DIR) : null,
+    path.resolve(__dirname, '../../public/food'),
+    path.resolve(__dirname, '../../food'),
+    path.resolve(__dirname, '../../../admin/public/food'),
+].filter(Boolean)
+
+function resolveFoodDir() {
+    for (const dir of CANDIDATE_FOOD_DIRS) {
+        try {
+            if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => IMAGE_EXT_RE.test(f))) {
+                return dir
+            }
+        } catch {
+            // Try next candidate
+        }
+    }
+    return CANDIDATE_FOOD_DIRS[0]
+}
+
+export const ADMIN_FOOD_DIR = resolveFoodDir()
 
 const IMAGE_EXT_RE = /\.(webp|png|jpe?g|gif|avif|svg)$/i
 const STOP_WORDS = new Set([
@@ -122,9 +142,10 @@ function tokenize(value) {
 }
 
 export function listLocalFoodImages() {
+    const foodDir = resolveFoodDir()
     try {
-        if (!fs.existsSync(ADMIN_FOOD_DIR)) return []
-        const files = fs.readdirSync(ADMIN_FOOD_DIR).filter((f) => IMAGE_EXT_RE.test(f))
+        if (!fs.existsSync(foodDir)) return []
+        const files = fs.readdirSync(foodDir).filter((f) => IMAGE_EXT_RE.test(f))
         return files.map((filename) => {
             const baseName = filename.replace(IMAGE_EXT_RE, '')
             const norm = normalizeText(baseName)
@@ -199,6 +220,55 @@ function findTokenFallback(dishName, catalog) {
     }
 
     return best
+}
+
+export function findLocalFoodImageMatches(dishName, catalog, limit = 6) {
+    if (!dishName || !Array.isArray(catalog) || catalog.length === 0) return []
+
+    const norm = normalizeText(dishName)
+    const normSingular = tokenize(dishName).join(' ')
+    const dishTokens = tokenize(dishName)
+    const lastDishToken = dishTokens[dishTokens.length - 1]
+    const dishCoreTokens = dishTokens.filter((t) => !MODIFIER_TOKENS.has(t))
+
+    const scored = []
+    for (const entry of catalog) {
+        const isExact =
+            entry.norm === norm ||
+            (normSingular && entry.normSingular === normSingular)
+        if (isExact) {
+            scored.push({ entry, score: 100 })
+            continue
+        }
+
+        if (dishTokens.length === 0 || entry.tokens.length === 0) continue
+
+        const lastEntryToken = entry.tokens[entry.tokens.length - 1]
+        const headMatch = lastDishToken === lastEntryToken && !MODIFIER_TOKENS.has(lastDishToken)
+
+        let coreOverlap = 0
+        for (const t of dishCoreTokens) {
+            if (entry.tokens.includes(t)) coreOverlap++
+        }
+        if (!headMatch && coreOverlap === 0) continue
+
+        let totalOverlap = 0
+        for (const t of dishTokens) {
+            if (entry.tokens.includes(t)) totalOverlap++
+        }
+
+        const score =
+            (headMatch ? 2.0 : 0) +
+            coreOverlap * 1.0 +
+            totalOverlap / Math.max(dishTokens.length, entry.tokens.length)
+
+        if (score > 0.4) {
+            scored.push({ entry, score })
+        }
+    }
+
+    scored.sort((a, b) => b.score - a.score)
+    return scored.slice(0, limit).map((s) => s.entry)
 }
 
 export async function matchLocalFoodImagesWithAi(dishNames, catalog) {

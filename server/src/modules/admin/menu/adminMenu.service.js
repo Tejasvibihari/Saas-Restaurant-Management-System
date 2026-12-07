@@ -3,6 +3,7 @@ import MenuCategory from '../../../models/admin/menuCategory.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import {
     findExactLocalFoodImage,
+    findLocalFoodImageMatches,
     listLocalFoodImages,
     matchLocalFoodImagesWithAi,
 } from '../../../services/localFoodImages.service.js'
@@ -32,7 +33,7 @@ function toSlug(name) {
         .slice(0, 100) || 'category'
 }
 
-async function resolveItemImage(nextUrl, prevUrl) {
+async function resolveItemImage(nextUrl, prevUrl, adminId = null) {
     if (nextUrl === undefined) return { imageUrl: prevUrl ?? '', toDelete: null }
     if (!nextUrl) {
         return {
@@ -44,9 +45,13 @@ async function resolveItemImage(nextUrl, prevUrl) {
         throw new HttpError(400, 'imageUrl must be a string.')
     }
     const trimmed = nextUrl.trim()
-    if (trimmed.startsWith('data:image/')) {
-        const saved = await saveBase64Image(trimmed, {
-            folder: 'admin/menu',
+    const ownPathMatch = trimmed.match(/^https?:\/\/[^/]+(\/(?:uploads|food)\/.+)$/i)
+    const normalized = ownPathMatch ? ownPathMatch[1] : trimmed
+
+    const folder = adminId ? `admin/${adminId}/menu` : 'admin/menu'
+    if (normalized.startsWith('data:image/')) {
+        const saved = await saveBase64Image(normalized, {
+            folder,
             prefix: 'dish',
         })
         return {
@@ -54,21 +59,21 @@ async function resolveItemImage(nextUrl, prevUrl) {
             toDelete: prevUrl?.startsWith('/uploads/') && prevUrl !== saved ? prevUrl : null,
         }
     }
-    if (/^https?:\/\//i.test(trimmed)) {
-        const saved = await saveRemoteImage(trimmed, {
-            folder: 'admin/menu',
+    if (/^https?:\/\//i.test(normalized)) {
+        const saved = await saveRemoteImage(normalized, {
+            folder,
             prefix: 'dish',
         })
-        const finalUrl = saved || trimmed
+        const finalUrl = saved || normalized
         return {
             imageUrl: finalUrl,
             toDelete: prevUrl?.startsWith('/uploads/') && prevUrl !== finalUrl ? prevUrl : null,
         }
     }
     return {
-        imageUrl: trimmed,
+        imageUrl: normalized,
         toDelete:
-            prevUrl?.startsWith('/uploads/') && prevUrl !== trimmed ? prevUrl : null,
+            prevUrl?.startsWith('/uploads/') && prevUrl !== normalized ? prevUrl : null,
     }
 }
 
@@ -532,7 +537,7 @@ export async function createItem(adminId, branchId, body = {}) {
 
     const [{ categoryId, category }, { imageUrl }] = await Promise.all([
         resolveCategory(adminId, branchId, body.categoryId, body.category),
-        resolveItemImage(body.imageUrl, ''),
+        resolveItemImage(body.imageUrl, '', adminId),
     ])
 
     const item = await MenuItem.create({
@@ -631,7 +636,7 @@ export async function updateItem(adminId, itemId, body = {}, actorBranchId = nul
 
     let fileToDelete = null
     if (body.imageUrl !== undefined) {
-        const img = await resolveItemImage(body.imageUrl, item.imageUrl)
+        const img = await resolveItemImage(body.imageUrl, item.imageUrl, adminId)
         item.imageUrl = img.imageUrl
         fileToDelete = img.toDelete
     }
@@ -735,6 +740,22 @@ export async function searchDishImages(rawQuery) {
         throw new HttpError(400, 'Enter at least 2 characters to search dish images.')
     }
 
+    const localCatalog = listLocalFoodImages()
+    const exactLocal = findExactLocalFoodImage(q, localCatalog)
+    const localMatches = findLocalFoodImageMatches(q, localCatalog, 6).map((entry) => ({
+        url: entry.url,
+        thumbUrl: entry.url,
+        title: entry.baseName,
+        source: 'local',
+    }))
+
+    if (exactLocal || localMatches.length >= 4) {
+        return { query: q, images: localMatches }
+    }
+
+    const seen = new Set(localMatches.map((img) => img.url))
+    const images = [...localMatches]
+
     const cseKey = process.env.GOOGLE_CSE_API_KEY
     const cseCx = process.env.GOOGLE_CSE_CX
     if (cseKey && cseCx) {
@@ -747,16 +768,17 @@ export async function searchDishImages(rawQuery) {
             const res = await fetch(url)
             if (res.ok) {
                 const data = await res.json()
-                const images = (data.items ?? [])
-                    .filter((it) => isUsableImageUrl(it.link))
+                const googleImages = (data.items ?? [])
+                    .filter((it) => isUsableImageUrl(it.link) && !seen.has(it.link))
                     .map((it) => ({
                         url: it.link,
                         thumbUrl: it.image?.thumbnailLink || it.link,
                         title: it.title || q,
                         source: 'google',
                     }))
-                    .slice(0, 8)
-                if (images.length > 0) return { query: q, images }
+                if (googleImages.length > 0) {
+                    return { query: q, images: [...images, ...googleImages].slice(0, 8) }
+                }
             }
         } catch {
             // Fall through to free providers
@@ -778,9 +800,6 @@ export async function searchDishImages(rawQuery) {
                 `&prop=imageinfo&iiprop=url|mime&iiurlwidth=600&format=json&origin=*`,
         ).then((r) => (r.ok ? r.json() : null)),
     ])
-
-    const seen = new Set()
-    const images = []
 
     if (mealRes.status === 'fulfilled' && Array.isArray(mealRes.value?.meals)) {
         for (const meal of mealRes.value.meals.slice(0, 6)) {
@@ -1324,7 +1343,7 @@ export async function bulkImportMenu(adminId, branchId, body = {}) {
         }
         if (Number.isNaN(price) || price < 0) price = 0
 
-        const { imageUrl } = await resolveItemImage(entry.imageUrl || '', '')
+        const { imageUrl } = await resolveItemImage(entry.imageUrl || '', '', adminId)
 
         const created = await MenuItem.create({
             adminId,

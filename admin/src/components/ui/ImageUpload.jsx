@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { resolveMediaUrl } from "../../lib/apiClient";
 import cx from "../../lib/cx";
 import ImageCropModal, {
   formatRatioLabel,
@@ -86,7 +87,7 @@ export default function ImageUpload({
         >
           {value ? (
             <img
-              src={value}
+              src={resolveMediaUrl(value)}
               alt={label}
               className="size-full object-cover"
             />
@@ -116,7 +117,7 @@ export default function ImageUpload({
             {canReCrop && (
               <button
                 type="button"
-                onClick={() => setCropSrc(value)}
+                onClick={() => setCropSrc(resolveMediaUrl(value))}
                 className="inline-flex h-8 items-center rounded-lg border border-subtle bg-elevated px-2.5 text-xs font-medium text-secondary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Re-crop

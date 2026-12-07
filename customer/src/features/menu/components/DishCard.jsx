@@ -2,6 +2,7 @@ import Button from "../../../components/ui/Button";
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
 import StatusBadge from "../../../components/ui/StatusBadge";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import { getDishPricing } from "../menuPricing";
 
 const FOOD_DOT = {
@@ -107,7 +108,7 @@ export default function DishCard({
       <div className="flex shrink-0 flex-col items-center gap-2">
         {item.imageUrl ? (
           <img
-            src={item.imageUrl}
+            src={resolveMediaUrl(item.imageUrl)}
             alt={item.name}
             loading="lazy"
             className="size-24 rounded-2xl object-cover sm:size-26"

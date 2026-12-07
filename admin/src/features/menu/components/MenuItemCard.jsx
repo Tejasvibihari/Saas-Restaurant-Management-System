@@ -1,6 +1,7 @@
 import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
 import StatusBadge from "../../../components/ui/StatusBadge";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import { getDisplayPricing } from "../menuPricing";
 
@@ -40,7 +41,7 @@ export default function MenuItemCard({
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-card-2">
         {item.imageUrl ? (
           <img
-            src={item.imageUrl}
+            src={resolveMediaUrl(item.imageUrl)}
             alt={item.name}
             className="size-full object-cover"
           />

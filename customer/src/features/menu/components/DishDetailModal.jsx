@@ -3,6 +3,7 @@ import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
 import Modal from "../../../components/ui/Modal";
 import StatusBadge from "../../../components/ui/StatusBadge";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import { applyOfferPrice, getDishPricing } from "../menuPricing";
 
 const FOOD_DOT = {
@@ -122,7 +123,7 @@ export default function DishDetailModal({ item, orderingEnabled = true, onAddToC
       <div className="flex flex-col gap-4">
         {item.imageUrl && (
           <img
-            src={item.imageUrl}
+            src={resolveMediaUrl(item.imageUrl)}
             alt={item.name}
             className="h-48 w-full rounded-2xl object-cover"
           />
