@@ -14,6 +14,7 @@ export default function TakeawayQrBentoTile({
   branchName,
   restaurantName,
   onCreateTakeaway,
+  onPreviewQr,
   className = "",
 }) {
   const [qrSrc, setQrSrc] = useState("");
@@ -70,15 +71,25 @@ export default function TakeawayQrBentoTile({
       {!takeawayTable ? (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-subtle bg-card-2 p-4">
           <p className="text-xs text-secondary">
-            Generate a dedicated Takeaway QR code for {branchName || "this branch"}.
+            {onCreateTakeaway
+              ? `Generate a dedicated Takeaway QR code for ${branchName || "this branch"}.`
+              : "Takeaway QR has not been generated yet. Ask your branch manager or owner to create it."}
           </p>
-          <Button size="sm" loading={creating} onClick={handleCreate}>
-            Generate Takeaway QR
-          </Button>
+          {onCreateTakeaway && (
+            <Button size="sm" loading={creating} onClick={handleCreate}>
+              Generate Takeaway QR
+            </Button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-4">
-          <div className="size-24 shrink-0 overflow-hidden rounded-xl border border-subtle bg-white p-1.5">
+          <button
+            type="button"
+            onClick={() => onPreviewQr?.(takeawayTable)}
+            title="Click to enlarge Takeaway QR"
+            aria-label="Open large Takeaway QR code"
+            className="size-24 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-subtle bg-white p-1.5 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
             {qrSrc && (
               <img
                 src={qrSrc}
@@ -86,7 +97,7 @@ export default function TakeawayQrBentoTile({
                 className="size-full object-contain"
               />
             )}
-          </div>
+          </button>
           <div className="flex flex-1 flex-wrap items-center gap-2">
             <Button
               size="sm"

@@ -5,8 +5,10 @@ import {
     requireSession,
 } from '../../../middleware/requireAdmin.js'
 import {
+    createManualOrder,
     getCustomers,
     getOrders,
+    getPosContext,
     updateStatus,
     verifyPayment,
 } from './adminOrders.controller.js'
@@ -24,6 +26,16 @@ router.get(
         'kitchen.kds',
     ),
     getOrders,
+)
+router.get(
+    '/pos-context',
+    requirePermission('orders.create', 'orders.update_status', 'orders.view'),
+    getPosContext,
+)
+router.post(
+    '/manual',
+    requirePermission('orders.create', 'orders.update_status'),
+    createManualOrder,
 )
 router.get('/customers', requireManagerOrOwner, getCustomers)
 router.patch(

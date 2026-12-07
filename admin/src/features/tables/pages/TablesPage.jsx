@@ -9,6 +9,7 @@ import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
 import GeofenceBentoTile from "../components/GeofenceBentoTile";
+import QrPreviewModal from "../components/QrPreviewModal";
 import TableCard from "../components/TableCard";
 import TableFormModal from "../components/TableFormModal";
 import TakeawayQrBentoTile from "../components/TakeawayQrBentoTile";
@@ -18,6 +19,10 @@ import { downloadQrZip } from "../qrUtils";
 export default function TablesPage() {
   const { user } = useAuth();
   const confirm = useConfirm();
+  const canManageTables =
+    user?.userType === "admin" ||
+    user?.userType === "branch_manager" ||
+    (!user?.userType && user?.role === "admin");
   const {
     branches,
     branch,
@@ -39,6 +44,7 @@ export default function TablesPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [downloading, setDownloading] = useState(false);
   const [modal, setModal] = useState({ open: false, initial: null });
+  const [previewTable, setPreviewTable] = useState(null);
 
   const restaurantName =
     branch?.restaurantName?.trim() || user?.restaurant?.name || "Restaurant";
@@ -164,18 +170,20 @@ export default function TablesPage() {
             >
               Download All QRs
             </Button>
-            <Button
-              size="sm"
-              disabled={!isGeofenceReady}
-              title={
-                !isGeofenceReady
-                  ? "Configure geo-fence GPS coordinates first"
-                  : undefined
-              }
-              onClick={() => setModal({ open: true, initial: null })}
-            >
-              + Add Tables
-            </Button>
+            {canManageTables && (
+              <Button
+                size="sm"
+                disabled={!isGeofenceReady}
+                title={
+                  !isGeofenceReady
+                    ? "Configure geo-fence GPS coordinates first"
+                    : undefined
+                }
+                onClick={() => setModal({ open: true, initial: null })}
+              >
+                + Add Tables
+              </Button>
+            )}
           </div>
         }
       />
@@ -201,26 +209,33 @@ export default function TablesPage() {
 
       {status === "ready" && (
         <div className="flex flex-col gap-5">
-          {!isGeofenceReady && (
+          {canManageTables && !isGeofenceReady && (
             <DashboardCard className="border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning">
               <strong>Geo-fence setup required:</strong> Set your branch GPS
               latitude &amp; longitude and click <strong>Save geo-fence</strong>{" "}
               below before creating tables or QR codes.
             </DashboardCard>
           )}
-          {/* Top Bento Row: Geo-fencing + Takeaway QR */}
+          {/* Top Bento Row: Geo-fencing (owner/manager only) + Takeaway QR */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:gap-5">
-            <GeofenceBentoTile
-              branch={branch}
-              onSave={updateGeofence}
-              className="xl:col-span-7"
-            />
+            {canManageTables && (
+              <GeofenceBentoTile
+                branch={branch}
+                onSave={updateGeofence}
+                className="xl:col-span-7"
+              />
+            )}
             <TakeawayQrBentoTile
               takeawayTable={takeawayTable}
               branchName={branchName}
               restaurantName={restaurantName}
-              onCreateTakeaway={() => createTable({ orderType: "takeaway" })}
-              className="xl:col-span-5"
+              onCreateTakeaway={
+                canManageTables
+                  ? () => createTable({ orderType: "takeaway" })
+                  : undefined
+              }
+              onPreviewQr={setPreviewTable}
+              className={canManageTables ? "xl:col-span-5" : "xl:col-span-12"}
             />
           </div>
 
@@ -257,9 +272,11 @@ export default function TablesPage() {
                     >
                       Download Selected ({selectedIds.length})
                     </Button>
-                    <Button variant="danger" size="sm" onClick={handleBulkDelete}>
-                      Delete Selected ({selectedIds.length})
-                    </Button>
+                    {canManageTables && (
+                      <Button variant="danger" size="sm" onClick={handleBulkDelete}>
+                        Delete Selected ({selectedIds.length})
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -275,12 +292,14 @@ export default function TablesPage() {
               <p className="max-w-md text-xs text-secondary">
                 Create single or batch alphanumeric tables (e.g. T-01, A1, VIP-1) to generate scannable QR codes.
               </p>
-              <Button
-                size="sm"
-                onClick={() => setModal({ open: true, initial: null })}
-              >
-                + Add your first table
-              </Button>
+              {canManageTables && (
+                <Button
+                  size="sm"
+                  onClick={() => setModal({ open: true, initial: null })}
+                >
+                  + Add your first table
+                </Button>
+              )}
             </DashboardCard>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:gap-5">
@@ -293,8 +312,13 @@ export default function TablesPage() {
                   busy={busyId === table.id}
                   selected={selectedIds.includes(table.id)}
                   onToggleSelect={toggleSelect}
-                  onEdit={(t) => setModal({ open: true, initial: t })}
-                  onDelete={handleDeleteTable}
+                  onPreviewQr={setPreviewTable}
+                  onEdit={
+                    canManageTables
+                      ? (t) => setModal({ open: true, initial: t })
+                      : undefined
+                  }
+                  onDelete={canManageTables ? handleDeleteTable : undefined}
                 />
               ))}
             </div>
@@ -312,6 +336,13 @@ export default function TablesPage() {
           onUpdate={updateTable}
         />
       )}
+
+      <QrPreviewModal
+        table={previewTable}
+        branchName={branchName}
+        restaurantName={restaurantName}
+        onClose={() => setPreviewTable(null)}
+      />
     </>
   );
 }

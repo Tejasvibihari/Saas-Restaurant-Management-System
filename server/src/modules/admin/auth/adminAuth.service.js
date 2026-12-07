@@ -414,10 +414,27 @@ export async function exchangeGoogleCode(code, redirectUri = googleRedirectUri) 
 export async function authenticateStaffOrManager({ phone, pin }) {
     ensureJwtSecret()
     const cleanedPhone =
-        typeof phone === 'string' ? phone.trim().replace(/\s+/g, '') : ''
+        typeof phone === 'string' ? phone.trim().replace(/[\s\-().]/g, '') : ''
     if (!cleanedPhone || !PHONE_PATTERN.test(cleanedPhone)) {
         throw new HttpError(400, 'Enter a valid mobile number.')
     }
+
+    const digits = cleanedPhone.replace(/\D/g, '')
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits
+    const phoneCandidates = Array.from(
+        new Set([
+            cleanedPhone,
+            digits,
+            last10,
+            last10 ? `+91${last10}` : '',
+            last10 ? `91${last10}` : '',
+            last10 ? `0${last10}` : '',
+        ].filter(Boolean)),
+    )
+    const phoneQuery =
+        last10.length === 10
+            ? { $or: [{ phone: { $in: phoneCandidates } }, { phone: new RegExp(`${last10}$`) }] }
+            : { phone: { $in: phoneCandidates } }
 
     const cleanedPin = typeof pin === 'string' ? pin.trim() : ''
     if (!/^\d{6}$/.test(cleanedPin)) {
@@ -425,7 +442,7 @@ export async function authenticateStaffOrManager({ phone, pin }) {
     }
 
     // Check BranchStaff first, then BranchManager
-    const staff = await BranchStaff.findOne({ phone: cleanedPhone }).select('+pinHash')
+    const staff = await BranchStaff.findOne(phoneQuery).select('+pinHash')
     if (staff) {
         if (staff.status === 'suspended' || staff.status === 'inactive') {
             throw new HttpError(403, 'Your staff account is inactive or suspended.')
@@ -454,7 +471,7 @@ export async function authenticateStaffOrManager({ phone, pin }) {
     }
 
     const manager = await BranchManager.findOne({
-        phone: cleanedPhone,
+        ...phoneQuery,
         inviteStatus: { $ne: 'revoked' },
     }).select('+pinHash')
     if (manager) {

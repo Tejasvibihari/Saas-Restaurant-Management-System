@@ -7,6 +7,7 @@ import PageHeader from "../../../components/ui/PageHeader";
 import Spinner from "../../../components/ui/Spinner";
 import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
+import useAuth from "../../auth/hooks/useAuth";
 import CategoryBentoTile from "../components/CategoryBentoTile";
 import CategoryModal from "../components/CategoryModal";
 import MenuImportModal from "../components/MenuImportModal";
@@ -17,7 +18,12 @@ import useMenu from "../hooks/useMenu";
 import { getDisplayPricing } from "../menuPricing";
 
 export default function MenuPage() {
+  const { user } = useAuth();
   const confirm = useConfirm();
+  const canManageMenu =
+    user?.userType === "admin" ||
+    user?.userType === "branch_manager" ||
+    (!user?.userType && user?.role === "admin");
   const {
     branches,
     activeBranchId,
@@ -165,30 +171,34 @@ export default function MenuPage() {
                 ))}
               </select>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setImportOpen(true)}
-            >
-              Import Image / PDF
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setItemModal({ open: true, initial: null, defaultCombo: true })
-              }
-            >
-              + Combo Deal
-            </Button>
-            <Button
-              size="sm"
-              onClick={() =>
-                setItemModal({ open: true, initial: null, defaultCombo: false })
-              }
-            >
-              + Add Dish
-            </Button>
+            {canManageMenu && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setImportOpen(true)}
+                >
+                  Import Image / PDF
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setItemModal({ open: true, initial: null, defaultCombo: true })
+                  }
+                >
+                  + Combo Deal
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setItemModal({ open: true, initial: null, defaultCombo: false })
+                  }
+                >
+                  + Add Dish
+                </Button>
+              </>
+            )}
           </div>
         }
       />
@@ -229,11 +239,13 @@ export default function MenuPage() {
               onDeleteCategory={handleDeleteCategory}
               onSeedDefaults={handleSeed}
               seeding={seeding}
+              canManage={canManageMenu}
               className="xl:col-span-7"
             />
 
             <OffersCombosBentoTile
               items={items}
+              canManage={canManageMenu}
               onCreateCombo={() =>
                 setItemModal({ open: true, initial: null, defaultCombo: true })
               }
@@ -294,7 +306,7 @@ export default function MenuPage() {
                 </button>
               )}
 
-              {filteredItems.length > 0 && (
+              {canManageMenu && filteredItems.length > 0 && (
                 <Button
                   variant={selectMode ? "secondary" : "ghost"}
                   size="sm"
@@ -346,14 +358,16 @@ export default function MenuPage() {
                   ? "Add your first dish with sizes, customizable toppings, and smart dish photo search."
                   : "Try clearing your search or switching category."}
               </p>
-              <Button
-                size="sm"
-                onClick={() =>
-                  setItemModal({ open: true, initial: null, defaultCombo: false })
-                }
-              >
-                + Add your first dish
-              </Button>
+              {canManageMenu && items.length === 0 && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setItemModal({ open: true, initial: null, defaultCombo: false })
+                  }
+                >
+                  + Add your first dish
+                </Button>
+              )}
             </DashboardCard>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:gap-5">
@@ -362,14 +376,17 @@ export default function MenuPage() {
                   key={item.id}
                   item={item}
                   busy={busyId === item.id}
-                  selectable={selectMode}
+                  selectable={canManageMenu && selectMode}
                   selected={selectedIds.includes(item.id)}
                   onToggleSelect={toggleSelect}
-                  onEdit={(it) =>
-                    setItemModal({ open: true, initial: it, defaultCombo: false })
+                  onEdit={
+                    canManageMenu
+                      ? (it) =>
+                          setItemModal({ open: true, initial: it, defaultCombo: false })
+                      : undefined
                   }
-                  onDelete={handleDeleteItem}
-                  onToggleAvailable={toggleItemAvailability}
+                  onDelete={canManageMenu ? handleDeleteItem : undefined}
+                  onToggleAvailable={canManageMenu ? toggleItemAvailability : undefined}
                 />
               ))}
             </div>

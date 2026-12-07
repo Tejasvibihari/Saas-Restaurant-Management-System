@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
 import Icon from "../../../components/ui/Icon";
@@ -34,6 +34,7 @@ function formatCurrency(val) {
 }
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { isDark } = useTheme();
   // "my_branch" (default: owner's main branch), "all" (overall), or a specific branchId
@@ -208,6 +209,11 @@ export default function DashboardPage() {
             >
               Refresh
             </Button>
+            {canAccessPath(user, "/take-order") && (
+              <Button size="sm" onClick={() => navigate("/take-order")}>
+                + Take Order
+              </Button>
+            )}
           </div>
         }
       />

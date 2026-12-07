@@ -9,6 +9,7 @@ export default function OffersCombosBentoTile({
   onCreateCombo,
   onEditItem,
   onFilterDeals,
+  canManage = true,
   className = "",
 }) {
   const comboCount = items.filter((i) => i.isCombo).length;
@@ -30,9 +31,11 @@ export default function OffersCombosBentoTile({
           <Button variant="secondary" size="sm" onClick={onFilterDeals}>
             View deals
           </Button>
-          <Button size="sm" onClick={onCreateCombo}>
-            + Combo
-          </Button>
+          {canManage && (
+            <Button size="sm" onClick={onCreateCombo}>
+              + Combo
+            </Button>
+          )}
         </div>
       </div>
 
@@ -49,8 +52,12 @@ export default function OffersCombosBentoTile({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onEditItem(item)}
-                className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-card-2 px-3 py-2 text-left transition-colors hover:bg-elevated"
+                disabled={!canManage}
+                onClick={() => canManage && onEditItem?.(item)}
+                className={cx(
+                  "flex items-center justify-between gap-3 rounded-xl border border-subtle bg-card-2 px-3 py-2 text-left transition-colors",
+                  canManage ? "hover:bg-elevated" : "cursor-default",
+                )}
               >
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-primary">

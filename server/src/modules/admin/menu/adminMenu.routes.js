@@ -1,5 +1,9 @@
 import express from 'express'
-import { requirePermission, requireSession } from '../../../middleware/requireAdmin.js'
+import {
+    requireManagerOrOwner,
+    requirePermission,
+    requireSession,
+} from '../../../middleware/requireAdmin.js'
 import {
     bulkDeleteItems,
     bulkImport,
@@ -26,28 +30,24 @@ router.get(
     requirePermission('menu.view', 'menu.availability', 'orders.view', 'orders.create'),
     getCategories,
 )
-router.post('/categories', requirePermission('menu.availability'), createCategory)
-router.post('/categories/seed', requirePermission('menu.availability'), seedCategories)
-router.patch('/categories/:id', requirePermission('menu.availability'), updateCategory)
-router.delete('/categories/:id', requirePermission('menu.availability'), deleteCategory)
+router.post('/categories', requireManagerOrOwner, createCategory)
+router.post('/categories/seed', requireManagerOrOwner, seedCategories)
+router.patch('/categories/:id', requireManagerOrOwner, updateCategory)
+router.delete('/categories/:id', requireManagerOrOwner, deleteCategory)
 
 router.get(
     '/items',
     requirePermission('menu.view', 'menu.availability', 'orders.view', 'orders.create'),
     getItems,
 )
-router.post('/items', requirePermission('menu.availability'), createItem)
-router.post('/items/bulk-delete', requirePermission('menu.availability'), bulkDeleteItems)
-router.patch('/items/:id', requirePermission('menu.availability'), updateItem)
-router.delete('/items/:id', requirePermission('menu.availability'), deleteItem)
+router.post('/items', requireManagerOrOwner, createItem)
+router.post('/items/bulk-delete', requireManagerOrOwner, bulkDeleteItems)
+router.patch('/items/:id', requireManagerOrOwner, updateItem)
+router.delete('/items/:id', requireManagerOrOwner, deleteItem)
 
-router.get('/image-search', requirePermission('menu.availability'), searchImages)
-router.post(
-    '/generate-description',
-    requirePermission('menu.availability'),
-    generateDescription,
-)
-router.post('/extract-from-file', requirePermission('menu.availability'), extractFromFile)
-router.post('/bulk-import', requirePermission('menu.availability'), bulkImport)
+router.get('/image-search', requireManagerOrOwner, searchImages)
+router.post('/generate-description', requireManagerOrOwner, generateDescription)
+router.post('/extract-from-file', requireManagerOrOwner, extractFromFile)
+router.post('/bulk-import', requireManagerOrOwner, bulkImport)
 
 export default router

@@ -23,6 +23,7 @@ export default function TableCard({
   busy = false,
   selected = false,
   onToggleSelect,
+  onPreviewQr,
   onEdit,
   onDelete,
 }) {
@@ -70,7 +71,13 @@ export default function TableCard({
       </div>
 
       <div className="flex items-center gap-3.5 rounded-xl border border-subtle bg-card-2 p-3">
-        <div className="size-20 shrink-0 overflow-hidden rounded-lg border border-subtle bg-white p-1">
+        <button
+          type="button"
+          onClick={() => onPreviewQr?.(table)}
+          title="Click to enlarge QR code"
+          aria-label={`Open large QR code for table ${table.tableNumber}`}
+          className="size-20 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-subtle bg-white p-1 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
           {qrSrc && (
             <img
               src={qrSrc}
@@ -78,7 +85,7 @@ export default function TableCard({
               className="size-full object-contain"
             />
           )}
-        </div>
+        </button>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-primary">
             {table.label || "Dine-in QR Menu"}
@@ -97,19 +104,25 @@ export default function TableCard({
         </div>
       </div>
 
-      <div className="mt-auto flex items-center justify-end gap-2 border-t border-subtle pt-3">
-        <Button variant="ghost" size="sm" onClick={() => onEdit(table)}>
-          Edit
-        </Button>
-        <Button
-          variant="danger"
-          size="sm"
-          loading={busy}
-          onClick={() => onDelete(table)}
-        >
-          Delete
-        </Button>
-      </div>
+      {(onEdit || onDelete) && (
+        <div className="mt-auto flex items-center justify-end gap-2 border-t border-subtle pt-3">
+          {onEdit && (
+            <Button variant="ghost" size="sm" onClick={() => onEdit(table)}>
+              Edit
+            </Button>
+          )}
+          {onDelete && (
+            <Button
+              variant="danger"
+              size="sm"
+              loading={busy}
+              onClick={() => onDelete(table)}
+            >
+              Delete
+            </Button>
+          )}
+        </div>
+      )}
     </DashboardCard>
   );
 }

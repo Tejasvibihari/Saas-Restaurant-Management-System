@@ -49,3 +49,22 @@ export async function verifyPayment(request, response) {
     )
     response.json({ order })
 }
+
+export async function getPosContext(request, response) {
+    const context = await orderService.getPosContext(
+        request.admin._id,
+        request.query.branchId,
+        getActorBranchId(request),
+    )
+    response.json(context)
+}
+
+export async function createManualOrder(request, response) {
+    const order = await orderService.createManualOrder(
+        request.admin._id,
+        request.body ?? {},
+        getActorBranchId(request),
+        getActorName(request),
+    )
+    response.status(201).json({ order })
+}

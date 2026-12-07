@@ -13,6 +13,7 @@ export default function CategoryBentoTile({
   onDeleteCategory,
   onSeedDefaults,
   seeding = false,
+  canManage = true,
   className = "",
 }) {
   return (
@@ -27,21 +28,23 @@ export default function CategoryBentoTile({
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {categories.length === 0 && (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={seeding}
-              onClick={onSeedDefaults}
-            >
-              Add Starter Presets
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            {categories.length === 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={seeding}
+                onClick={onSeedDefaults}
+              >
+                Add Starter Presets
+              </Button>
+            )}
+            <Button size="sm" onClick={onAddCategory}>
+              + Category
             </Button>
-          )}
-          <Button size="sm" onClick={onAddCategory}>
-            + Category
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -67,7 +70,8 @@ export default function CategoryBentoTile({
             <div
               key={cat.id}
               className={cx(
-                "group inline-flex items-center gap-1 rounded-full border pl-3.5 pr-1.5 py-1.5 text-xs font-semibold transition-all",
+                "group inline-flex items-center gap-1 rounded-full border py-1.5 text-xs font-semibold transition-all",
+                canManage ? "pl-3.5 pr-1.5" : "px-3.5",
                 active
                   ? "border-accent/50 bg-accent/15 text-accent"
                   : "border-subtle bg-card-2 text-primary hover:bg-elevated",
@@ -83,22 +87,26 @@ export default function CategoryBentoTile({
                   {cat.itemCount ?? 0}
                 </span>
               </button>
-              <button
-                type="button"
-                aria-label={`Edit ${cat.name}`}
-                onClick={() => onEditCategory(cat)}
-                className="ml-1 rounded-full p-1 text-secondary hover:bg-app/40 hover:text-primary"
-              >
-                <Icon name="settings" className="size-3" />
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${cat.name}`}
-                onClick={() => onDeleteCategory(cat)}
-                className="rounded-full p-1 text-secondary hover:bg-error/15 hover:text-error"
-              >
-                <Icon name="close" className="size-3" />
-              </button>
+              {canManage && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${cat.name}`}
+                    onClick={() => onEditCategory(cat)}
+                    className="ml-1 rounded-full p-1 text-secondary hover:bg-app/40 hover:text-primary"
+                  >
+                    <Icon name="settings" className="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${cat.name}`}
+                    onClick={() => onDeleteCategory(cat)}
+                    className="rounded-full p-1 text-secondary hover:bg-error/15 hover:text-error"
+                  >
+                    <Icon name="close" className="size-3" />
+                  </button>
+                </>
+              )}
             </div>
           );
         })}

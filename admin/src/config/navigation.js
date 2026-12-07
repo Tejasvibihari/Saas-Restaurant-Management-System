@@ -25,6 +25,12 @@ export const NAV_GROUPS = [
         description: "Live dine-in and takeaway orders.",
       },
       {
+        to: "/take-order",
+        label: "Take Order",
+        icon: "plus",
+        description: "Create a manual dine-in order for a table.",
+      },
+      {
         to: "/tables",
         label: "Tables",
         icon: "tables",

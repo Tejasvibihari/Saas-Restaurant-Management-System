@@ -1,6 +1,8 @@
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { findNavItem } from "../../config/navigation";
 import useAuth from "../../features/auth/hooks/useAuth";
+import { canAccessPath } from "../../features/auth/permissions";
+import Button from "../ui/Button";
 import Icon from "../ui/Icon";
 import Pressable from "../ui/Pressable";
 import StatusBadge from "../ui/StatusBadge";
@@ -20,6 +22,7 @@ export default function TopNav({
   onSearch,
 }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { user: authUser } = useAuth();
   const current = findNavItem(pathname);
 
@@ -81,6 +84,11 @@ export default function TopNav({
 
       {/* Right side */}
       <div className="ml-auto flex items-center gap-2 sm:gap-3 md:ml-0">
+        {canAccessPath(authUser, "/take-order") && (
+          <Button size="sm" onClick={() => navigate("/take-order")}>
+            + Take Order
+          </Button>
+        )}
         {isOwner && sub?.planName && (
           <StatusBadge
             variant={

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
 import Modal from "../../../components/ui/Modal";
@@ -26,6 +27,7 @@ const NEXT_STATUS = {
 };
 
 export default function OrdersPage() {
+  const navigate = useNavigate();
   const confirm = useConfirm();
   const { branches, branch, selectBranch } = useTables();
 
@@ -144,6 +146,9 @@ export default function OrdersPage() {
             )}
             <Button variant="secondary" size="sm" onClick={loadOrders}>
               Refresh
+            </Button>
+            <Button size="sm" onClick={() => navigate("/take-order")}>
+              + Take Order
             </Button>
           </div>
         }

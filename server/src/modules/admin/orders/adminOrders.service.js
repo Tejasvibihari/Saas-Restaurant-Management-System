@@ -1,7 +1,11 @@
+import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import Branch from '../../../models/admin/branch.model.js'
+import MenuCategory from '../../../models/admin/menuCategory.model.js'
+import MenuItem from '../../../models/admin/menuItem.model.js'
 import Order from '../../../models/admin/order.model.js'
-import { generateInvoiceForOrder } from '../../../services/billing.service.js'
-import { restoreInventoryForOrder } from '../inventory/adminInventory.service.js'
+import Table from '../../../models/admin/table.model.js'
+import { computeOrderCharges, generateInvoiceForOrder } from '../../../services/billing.service.js'
+import { deductInventoryForOrder, restoreInventoryForOrder } from '../inventory/adminInventory.service.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { emitOrderNotification } from '../notifications/adminNotifications.service.js'
 
@@ -194,6 +198,351 @@ export async function verifyOrderPayment(
     } else {
         throw new HttpError(400, 'Action must be "confirm" or "reject".')
     }
+
+    return {
+        ...order.toObject(),
+        id: String(order._id),
+        branchId: String(order.branchId),
+        tableId: String(order.tableId),
+    }
+}
+
+function applyOfferPrice(price, discount) {
+    if (!discount?.enabled || !discount.value) return price
+    const now = new Date()
+    if (discount.startsAt && now < new Date(discount.startsAt)) return price
+    if (discount.endsAt && now > new Date(discount.endsAt)) return price
+    if (discount.type === 'percentage') {
+        return Math.max(0, Math.round(price * (1 - discount.value / 100)))
+    }
+    return Math.max(0, price - discount.value)
+}
+
+async function resolveTargetBranch(adminId, requestedBranchId, actorBranchId = null) {
+    const targetId = actorBranchId || requestedBranchId
+    if (targetId) {
+        assertObjectId(String(targetId), 'branchId')
+        const branch = await Branch.findOne({ _id: targetId, adminId }).lean()
+        if (!branch) throw new HttpError(404, 'Branch not found.')
+        return branch
+    }
+    const main =
+        (await Branch.findOne({ adminId, isMainBranch: true }).lean()) ||
+        (await Branch.findOne({ adminId }).sort({ createdAt: 1 }).lean())
+    if (!main) throw new HttpError(404, 'No branch found for this restaurant.')
+    return main
+}
+
+export async function getPosContext(adminId, branchId, actorBranchId = null) {
+    const branches = await Branch.find({
+        adminId,
+        ...(actorBranchId ? { _id: actorBranchId } : {}),
+    })
+        .select('name isMainBranch status')
+        .sort({ isMainBranch: -1, createdAt: 1 })
+        .lean()
+
+    const branch = await resolveTargetBranch(adminId, branchId, actorBranchId)
+
+    const [tables, activeOrders, categories, menuItems, itemFreq] = await Promise.all([
+        Table.find({ adminId, branchId: branch._id, orderType: 'dine_in' })
+            .sort({ tableNumber: 1 })
+            .lean(),
+        Order.find({
+            adminId,
+            branchId: branch._id,
+            sessionClosed: false,
+            status: { $nin: ['completed', 'cancelled'] },
+        })
+            .select('tableId orderNumber status totalAmount items customerName customerPhone')
+            .sort({ createdAt: -1 })
+            .lean(),
+        MenuCategory.find({ adminId, branchId: branch._id, isActive: { $ne: false } })
+            .sort({ sortOrder: 1, name: 1 })
+            .lean(),
+        MenuItem.find({ adminId, branchId: branch._id, isAvailable: true })
+            .sort({ name: 1 })
+            .lean(),
+        Order.aggregate([
+            {
+                $match: {
+                    adminId: branch.adminId,
+                    branchId: branch._id,
+                    status: { $ne: 'cancelled' },
+                },
+            },
+            { $unwind: '$items' },
+            {
+                $group: {
+                    _id: '$items.menuItemId',
+                    count: { $sum: '$items.quantity' },
+                },
+            },
+        ]),
+    ])
+
+    const activeByTable = new Map()
+    for (const o of activeOrders) {
+        const key = String(o.tableId)
+        if (!activeByTable.has(key)) {
+            activeByTable.set(key, {
+                id: String(o._id),
+                orderNumber: o.orderNumber,
+                status: o.status,
+                totalAmount: o.totalAmount,
+                itemCount: Array.isArray(o.items)
+                    ? o.items.reduce((s, it) => s + (it.quantity || 1), 0)
+                    : 0,
+                customerName: o.customerName || '',
+                customerPhone: o.customerPhone || '',
+            })
+        }
+    }
+
+    const availableTables = []
+    const occupiedTables = []
+    for (const t of tables) {
+        if (t.status === 'inactive') continue
+        const id = String(t._id)
+        const activeOrder = activeByTable.get(id) || null
+        const entry = {
+            id,
+            tableNumber: t.tableNumber,
+            area: t.area || 'Main Hall',
+            capacity: t.capacity || 4,
+            label: t.label || '',
+            status: activeOrder ? 'occupied' : 'available',
+            activeOrder,
+        }
+        if (activeOrder) occupiedTables.push(entry)
+        else availableTables.push(entry)
+    }
+
+    const freqMap = new Map(itemFreq.map((f) => [String(f._id), f.count || 0]))
+    const catMap = new Map(categories.map((c) => [String(c._id), c.name]))
+
+    const items = menuItems
+        .map((it) => ({
+            id: String(it._id),
+            name: it.name,
+            description: it.description || '',
+            categoryId: it.categoryId ? String(it.categoryId) : '',
+            category: it.categoryId ? catMap.get(String(it.categoryId)) || '' : '',
+            foodType: it.foodType || 'veg',
+            price: it.price ?? 0,
+            imageUrl: it.imageUrl || '',
+            variants: it.variants ?? [],
+            customizationGroups: it.customizationGroups ?? [],
+            discount: it.discount ?? null,
+            isCombo: Boolean(it.isCombo),
+            orderCount: freqMap.get(String(it._id)) || 0,
+        }))
+        .sort((a, b) => b.orderCount - a.orderCount || a.name.localeCompare(b.name))
+
+    return {
+        branches: branches.map((b) => ({
+            id: String(b._id),
+            name: b.name,
+            isMainBranch: Boolean(b.isMainBranch),
+        })),
+        selectedBranch: {
+            id: String(branch._id),
+            name: branch.name,
+        },
+        availableTables,
+        occupiedTables,
+        categories: categories.map((c) => ({ id: String(c._id), name: c.name })),
+        items,
+    }
+}
+
+export async function createManualOrder(
+    adminId,
+    body = {},
+    actorBranchId = null,
+    actorName = 'Staff',
+) {
+    const branch = await resolveTargetBranch(adminId, body.branchId, actorBranchId)
+    assertObjectId(body.tableId, 'tableId')
+
+    const table = await Table.findOne({
+        _id: body.tableId,
+        adminId,
+        branchId: branch._id,
+    }).lean()
+    if (!table) throw new HttpError(404, 'Table not found in this branch.')
+
+    const rawItems = Array.isArray(body.items) ? body.items : []
+    if (rawItems.length === 0) {
+        throw new HttpError(400, 'Add at least one dish to place an order.')
+    }
+
+    const menuItemIds = rawItems.map((entry) => entry.menuItemId).filter(Boolean)
+    for (const id of menuItemIds) assertObjectId(id, 'menuItemId')
+
+    const dbItems = await MenuItem.find({
+        _id: { $in: menuItemIds },
+        adminId,
+        branchId: branch._id,
+    }).lean()
+    const itemMap = new Map(dbItems.map((it) => [String(it._id), it]))
+
+    const normalizedItems = []
+    for (const entry of rawItems) {
+        const dbItem = itemMap.get(String(entry.menuItemId))
+        if (!dbItem) {
+            throw new HttpError(404, 'One or more selected dishes do not exist in this branch.')
+        }
+        if (dbItem.isAvailable === false) {
+            throw new HttpError(400, `"${dbItem.name}" is currently out of stock.`)
+        }
+
+        const quantity = Math.min(99, Math.max(1, parseInt(entry.quantity, 10) || 1))
+        let basePrice = dbItem.price ?? 0
+        let variantName = ''
+
+        if (Array.isArray(dbItem.variants) && dbItem.variants.length > 0) {
+            const chosenVariant =
+                dbItem.variants.find((v) => v.name === entry.variantName) ||
+                dbItem.variants.find((v) => v.isDefault) ||
+                dbItem.variants[0]
+            if (chosenVariant.isAvailable === false) {
+                throw new HttpError(
+                    400,
+                    `"${dbItem.name} (${chosenVariant.name})" is unavailable.`,
+                )
+            }
+            basePrice = chosenVariant.price
+            variantName = chosenVariant.name
+        }
+
+        const discountedBase = applyOfferPrice(basePrice, dbItem.discount)
+        const selectedCustomizations = []
+        let customizationExtra = 0
+        const reqCustomizations = Array.isArray(entry.customizations)
+            ? entry.customizations
+            : []
+
+        for (const group of dbItem.customizationGroups ?? []) {
+            const match = reqCustomizations.find((c) => c.groupName === group.name)
+            const chosenNames = Array.isArray(match?.optionNames) ? match.optionNames : []
+            if (group.required && chosenNames.length === 0) {
+                throw new HttpError(
+                    400,
+                    `Please select "${group.name}" for "${dbItem.name}".`,
+                )
+            }
+            if (chosenNames.length > 0) {
+                let groupExtra = 0
+                const validNames = []
+                for (const optName of chosenNames) {
+                    const opt = (group.options ?? []).find((o) => o.name === optName)
+                    if (opt && opt.isAvailable !== false) {
+                        validNames.push(opt.name)
+                        groupExtra += Number(opt.price) || 0
+                    }
+                }
+                if (validNames.length > 0) {
+                    customizationExtra += groupExtra
+                    selectedCustomizations.push({
+                        groupName: group.name,
+                        optionNames: validNames,
+                        extraPrice: groupExtra,
+                    })
+                }
+            }
+        }
+
+        const unitPrice = discountedBase + customizationExtra
+        normalizedItems.push({
+            menuItemId: dbItem._id,
+            name: dbItem.name,
+            foodType: dbItem.foodType || 'veg',
+            variantName,
+            customizations: selectedCustomizations,
+            unitPrice,
+            quantity,
+            lineTotal: unitPrice * quantity,
+            notes: String(entry.notes ?? '').trim().slice(0, 200),
+        })
+    }
+
+    const customerName = String(body.customerName ?? '').trim().slice(0, 80)
+    const customerPhone = String(body.customerPhone ?? '').replace(/\D/g, '').slice(-15)
+
+    const adminSetting = await AdminSetting.findOne({ adminId })
+        .select('operations')
+        .lean()
+
+    let order = await Order.findOne({
+        adminId,
+        branchId: branch._id,
+        tableId: table._id,
+        sessionClosed: false,
+        status: { $nin: ['completed', 'cancelled'] },
+    })
+
+    const isUpdate = Boolean(order)
+
+    if (order) {
+        order.items.push(...normalizedItems)
+        const subtotal = order.items.reduce((sum, it) => sum + it.lineTotal, 0)
+        const charges = computeOrderCharges(subtotal, order.orderType, adminSetting)
+        Object.assign(order, charges)
+        if (customerName) order.customerName = customerName
+        if (customerPhone) order.customerPhone = customerPhone
+        if (body.customerNote) {
+            order.customerNote = String(body.customerNote).trim().slice(0, 300)
+        }
+        await order.save()
+    } else {
+        const orderNumber = `ORD-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 90)}`
+        const subtotal = normalizedItems.reduce((sum, it) => sum + it.lineTotal, 0)
+        const charges = computeOrderCharges(subtotal, table.orderType, adminSetting)
+        order = await Order.create({
+            adminId,
+            branchId: branch._id,
+            tableId: table._id,
+            orderNumber,
+            sessionId: `staff-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`,
+            orderType: table.orderType,
+            tableNumber: table.tableNumber,
+            customerName: customerName || 'Walk-in Guest',
+            customerPhone,
+            customerNote: String(body.customerNote ?? '').trim().slice(0, 300),
+            items: normalizedItems,
+            ...charges,
+            status: 'placed',
+            paymentMode: branch.orderSettings?.paymentMode || 'pay_at_desk',
+            paymentStatus: 'unpaid',
+            confirmedByName: actorName,
+        })
+    }
+
+    await emitOrderNotification({
+        adminId,
+        branch,
+        orderId: order._id,
+        eventType: isUpdate ? 'order_updated' : 'order_created',
+        title: isUpdate
+            ? `Items Added — ${order.orderNumber}`
+            : `New Order ${order.orderNumber}`,
+        message: `Table ${table.tableNumber}: ${normalizedItems.reduce((s, i) => s + i.quantity, 0)} item(s) · ₹${order.totalAmount}`,
+        orderData: {
+            orderNumber: order.orderNumber,
+            customerName: order.customerName,
+            customerPhone: order.customerPhone,
+            total: order.totalAmount,
+        },
+    })
+
+    deductInventoryForOrder({
+        adminId,
+        branchId: branch._id,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        items: normalizedItems,
+    }).catch(() => {})
 
     return {
         ...order.toObject(),

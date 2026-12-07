@@ -136,39 +136,64 @@ export default function MenuItemCard({
         )}
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-subtle pt-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onToggleAvailable(item)}
-            className={cx(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
-              item.isAvailable
-                ? "border-success/30 bg-success/10 text-success"
-                : "border-subtle bg-card-2 text-secondary",
-            )}
-          >
+          {onToggleAvailable ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onToggleAvailable(item)}
+              className={cx(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                item.isAvailable
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "border-subtle bg-card-2 text-secondary",
+              )}
+            >
+              <span
+                className={cx(
+                  "size-1.5 rounded-full",
+                  item.isAvailable ? "bg-success" : "bg-secondary",
+                )}
+              />
+              {item.isAvailable ? "In stock" : "Unavailable"}
+            </button>
+          ) : (
             <span
               className={cx(
-                "size-1.5 rounded-full",
-                item.isAvailable ? "bg-success" : "bg-secondary",
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold",
+                item.isAvailable
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "border-subtle bg-card-2 text-secondary",
               )}
-            />
-            {item.isAvailable ? "In stock" : "Unavailable"}
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => onEdit(item)}>
-              Edit
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              loading={busy}
-              onClick={() => onDelete(item)}
             >
-              Delete
-            </Button>
-          </div>
+              <span
+                className={cx(
+                  "size-1.5 rounded-full",
+                  item.isAvailable ? "bg-success" : "bg-secondary",
+                )}
+              />
+              {item.isAvailable ? "In stock" : "Unavailable"}
+            </span>
+          )}
+
+          {(onEdit || onDelete) && (
+            <div className="flex items-center gap-1.5">
+              {onEdit && (
+                <Button variant="secondary" size="sm" onClick={() => onEdit(item)}>
+                  Edit
+                </Button>
+              )}
+              {onDelete && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={busy}
+                  onClick={() => onDelete(item)}
+                >
+                  Delete
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </DashboardCard>

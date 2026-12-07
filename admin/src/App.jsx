@@ -13,6 +13,7 @@ import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import CustomersPage from "./features/orders/pages/CustomersPage";
 import OrdersPage from "./features/orders/pages/OrdersPage";
+import TakeOrderPage from "./features/orders/pages/TakeOrderPage";
 import ReportsPage from "./features/reports/pages/ReportsPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import StaffPage from "./features/staff/pages/StaffPage";
@@ -23,6 +24,7 @@ import AdminLayout from "./layouts/AdminLayout";
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
   "/orders": <OrdersPage />,
+  "/take-order": <TakeOrderPage />,
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/inventory": <InventoryPage />,

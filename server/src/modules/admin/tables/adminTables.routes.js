@@ -28,11 +28,11 @@ router.get(
     requirePermission('tables.manage', 'orders.view', 'orders.create'),
     getOverview,
 )
-router.post('/', requirePermission('tables.manage'), createTable)
-router.post('/bulk-create', requirePermission('tables.manage'), bulkCreateTables)
-router.post('/bulk-delete', requirePermission('tables.manage'), bulkDeleteTables)
-router.patch('/:id', requirePermission('tables.manage'), updateTable)
-router.delete('/:id', requirePermission('tables.manage'), deleteTable)
+router.post('/', requireManagerOrOwner, createTable)
+router.post('/bulk-create', requireManagerOrOwner, bulkCreateTables)
+router.post('/bulk-delete', requireManagerOrOwner, bulkDeleteTables)
+router.patch('/:id', requireManagerOrOwner, updateTable)
+router.delete('/:id', requireManagerOrOwner, deleteTable)
 
 router.patch('/branches/:branchId/geofence', requireManagerOrOwner, updateGeofence)
 router.patch('/branches/:branchId/theme', requireManagerOrOwner, updateTheme)
