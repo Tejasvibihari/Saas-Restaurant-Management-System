@@ -8,6 +8,7 @@ import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import SubscriptionsPage from "./features/subscriptions/pages/SubscriptionsPage";
+import SupportPage from "./features/support/pages/SupportPage";
 import UsersPage from "./features/users/pages/UsersPage";
 import AdminLayout from "./layouts/AdminLayout";
 import ConfirmProvider from "./components/ui/ConfirmProvider";
@@ -22,6 +23,7 @@ const PAGE_ELEMENTS = {
   "/plans": <PlansPage />,
   "/subscriptions": <SubscriptionsPage />,
   "/users": <UsersPage />,
+  "/support": <SupportPage />,
   "/audit-logs": <AuditLogsPage />,
   "/settings": <SettingPage />,
 };

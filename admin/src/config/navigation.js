@@ -95,6 +95,12 @@ export const NAV_GROUPS = [
     label: "System",
     items: [
       {
+        to: "/support",
+        label: "Support",
+        icon: "mail",
+        description: "Contact Super Admin via WhatsApp, phone, email, or live chat.",
+      },
+      {
         to: "/settings",
         label: "Settings",
         icon: "settings",

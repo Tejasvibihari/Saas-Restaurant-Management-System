@@ -63,9 +63,32 @@ export default function GeneralSection({ form, changes, className }) {
         <TextField form={form} path="general.websiteUrl" label="Website" type="url" placeholder="https://" />
         <TextField form={form} path="general.supportEmail" label="Support email" type="email" />
         <TextField form={form} path="general.supportPhone" label="Support phone" type="tel" />
+        <TextField
+          form={form}
+          path="general.supportWhatsapp"
+          label="Support WhatsApp number"
+          type="tel"
+          placeholder="+91 98765 00000"
+          hint="Used for instant WhatsApp support chat from restaurant admin panels."
+        />
         <TextField form={form} path="general.logoUrl" label="Logo URL" type="url" placeholder="https://" />
         <TextField form={form} path="general.faviconUrl" label="Favicon URL" type="url" placeholder="https://" />
       </FieldGrid>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SwitchField
+          form={form}
+          path="general.supportAvailable"
+          label="Super Admin Online for Support"
+          hint="When off, the AI assistant responds immediately on your behalf."
+        />
+        <SwitchField
+          form={form}
+          path="general.supportAiAutoReply"
+          label="AI Support Assistant"
+          hint="Automatically replies and collects query details when you are unavailable."
+        />
+      </div>
 
       <SwitchField
         form={form}

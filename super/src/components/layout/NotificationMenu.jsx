@@ -4,12 +4,20 @@ import cx from "../../lib/cx";
 import Icon from "../ui/Icon";
 import Pressable from "../ui/Pressable";
 
-/**
- * Bell button with a dropdown.
- * `notifications`: [{ id, title, description?, time?, read? }]
- * Pass real data from your API; the empty state shows when there is none.
- */
-export default function NotificationMenu({ notifications = [] }) {
+function formatRelative(iso) {
+  if (!iso) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+export default function NotificationMenu({
+  notifications = [],
+  onSelectNotification,
+  onMarkAllRead,
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismissable(ref, open, () => setOpen(false));
@@ -29,8 +37,10 @@ export default function NotificationMenu({ notifications = [] }) {
         {unread > 0 && (
           <span
             aria-hidden="true"
-            className="absolute right-2.5 top-2.5 size-2 rounded-full bg-accent ring-2 ring-card-2"
-          />
+            className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-[18px] text-white ring-2 ring-card-2"
+          >
+            {unread > 9 ? "9+" : unread}
+          </span>
         )}
       </Pressable>
 
@@ -38,10 +48,19 @@ export default function NotificationMenu({ notifications = [] }) {
         <div
           role="region"
           aria-label="Notifications"
-          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] origin-top-right animate-pop rounded-2xl border border-subtle bg-elevated shadow-card-hover"
+          className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] origin-top-right animate-pop rounded-2xl border border-subtle bg-elevated shadow-card-hover"
         >
-          <div className="border-b border-subtle px-4 py-3">
+          <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
             <p className="text-sm font-semibold text-primary">Notifications</p>
+            {unread > 0 && onMarkAllRead && (
+              <button
+                type="button"
+                onClick={onMarkAllRead}
+                className="text-xs font-medium text-accent hover:underline"
+              >
+                Mark all read
+              </button>
+            )}
           </div>
 
           {notifications.length === 0 ? (
@@ -50,28 +69,39 @@ export default function NotificationMenu({ notifications = [] }) {
                 <Icon name="bell" className="size-5" />
               </div>
               <p className="text-sm font-medium text-primary">You're all caught up</p>
-              <p className="text-xs text-secondary">New notifications will show up here.</p>
+              <p className="text-xs text-secondary">New support & platform alerts will show up here.</p>
             </div>
           ) : (
             <ul className="max-h-80 divide-y divide-subtle overflow-y-auto">
               {notifications.map((n) => (
-                <li key={n.id} className="flex gap-3 px-4 py-3">
-                  <span
-                    aria-hidden="true"
-                    className={cx(
-                      "mt-1.5 size-2 shrink-0 rounded-full",
-                      n.read ? "bg-transparent" : "bg-accent",
-                    )}
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-primary">{n.title}</p>
-                    {n.description && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-secondary">
-                        {n.description}
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onSelectNotification?.(n);
+                    }}
+                    className="flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-card-2"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        n.read ? "bg-transparent" : "bg-accent",
+                      )}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-primary">{n.title}</p>
+                      {n.description && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-secondary">
+                          {n.description}
+                        </p>
+                      )}
+                      <p className="mt-1 text-[11px] text-secondary">
+                        {formatRelative(n.createdAt)}
                       </p>
-                    )}
-                    {n.time && <p className="mt-1 text-[11px] text-secondary">{n.time}</p>}
-                  </div>
+                    </div>
+                  </button>
                 </li>
               ))}
             </ul>

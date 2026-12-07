@@ -50,8 +50,11 @@ const superSettingSchema = new Schema(
             logoUrl: { type: String },
             faviconUrl: { type: String },
             websiteUrl: { type: String },
-            supportEmail: { type: String },
-            supportPhone: { type: String },
+            supportEmail: { type: String, default: "" },
+            supportPhone: { type: String, default: "" },
+            supportWhatsapp: { type: String, default: "" },
+            supportAvailable: { type: Boolean, default: true },
+            supportAiAutoReply: { type: Boolean, default: true },
             address: {
                 line1: { type: String },
                 line2: { type: String },

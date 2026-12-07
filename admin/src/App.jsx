@@ -18,6 +18,7 @@ import TakeOrderPage from "./features/orders/pages/TakeOrderPage";
 import ReportsPage from "./features/reports/pages/ReportsPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
 import StaffPage from "./features/staff/pages/StaffPage";
+import SupportPage from "./features/support/pages/SupportPage";
 import BranchThemePage from "./features/tables/pages/BranchThemePage";
 import TableStatusPage from "./features/tables/pages/TableStatusPage";
 import TablesPage from "./features/tables/pages/TablesPage";
@@ -36,6 +37,7 @@ const PAGE_ELEMENTS = {
   "/coupons": <CouponsPage />,
   "/branch-settings": <BranchThemePage />,
   "/reports": <ReportsPage />,
+  "/support": <SupportPage />,
   "/settings": <SettingsPage />,
 };
 

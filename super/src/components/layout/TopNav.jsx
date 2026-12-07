@@ -13,6 +13,8 @@ import ProfileMenu from "./ProfileMenu";
 export default function TopNav({
   user,
   notifications,
+  onSelectNotification,
+  onMarkAllRead,
   onOpenMenu,
   onSignOut,
   onSearch,
@@ -69,7 +71,11 @@ export default function TopNav({
 
       {/* Right side */}
       <div className="ml-auto flex items-center gap-2 sm:gap-3 md:ml-0">
-        <NotificationMenu notifications={notifications} />
+        <NotificationMenu
+          notifications={notifications}
+          onSelectNotification={onSelectNotification}
+          onMarkAllRead={onMarkAllRead}
+        />
         <ThemeToggle />
         <div aria-hidden="true" className="hidden h-6 w-px bg-subtle sm:block" />
         <ProfileMenu user={user} onSignOut={onSignOut} />

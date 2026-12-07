@@ -29,6 +29,7 @@ const notificationSchema = new Schema(
                 'order_cancelled',
                 'payment_submitted',
                 'payment_confirmed',
+                'support_reply',
             ],
             required: true,
         },

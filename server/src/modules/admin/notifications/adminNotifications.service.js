@@ -1,6 +1,7 @@
 import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import DevicePushToken from '../../../models/admin/devicePushToken.model.js'
 import Notification from '../../../models/admin/notification.model.js'
+import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import {
     dispatchExternalOrderAlerts,
     isOrderEventEnabled,
@@ -33,20 +34,17 @@ export function resolveTargetRoles(branch, eventType) {
     const cfg = branch?.orderSettings?.notifications ?? {}
     let roles
     if (eventType === 'order_created' || eventType === 'order_updated') {
-        roles =
-            Array.isArray(cfg.orderCreatedRoles) && cfg.orderCreatedRoles.length > 0
-                ? cfg.orderCreatedRoles
-                : DEFAULT_NOTIFICATION_ROUTING.orderCreatedRoles
+        roles = Array.isArray(cfg.orderCreatedRoles)
+            ? cfg.orderCreatedRoles
+            : DEFAULT_NOTIFICATION_ROUTING.orderCreatedRoles
     } else if (eventType === 'order_cancelled') {
-        roles =
-            Array.isArray(cfg.orderCancelledRoles) && cfg.orderCancelledRoles.length > 0
-                ? cfg.orderCancelledRoles
-                : DEFAULT_NOTIFICATION_ROUTING.orderCancelledRoles
+        roles = Array.isArray(cfg.orderCancelledRoles)
+            ? cfg.orderCancelledRoles
+            : DEFAULT_NOTIFICATION_ROUTING.orderCancelledRoles
     } else {
-        roles =
-            Array.isArray(cfg.paymentRoles) && cfg.paymentRoles.length > 0
-                ? cfg.paymentRoles
-                : DEFAULT_NOTIFICATION_ROUTING.paymentRoles
+        roles = Array.isArray(cfg.paymentRoles)
+            ? cfg.paymentRoles
+            : DEFAULT_NOTIFICATION_ROUTING.paymentRoles
     }
 
     // Only notify the owner/admin when they directly manage this branch.
@@ -65,7 +63,10 @@ export async function emitOrderNotification({
     message,
     orderData = null,
 }) {
-    const adminSetting = await AdminSetting.findOne({ adminId }).lean()
+    const [adminSetting, superSetting] = await Promise.all([
+        AdminSetting.findOne({ adminId }).lean(),
+        SuperSetting.getSettings(),
+    ])
     if (!isOrderEventEnabled(adminSetting, eventType)) {
         return null
     }
@@ -91,17 +92,23 @@ export async function emitOrderNotification({
         orderData,
     })
 
+    const pushAllowed =
+        superSetting?.notifications?.channels?.pushEnabled !== false &&
+        adminSetting?.notifications?.pushEnabled !== false
+
     // Fire-and-forget Expo mobile push notifications
-    dispatchExpoPushNotifications({
-        adminId,
-        branch,
-        orderId,
-        eventType,
-        targetRoles,
-        title,
-        message,
-        orderData,
-    }).catch(() => {})
+    if (pushAllowed) {
+        dispatchExpoPushNotifications({
+            adminId,
+            branch,
+            orderId,
+            eventType,
+            targetRoles,
+            title,
+            message,
+            orderData,
+        }).catch(() => {})
+    }
 
     return created
 }
@@ -133,6 +140,7 @@ export async function listNotifications(request) {
 
         const docs = await Notification.find({
             adminId: request.admin._id,
+            targetRoles: actorRoleKey,
             ...(actorBranchId ? { branchId: actorBranchId } : {}),
             eventType: { $in: allowedEvents },
         })
@@ -260,9 +268,10 @@ async function dispatchExpoPushNotifications({
                 targetRoles.includes('branch_manager')
             )
         }
-        // Staff: deliver based on assigned branch + order/payment permissions.
+        // Staff: deliver based on assigned branch + branch role routing + order/payment permissions.
         return (
             String(item.branchId) === String(branch._id) &&
+            targetRoles.includes(item.roleKey) &&
             hasAnyPermission(item.permissions, requiredPermissions)
         )
     })
@@ -313,4 +322,44 @@ async function dispatchExpoPushNotifications({
     if (deadTokens.length > 0) {
         await DevicePushToken.deleteMany({ token: { $in: deadTokens } })
     }
+}
+
+export async function emitSupportReplyNotification({
+    adminId,
+    branch,
+    title,
+    message,
+}) {
+    if (!branch?._id) return null
+    const [adminSetting, superSetting] = await Promise.all([
+        AdminSetting.findOne({ adminId }).lean(),
+        SuperSetting.getSettings(),
+    ])
+    const targetRoles = ['owner', 'branch_manager']
+    const created = await Notification.create({
+        adminId,
+        branchId: branch._id,
+        orderId: null,
+        eventType: 'support_reply',
+        targetRoles,
+        title: String(title || 'Support Reply').slice(0, 120),
+        message: String(message || '').slice(0, 300),
+    })
+
+    const pushAllowed =
+        superSetting?.notifications?.channels?.pushEnabled !== false &&
+        adminSetting?.notifications?.pushEnabled !== false
+    if (pushAllowed) {
+        dispatchExpoPushNotifications({
+            adminId,
+            branch,
+            orderId: null,
+            eventType: 'support_reply',
+            targetRoles,
+            title: created.title,
+            message: created.message,
+            orderData: null,
+        }).catch(() => {})
+    }
+    return created
 }

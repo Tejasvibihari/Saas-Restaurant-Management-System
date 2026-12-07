@@ -12,6 +12,7 @@ const ROUTE_PERMISSIONS = {
   "/branch-settings": "__manager_or_owner__",
   "/branch-theme": "__manager_or_owner__",
   "/reports": "__manager_or_owner__",
+  "/support": "__manager_or_owner__",
   "/settings": "__owner_only__",
 };
 
