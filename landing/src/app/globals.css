@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+/*
+ * Warm paper ramp: the world is the kitchen pass, thermal tickets and steel rails.
+ * One accent, curry-leaf green, used for the primary action and one key figure.
+ */
+:root {
+  --paper: #f7f4ee;
+  --card: #fdfbf7;
+  --raised: #efe9df;
+  --ink: #1f1b16;
+  --ink-2: #5e554a;
+  --ink-3: #736a5e;
+  --line: rgb(31 27 22 / 0.09);
+  --line-strong: rgb(31 27 22 / 0.16);
+
+  --night: #161513;
+  --night-card: #1c1a18;
+  --night-raised: #262421;
+  --night-ink: #efe9de;
+  --night-ink-2: #aaa398;
+  --night-line: rgb(239 233 222 / 0.09);
+
+  --leaf: #1f5f3b;
+  --leaf-hover: #184d30;
+  --leaf-soft: #e3ece4;
+  --chili: #b4432b;
+  --turmeric: #c98a1b;
+  --receipt: #fffdf8;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-night: var(--night);
+  --color-night-card: var(--night-card);
+  --color-night-raised: var(--night-raised);
+  --color-night-ink: var(--night-ink);
+  --color-night-ink-2: var(--night-ink-2);
+  --color-night-line: var(--night-line);
+  --color-leaf: var(--leaf);
+  --color-leaf-hover: var(--leaf-hover);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-chili: var(--chili);
+  --color-turmeric: var(--turmeric);
+  --color-receipt: var(--receipt);
+  --font-sans: var(--font-instrument);
+  --font-mono: var(--font-plex-mono);
+  --ease-out: var(--ease);
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-instrument), system-ui, sans-serif;
+  font-feature-settings: "ss01";
+}
+
+::selection {
+  background: var(--leaf-soft);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Signature: the torn edge of a thermal ticket */
+.ticket-edge-bottom {
+  --tooth: 8px;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+}
+
+.ticket-rule {
+  background-image: linear-gradient(to right, var(--line-strong) 50%, transparent 0);
+  background-size: 6px 1px;
+  background-repeat: repeat-x;
+  height: 1px;
+}
+
+/* One entrance on load */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: rise 480ms var(--ease) both;
+}
+
+.rise-1 { animation-delay: 60ms; }
+.rise-2 { animation-delay: 120ms; }
+.rise-3 { animation-delay: 180ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .rise { animation: none; }
+}
+
+/* Legal documents */
+.prose-legal h2 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  margin-top: 48px;
+  margin-bottom: 12px;
+}
+.prose-legal h3 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  margin-top: 24px;
+  margin-bottom: 8px;
+}
+.prose-legal p,
+.prose-legal li {
+  font-size: 15px;
+  line-height: 26px;
+  color: var(--ink-2);
+}
+.prose-legal p + p { margin-top: 12px; }
+.prose-legal ul {
+  list-style: disc;
+  padding-left: 20px;
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+.prose-legal a {
+  color: var(--leaf);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-legal strong { color: var(--ink); font-weight: 500; }
+.prose-legal table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.prose-legal th,
+.prose-legal td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.prose-legal th {
+  color: var(--ink);
+  font-weight: 500;
+  background: var(--raised);
+}
