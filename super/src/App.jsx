@@ -6,6 +6,8 @@ import LoginPage from "./features/auth/pages/LoginPage";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
 import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
+import RestaurantOverviewPage from "./features/restaurants/pages/RestaurantOverviewPage";
+import RestaurantsPage from "./features/restaurants/pages/RestaurantsPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import SubscriptionsPage from "./features/subscriptions/pages/SubscriptionsPage";
 import SupportPage from "./features/support/pages/SupportPage";
@@ -19,6 +21,7 @@ import ThemeProvider from "./theme/ThemeProvider";
 // "coming soon" placeholder, so every sidebar item already works.
 const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
+  "/restaurants": <RestaurantsPage />,
   "/features": <FeaturesPage />,
   "/plans": <PlansPage />,
   "/subscriptions": <SubscriptionsPage />,
@@ -28,10 +31,13 @@ const PAGE_ELEMENTS = {
   "/settings": <SettingPage />,
 };
 
-const adminRoutes = NAV_ITEMS.map((item) => ({
-  path: item.to,
-  element: PAGE_ELEMENTS[item.to] ?? <PagePlaceholder item={item} />,
-}));
+const adminRoutes = [
+  ...NAV_ITEMS.map((item) => ({
+    path: item.to,
+    element: PAGE_ELEMENTS[item.to] ?? <PagePlaceholder item={item} />,
+  })),
+  { path: "/restaurants/:id", element: <RestaurantOverviewPage /> },
+];
 
 const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/login" replace /> },

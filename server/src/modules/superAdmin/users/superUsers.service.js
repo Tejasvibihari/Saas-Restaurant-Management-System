@@ -69,6 +69,8 @@ export async function listUsers(query = {}) {
             { name: rx },
             { email: rx },
             { phone: rx },
+            { 'restaurant.name': rx },
+            { 'restaurant.city': rx },
             { 'subscription.planName': rx },
         ]
     }

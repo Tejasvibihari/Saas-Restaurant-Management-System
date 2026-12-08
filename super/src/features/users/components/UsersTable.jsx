@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import Avatar from "../../../components/ui/Avatar";
 import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
@@ -210,6 +211,13 @@ export default function UsersTable({
 
                   <td className="px-5 py-3.5">
                     <div className="flex items-center justify-end gap-2">
+                      <Link
+                        to={`/restaurants/${user.id}`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-secondary transition-colors hover:bg-card-2 hover:text-primary"
+                      >
+                        <Icon name="dashboard" className="size-3.5" />
+                        Dashboard
+                      </Link>
                       <Button
                         variant="ghost"
                         size="sm"
