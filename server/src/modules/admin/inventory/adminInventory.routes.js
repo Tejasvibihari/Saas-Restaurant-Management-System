@@ -4,6 +4,7 @@ import {
     requireSession,
 } from '../../../middleware/requireAdmin.js'
 import * as inventoryService from './adminInventory.service.js'
+import * as dashboardService from './adminInventoryDashboard.service.js'
 
 const router = express.Router()
 
@@ -38,6 +39,153 @@ router.get(
             request.admin._id,
             request.query,
             actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.get(
+    '/dashboard',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await dashboardService.getInventoryDashboard(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.get(
+    '/staff-cash-summary',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await dashboardService.getStaffCashSummary(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/expenses/settle-salary',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await dashboardService.settleStaffCashInSalary(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+            actorName(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/expenses/undo-salary',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await dashboardService.undoSalaryDeduction(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.get(
+    '/shopping-list',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.getShoppingList(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.get(
+    '/recipe-costs',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.getRecipeCosts(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.get(
+    '/link-suggestions',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.getLinkSuggestions(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/auto-link',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.applyAutoLinks(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/bulk',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.bulkCreateInventoryItems(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+            actorName(request),
+        )
+        response.status(201).json(data)
+    },
+)
+
+router.post(
+    '/bulk-restock',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.bulkRestock(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+            actorName(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/stock-count',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.submitStockCount(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+            actorName(request),
         )
         response.json(data)
     },
@@ -79,6 +227,7 @@ router.patch(
             request.params.id,
             actorBranchId(request),
             actorName(request),
+            request.body ?? {},
         )
         response.json({ expense })
     },
@@ -125,6 +274,33 @@ router.patch(
     },
 )
 
+router.get(
+    '/:id/links',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.getItemLinks(
+            request.admin._id,
+            request.params.id,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.put(
+    '/:id/links',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.setItemLinks(
+            request.admin._id,
+            request.params.id,
+            request.body ?? {},
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
 router.post(
     '/:id/adjust',
     requirePermission('inventory.update'),
@@ -149,7 +325,7 @@ router.delete(
             request.params.id,
             actorBranchId(request),
         )
-        response.json({ message: 'Inventory item deleted.' })
+        response.json({ message: 'Stock item removed. Its past history is kept.' })
     },
 )
 

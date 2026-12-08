@@ -147,6 +147,14 @@ const menuItemSchema = new Schema(
             type: Boolean,
             default: true,
         },
+        /**
+         * True when the inventory system (not a person) marked this dish unavailable because
+         * a linked stock item ran out. It is switched back on automatically after restock.
+         */
+        autoDisabledByInventory: {
+            type: Boolean,
+            default: false,
+        },
         /** Optional recipe ingredients linked to InventoryItem for auto-deduction on orders */
         ingredients: {
             type: [
@@ -217,6 +225,7 @@ menuItemSchema.methods.toClient = function toClient() {
         tags: this.tags,
         isFeatured: this.isFeatured,
         isAvailable: this.isAvailable,
+        autoDisabledByInventory: Boolean(this.autoDisabledByInventory),
         ingredients: Array.isArray(this.ingredients)
             ? this.ingredients.map((ing) => ({
                   inventoryItemId: String(ing.inventoryItemId),

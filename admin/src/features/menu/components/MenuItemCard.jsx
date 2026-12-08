@@ -154,7 +154,7 @@ export default function MenuItemCard({
                   item.isAvailable ? "bg-success" : "bg-secondary",
                 )}
               />
-              {item.isAvailable ? "In stock" : "Unavailable"}
+              {item.isAvailable ? "In stock" : item.autoDisabledByInventory ? "Out of stock (auto)" : "Unavailable"}
             </button>
           ) : (
             <span
@@ -171,7 +171,7 @@ export default function MenuItemCard({
                   item.isAvailable ? "bg-success" : "bg-secondary",
                 )}
               />
-              {item.isAvailable ? "In stock" : "Unavailable"}
+              {item.isAvailable ? "In stock" : item.autoDisabledByInventory ? "Out of stock (auto)" : "Unavailable"}
             </span>
           )}
 

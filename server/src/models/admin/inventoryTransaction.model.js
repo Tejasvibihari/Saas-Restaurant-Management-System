@@ -9,6 +9,7 @@ export const TRANSACTION_TYPES = [
     'adjustment',
     'order_deduction',
     'order_restore',
+    'stock_count',
 ]
 
 const inventoryTransactionSchema = new Schema(
@@ -91,6 +92,9 @@ const inventoryTransactionSchema = new Schema(
 )
 
 inventoryTransactionSchema.index({ branchId: 1, createdAt: -1 })
+
+inventoryTransactionSchema.index({ inventoryItemId: 1, type: 1, createdAt: -1 })
+inventoryTransactionSchema.index({ orderId: 1, type: 1 })
 
 const InventoryTransaction = mongoose.model(
     'InventoryTransaction',

@@ -8,6 +8,7 @@ import {
 import LoginPage from "./features/auth/pages/LoginPage";
 import CouponsPage from "./features/coupons/pages/CouponsPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
+import InventoryDashboardPage from "./features/inventory/pages/InventoryDashboardPage";
 import InventoryPage from "./features/inventory/pages/InventoryPage";
 import PagePlaceholder from "./features/dashboard/pages/PagePlaceholder";
 import MenuPage from "./features/menu/pages/MenuPage";
@@ -32,6 +33,7 @@ const PAGE_ELEMENTS = {
   "/tables": <TablesPage />,
   "/menu": <MenuPage />,
   "/inventory": <InventoryPage />,
+  "/inventory-dashboard": <InventoryDashboardPage />,
   "/staff": <StaffPage />,
   "/customers": <CustomersPage />,
   "/coupons": <CouponsPage />,

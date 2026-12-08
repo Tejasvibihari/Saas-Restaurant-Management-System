@@ -642,7 +642,11 @@ export async function updateItem(adminId, itemId, body = {}, actorBranchId = nul
             : []
     }
     if (body.isFeatured !== undefined) item.isFeatured = Boolean(body.isFeatured)
-    if (body.isAvailable !== undefined) item.isAvailable = Boolean(body.isAvailable)
+    if (body.isAvailable !== undefined && Boolean(body.isAvailable) !== item.isAvailable) {
+        item.isAvailable = Boolean(body.isAvailable)
+        // A person changed availability by hand, so inventory no longer controls it.
+        item.autoDisabledByInventory = false
+    }
     if (body.customizationGroups !== undefined) {
         item.customizationGroups = normalizeCustomizations(body.customizationGroups)
     }

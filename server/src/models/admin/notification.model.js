@@ -30,6 +30,7 @@ const notificationSchema = new Schema(
                 'payment_submitted',
                 'payment_confirmed',
                 'support_reply',
+                'low_inventory',
             ],
             required: true,
         },

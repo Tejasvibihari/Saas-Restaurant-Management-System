@@ -13,6 +13,12 @@ export const NAV_GROUPS = [
         icon: "dashboard",
         description: "Restaurant overview and quick access to every section.",
       },
+      {
+        to: "/inventory-dashboard",
+        label: "Inventory Dashboard",
+        icon: "reports",
+        description: "Stock charts by day, week, month or year, and staff cash to deduct from salary.",
+      },
     ],
   },
   {

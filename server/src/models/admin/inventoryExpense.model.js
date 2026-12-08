@@ -80,6 +80,23 @@ const inventoryExpenseSchema = new Schema(
             trim: true,
             default: '',
         },
+        /**
+         * How the money came back:
+         *  - cash_returned:    staff paid it back in cash
+         *  - salary_deduction: it was cut from their salary (see salaryMonth)
+         */
+        settlementMethod: {
+            type: String,
+            enum: ['', 'cash_returned', 'salary_deduction'],
+            default: '',
+        },
+        /** Salary month the amount was deducted from, as "YYYY-MM". */
+        salaryMonth: {
+            type: String,
+            trim: true,
+            maxlength: 7,
+            default: '',
+        },
     },
     {
         timestamps: true,
@@ -88,6 +105,7 @@ const inventoryExpenseSchema = new Schema(
 )
 
 inventoryExpenseSchema.index({ adminId: 1, branchId: 1, createdAt: -1 })
+inventoryExpenseSchema.index({ adminId: 1, branchId: 1, status: 1, staffId: 1 })
 
 const InventoryExpense =
     mongoose.models.InventoryExpense ||

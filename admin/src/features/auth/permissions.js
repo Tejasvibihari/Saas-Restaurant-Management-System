@@ -6,6 +6,7 @@ const ROUTE_PERMISSIONS = {
   "/tables": ["tables.manage", "orders.view", "orders.create"],
   "/menu": ["menu.view", "menu.availability"],
   "/inventory": ["inventory.view", "inventory.update"],
+  "/inventory-dashboard": ["inventory.view", "inventory.update"],
   "/staff": ["staff.view", "staff.manage"],
   "/customers": "__manager_or_owner__",
   "/coupons": "__manager_or_owner__",

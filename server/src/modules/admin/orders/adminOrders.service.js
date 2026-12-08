@@ -584,13 +584,8 @@ export async function createManualOrder(
         },
     })
 
-    deductInventoryForOrder({
-        adminId,
-        branchId: branch._id,
-        orderId: order._id,
-        orderNumber: order.orderNumber,
-        items: normalizedItems,
-    }).catch(() => {})
+    // Deduct only the newly added lines (normalizedItems) so "add more items" never double-counts.
+    await deductInventoryForOrder(order, normalizedItems)
 
     return {
         ...order.toObject(),
