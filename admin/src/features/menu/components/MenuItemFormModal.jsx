@@ -515,6 +515,7 @@ export default function MenuItemFormModal({
         {/* 2. Smart Image Finder + Cropper */}
         <DishImageFinder
           dishName={name}
+          category={categories.find((c) => c.id === categoryId)?.name ?? ""}
           value={imageUrl}
           onChange={setImageUrl}
           onSearchImages={onSearchImages}

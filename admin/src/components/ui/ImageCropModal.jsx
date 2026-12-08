@@ -66,6 +66,7 @@ export default function ImageCropModal({
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [busy, setBusy] = useState(false);
+  const [cropError, setCropError] = useState("");
 
   // Reset crop state whenever a new image or ratio opens.
   useEffect(() => {
@@ -73,6 +74,7 @@ export default function ImageCropModal({
     setZoom(1);
     setOffset({ x: 0, y: 0 });
     setNatural({ width: 0, height: 0 });
+    setCropError("");
   }, [open, src, aspect]);
 
   // Measure the rendered crop viewport so pan bounds stay exact on any screen.
@@ -168,6 +170,12 @@ export default function ImageCropModal({
       const mime = keepAlpha ? "image/png" : "image/webp";
       const dataUrl = canvas.toDataURL(mime, 0.92);
       onConfirm?.(dataUrl);
+    } catch {
+      // A photo from another website can't be re-drawn by the browser
+      // (cross-origin canvas). Keep the modal open and explain instead of crashing.
+      setCropError(
+        "This photo can't be cropped here. Download it and use \"Upload & crop\" instead.",
+      );
     } finally {
       setBusy(false);
     }
@@ -221,6 +229,14 @@ export default function ImageCropModal({
             <img
               ref={imgRef}
               src={src}
+              crossOrigin={
+                typeof src === "string" && !src.startsWith("data:")
+                  ? "anonymous"
+                  : undefined
+              }
+              onError={() =>
+                setCropError("Couldn't load this image for cropping.")
+              }
               alt="Crop preview"
               draggable={false}
               onLoad={(e) => {
@@ -276,6 +292,12 @@ export default function ImageCropModal({
           </button>
         </div>
       </div>
+
+      {cropError && (
+        <p role="alert" className="px-5 pb-3 text-center text-xs text-error">
+          {cropError}
+        </p>
+      )}
 
       <div className="flex items-center justify-end gap-2.5 border-t border-subtle px-5 py-3.5">
         <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>

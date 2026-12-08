@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
@@ -7,12 +7,53 @@ import StatusBadge from "../../../components/ui/StatusBadge";
 import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+const MAX_FILES = 8;
+const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
 const ANALYZE_STEPS = [
   "Reading your menu…",
   "Extracting dishes, prices & sizes…",
-  "Finding matching dish photos…",
+  "Cleaning names & removing duplicates…",
+  "Matching dish photos…",
 ];
+
+const FIELD_LABEL =
+  "mb-1 block text-[10px] font-semibold uppercase tracking-wider text-secondary";
+
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error(`Couldn't read ${file.name}.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function lowestVariantPrice(variants) {
+  const prices = variants
+    .map((v) => Number(v.price))
+    .filter((p) => Number.isFinite(p) && p >= 0);
+  return prices.length ? Math.min(...prices) : 0;
+}
+
+function itemNeedsPrice(item) {
+  if (item.variants?.length) return item.variants.some((v) => !(Number(v.price) > 0));
+  return !(Number(item.price) > 0);
+}
+
+function PhotoSourceBadge({ item }) {
+  if (!item.imageUrl) return <StatusBadge variant="warning">No photo</StatusBadge>;
+  if (item._photoPicked) return <StatusBadge variant="accent">Your pick</StatusBadge>;
+  if (item.imageSource === "local") {
+    return <StatusBadge variant="success">Library match</StatusBadge>;
+  }
+  return <StatusBadge variant="neutral">Web photo</StatusBadge>;
+}
 
 export default function MenuImportModal({
   open,
@@ -26,101 +67,180 @@ export default function MenuImportModal({
   const fileRef = useRef(null);
 
   const [stage, setStage] = useState("upload"); // upload | review
-  const [fileName, setFileName] = useState("");
-  const [fileDataUrl, setFileDataUrl] = useState("");
+  const [files, setFiles] = useState([]); // { id, name, type, size, dataUrl }
+  const [dragOver, setDragOver] = useState(false);
   const [autoFetchImages, setAutoFetchImages] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const [draftCategories, setDraftCategories] = useState([]);
   const [newCategory, setNewCategory] = useState("");
   const [draftItems, setDraftItems] = useState([]);
-  const [searchingIdx, setSearchingIdx] = useState(null);
+  const [searchingUid, setSearchingUid] = useState(null);
 
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  /* ----------------------------- Upload ----------------------------- */
+
+  const addFiles = async (fileList) => {
+    const incoming = Array.from(fileList ?? []);
+    if (incoming.length === 0) return;
     setError("");
 
-    const isPdf = file.type === "application/pdf";
-    const isImage = file.type.startsWith("image/");
-    if (!isPdf && !isImage) {
-      setError("Please upload a PNG, JPG, WEBP image or a PDF file.");
+    const bad = incoming.find((f) => !ACCEPTED_TYPES.includes(f.type));
+    if (bad) {
+      setError(`"${bad.name}" isn't supported. Use PNG, JPG, WEBP photos or a PDF.`);
       return;
     }
-    if (file.size > MAX_FILE_BYTES) {
-      setError("File must be 10 MB or smaller.");
+    if (files.length + incoming.length > MAX_FILES) {
+      setError(`You can add up to ${MAX_FILES} files (one per menu page).`);
+      return;
+    }
+    const totalBytes =
+      files.reduce((sum, f) => sum + f.size, 0) +
+      incoming.reduce((sum, f) => sum + f.size, 0);
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      setError("All files together must be 10 MB or smaller. Try smaller photos.");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setFileName(file.name);
-        setFileDataUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const read = await Promise.all(
+        incoming.map(async (file) => ({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
+          name: file.name,
+          type: file.type,
+          size: file.size,
+          dataUrl: await readAsDataUrl(file),
+        })),
+      );
+      setFiles((prev) => [...prev, ...read]);
+    } catch (err) {
+      setError(err?.message || "Couldn't read the selected file.");
+    }
   };
 
   const handleAnalyze = async () => {
-    if (!fileDataUrl) {
-      setError("Choose a menu image or PDF first.");
+    if (files.length === 0) {
+      setError("Choose a photo or PDF of your menu first.");
       return;
     }
     setError("");
+    setNotice("");
     setAnalyzing(true);
     try {
-      const res = await onExtract({ fileDataUrl, fileName, autoFetchImages });
+      const res = await onExtract({
+        fileDataUrls: files.map((f) => f.dataUrl),
+        autoFetchImages,
+        existingCategories: existingCategories.map((c) => c.name).filter(Boolean),
+      });
+      const stamp = Date.now();
       const items = (res?.items ?? []).map((it, idx) => ({
         ...it,
-        _uid: `draft-${idx}-${Date.now()}`,
+        variants: Array.isArray(it.variants) ? it.variants : [],
+        imageCandidates: Array.isArray(it.imageCandidates) ? it.imageCandidates : [],
+        _uid: `draft-${idx}-${stamp}`,
+        _photoQuery: it.name,
+        _photoPicked: false,
         included: true,
       }));
       if (items.length === 0) {
-        setError("No dishes were found in this file. Try a clearer photo or PDF.");
+        setError("No dishes were found. Try a sharper, well-lit photo or a PDF.");
         return;
+      }
+      if (res?.failedParts > 0) {
+        setNotice(
+          `${res.failedParts} page${res.failedParts === 1 ? "" : "s"} couldn't be read. ` +
+            "Check that every dish is listed, or upload those pages again.",
+        );
       }
       setDraftCategories(res?.categories ?? []);
       setDraftItems(items);
       setStage("review");
     } catch (err) {
-      setError(err?.message || "Couldn't analyze this menu file.");
+      setError(err?.message || "Couldn't analyze this menu.");
     } finally {
       setAnalyzing(false);
     }
   };
 
+  /* ----------------------------- Review ----------------------------- */
+
   const patchItem = (uid, patch) => {
     setDraftItems((prev) =>
-      prev.map((it) => (it._uid === uid ? { ...it, ...patch } : it)),
+      prev.map((it) =>
+        it._uid === uid
+          ? { ...it, ...(typeof patch === "function" ? patch(it) : patch) }
+          : it,
+      ),
     );
   };
 
-  const refreshRowImages = async (item) => {
-    if (!item.name?.trim()) return;
-    setSearchingIdx(item._uid);
+  const findPhotos = async (item, { web = false, auto = false } = {}) => {
+    const name = item.name?.trim();
+    if (!name || name.length < 2) return;
+    setSearchingUid(item._uid);
     try {
-      const found = await onSearchImages(item.name.trim());
-      if (found.length > 0) {
-        patchItem(item._uid, {
-          imageUrl: found[0].url,
-          imageCandidates: found.slice(0, 4),
-        });
-      }
+      const found = await onSearchImages(name, { web, category: item.category });
+      patchItem(item._uid, (cur) => {
+        const seen = new Set();
+        const candidates = [...found, ...(web ? cur.imageCandidates ?? [] : [])].filter(
+          (c) => c?.url && !seen.has(c.url) && seen.add(c.url),
+        );
+        // Auto re-match (after a rename) replaces the photo unless the user chose one.
+        const keepCurrent = cur._photoPicked || (!auto && cur.imageUrl);
+        const best = found[0];
+        return {
+          _photoQuery: name,
+          imageCandidates: candidates.slice(0, 8),
+          ...(keepCurrent || !best
+            ? {}
+            : {
+                imageUrl: best.url,
+                imageSource: best.source === "local" ? "local" : "web",
+              }),
+        };
+      });
+    } catch {
+      // Photo search is a helper; the dish can still be saved without it.
     } finally {
-      setSearchingIdx(null);
+      setSearchingUid(null);
     }
   };
 
-  const cycleRowImage = (item) => {
-    const candidates = item.imageCandidates ?? [];
-    if (candidates.length < 2) return;
-    const curIdx = candidates.findIndex((c) => c.url === item.imageUrl);
-    const next = candidates[(curIdx + 1) % candidates.length];
-    patchItem(item._uid, { imageUrl: next.url });
+  const pickPhoto = (item, candidate) => {
+    patchItem(item._uid, {
+      imageUrl: candidate.url,
+      imageSource: candidate.source === "local" ? "local" : "web",
+      _photoPicked: true,
+    });
+  };
+
+  const setVariant = (item, index, patch) => {
+    patchItem(item._uid, (cur) => ({
+      variants: cur.variants.map((v, i) => (i === index ? { ...v, ...patch } : v)),
+    }));
+  };
+
+  const addVariant = (item) => {
+    patchItem(item._uid, (cur) => {
+      const next = cur.variants.length
+        ? [...cur.variants, { name: "", price: 0, isAvailable: true }]
+        : [
+            { name: "Half", price: Number(cur.price) || 0, isDefault: true, isAvailable: true },
+            { name: "Full", price: 0, isAvailable: true },
+          ];
+      return { variants: next };
+    });
+  };
+
+  const removeVariant = (item, index) => {
+    patchItem(item._uid, (cur) => {
+      const next = cur.variants.filter((_, i) => i !== index);
+      // One size left is just the price.
+      if (next.length === 1) return { variants: [], price: Number(next[0].price) || 0 };
+      return { variants: next };
+    });
   };
 
   const addDraftCategory = () => {
@@ -133,6 +253,23 @@ export default function MenuImportModal({
   };
 
   const includedItems = draftItems.filter((it) => it.included && it.name.trim());
+  const allIncluded = draftItems.length > 0 && draftItems.every((it) => it.included);
+  const priceIssues = includedItems.filter(itemNeedsPrice).length;
+  const withPhotos = includedItems.filter((it) => it.imageUrl).length;
+
+  const groupedItems = useMemo(() => {
+    const order = [...draftCategories];
+    for (const it of draftItems) {
+      const cat = it.category?.trim() || "General";
+      if (!order.includes(cat)) order.push(cat);
+    }
+    return order
+      .map((cat) => ({
+        category: cat,
+        items: draftItems.filter((it) => (it.category?.trim() || "General") === cat),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [draftCategories, draftItems]);
 
   const handleConfirmImport = async () => {
     if (includedItems.length === 0) {
@@ -142,13 +279,39 @@ export default function MenuImportModal({
     setError("");
     setImporting(true);
     try {
+      const usedCategories = new Set(
+        includedItems.map((it) => it.category?.trim()).filter(Boolean),
+      );
       await onImport({
-        categories: draftCategories,
-        items: includedItems.map(({ _uid, included, imageCandidates, ...rest }) => rest),
+        categories: draftCategories.filter((c) => usedCategories.has(c)),
+        items: includedItems.map((it) => {
+          const variants = (it.variants ?? [])
+            .filter((v) => v.name?.trim())
+            .map((v, idx) => ({
+              name: v.name.trim(),
+              price: Math.max(0, Number(v.price) || 0),
+              isDefault: idx === 0,
+              isAvailable: v.isAvailable !== false,
+            }));
+          return {
+            name: it.name.trim(),
+            category: it.category?.trim() || "General",
+            foodType: it.foodType,
+            description: it.description?.trim() ?? "",
+            price: variants.length
+              ? lowestVariantPrice(variants)
+              : Math.max(0, Number(it.price) || 0),
+            variants,
+            customizationGroups: it.customizationGroups ?? [],
+            isCombo: Boolean(it.isCombo),
+            comboItems: [],
+            imageUrl: it.imageUrl || "",
+          };
+        }),
       });
       onClose();
     } catch (err) {
-      setError(err?.message || "Couldn't save imported menu items.");
+      setError(err?.message || "Couldn't save the imported dishes.");
     } finally {
       setImporting(false);
     }
@@ -161,6 +324,266 @@ export default function MenuImportModal({
     ]),
   );
 
+  /* ----------------------------- Render ----------------------------- */
+
+  const renderItem = (item) => {
+    const needsPrice = item.included && itemNeedsPrice(item);
+    const hasVariants = item.variants.length > 0;
+    const busy = searchingUid === item._uid;
+    const candidates = (item.imageCandidates ?? []).slice(0, 6);
+
+    return (
+      <div
+        key={item._uid}
+        className={cx(
+          "rounded-2xl border p-3.5 transition-opacity",
+          item.included
+            ? needsPrice
+              ? "border-warning/40 bg-card-2/60"
+              : "border-subtle bg-card-2/60"
+            : "border-subtle/50 bg-card-2/20 opacity-55",
+        )}
+      >
+        <div className="flex flex-col gap-3.5 md:flex-row md:items-start">
+          {/* Include + photo */}
+          <div className="flex gap-3 md:w-56 md:shrink-0 md:flex-col">
+            <div className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={item.included}
+                aria-label={`Include ${item.name || "dish"}`}
+                onChange={(e) => patchItem(item._uid, { included: e.target.checked })}
+                className="mt-1 size-4 accent-accent"
+              />
+              <div className="relative size-24 shrink-0 overflow-hidden rounded-xl border border-subtle bg-elevated">
+                {item.imageUrl ? (
+                  <img
+                    src={resolveMediaUrl(item.imageUrl)}
+                    alt={item.name}
+                    referrerPolicy="no-referrer"
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <div className="flex size-full items-center justify-center text-[10px] text-secondary">
+                    No photo
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col items-start gap-1.5">
+                <PhotoSourceBadge item={item} />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => findPhotos(item, { web: true })}
+                  className="text-[11px] font-semibold text-accent hover:underline disabled:opacity-60"
+                >
+                  {busy ? "Searching…" : "More photos"}
+                </button>
+                {item.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchItem(item._uid, { imageUrl: "", _photoPicked: true })
+                    }
+                    className="text-[11px] font-medium text-secondary hover:text-error"
+                  >
+                    Remove photo
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {candidates.length > 1 && (
+              <div className="flex flex-wrap gap-1.5 md:pl-6.5">
+                {candidates.map((c) => {
+                  const selected = c.url === item.imageUrl;
+                  return (
+                    <button
+                      key={c.url}
+                      type="button"
+                      title={`${c.title}${c.source === "local" ? " · library" : " · web"}`}
+                      aria-pressed={selected}
+                      onClick={() => pickPhoto(item, c)}
+                      className={cx(
+                        "relative size-11 overflow-hidden rounded-lg border bg-elevated transition-all",
+                        selected
+                          ? "border-accent ring-2 ring-accent/40"
+                          : "border-subtle hover:border-accent/50",
+                      )}
+                    >
+                      <img
+                        src={resolveMediaUrl(c.thumbUrl || c.url)}
+                        alt={c.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) =>
+                          e.currentTarget.closest("button")?.classList.add("hidden")
+                        }
+                        className="size-full object-cover"
+                      />
+                      {c.source !== "local" && (
+                        <span className="absolute bottom-0 right-0 rounded-tl bg-black/65 px-1 text-[8px] font-semibold text-white">
+                          WEB
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Editable fields */}
+          <div className="grid flex-1 gap-2.5 sm:grid-cols-12">
+            <div className="sm:col-span-5">
+              <label className={FIELD_LABEL}>Dish name</label>
+              <input
+                type="text"
+                value={item.name}
+                onChange={(e) => patchItem(item._uid, { name: e.target.value })}
+                onBlur={() => {
+                  const name = item.name.trim();
+                  if (name.length >= 2 && name !== item._photoQuery && !item._photoPicked) {
+                    findPhotos(item, { auto: true });
+                  }
+                }}
+                className={cx(
+                  inputBase,
+                  inputState(item.included && !item.name.trim()),
+                  "h-9 px-3 text-xs",
+                )}
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className={FIELD_LABEL}>Category</label>
+              <input
+                type="text"
+                list="import-cat-list"
+                value={item.category}
+                onChange={(e) => patchItem(item._uid, { category: e.target.value })}
+                onBlur={(e) => {
+                  const cat = e.target.value.trim();
+                  if (cat && !draftCategories.includes(cat)) {
+                    setDraftCategories((prev) => [...prev, cat]);
+                  }
+                }}
+                className={cx(inputBase, inputState(false), "h-9 px-3 text-xs")}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={FIELD_LABEL}>Type</label>
+              <select
+                value={item.foodType}
+                onChange={(e) => patchItem(item._uid, { foodType: e.target.value })}
+                className={cx(inputBase, inputState(false), "h-9 px-2 text-xs")}
+              >
+                <option value="veg" className="bg-card text-primary">Veg</option>
+                <option value="non_veg" className="bg-card text-primary">Non-Veg</option>
+                <option value="egg" className="bg-card text-primary">Egg</option>
+                <option value="vegan" className="bg-card text-primary">Vegan</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={FIELD_LABEL}>Price (₹)</label>
+              {hasVariants ? (
+                <div className="flex h-9 items-center rounded-xl border border-subtle bg-card px-2.5 text-xs text-secondary">
+                  from ₹{lowestVariantPrice(item.variants)}
+                </div>
+              ) : (
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="decimal"
+                  value={item.price}
+                  onChange={(e) =>
+                    patchItem(item._uid, {
+                      price: e.target.value === "" ? "" : Number(e.target.value),
+                    })
+                  }
+                  className={cx(inputBase, inputState(needsPrice), "h-9 px-2.5 text-xs")}
+                />
+              )}
+            </div>
+
+            <div className="sm:col-span-12">
+              <input
+                type="text"
+                value={item.description}
+                placeholder="Description (optional)"
+                onChange={(e) => patchItem(item._uid, { description: e.target.value })}
+                className={cx(inputBase, inputState(false), "h-8 px-3 text-xs")}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:col-span-12">
+              {hasVariants && (
+                <span className="text-[11px] font-semibold text-secondary">Sizes:</span>
+              )}
+              {item.variants.map((v, vIdx) => (
+                <div
+                  key={vIdx}
+                  className={cx(
+                    "inline-flex items-center gap-1 rounded-lg border bg-card px-2 py-1 text-xs",
+                    item.included && !(Number(v.price) > 0)
+                      ? "border-warning/50"
+                      : "border-subtle",
+                  )}
+                >
+                  <input
+                    type="text"
+                    value={v.name}
+                    placeholder="Size"
+                    aria-label="Size name"
+                    onChange={(e) => setVariant(item, vIdx, { name: e.target.value })}
+                    className="w-16 bg-transparent text-xs font-medium text-primary outline-none"
+                  />
+                  <span className="text-secondary">₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={v.price}
+                    aria-label={`${v.name || "Size"} price`}
+                    onChange={(e) =>
+                      setVariant(item, vIdx, {
+                        price: e.target.value === "" ? "" : Number(e.target.value),
+                      })
+                    }
+                    className="w-14 bg-transparent text-xs text-primary outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove ${v.name || "size"}`}
+                    onClick={() => removeVariant(item, vIdx)}
+                    className="text-secondary hover:text-error"
+                  >
+                    <Icon name="close" className="size-3" />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => addVariant(item)}
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-subtle px-2 py-1 text-[11px] font-medium text-secondary hover:border-accent/50 hover:text-accent"
+              >
+                <Icon name="plus" className="size-3" />
+                {hasVariants ? "Add size" : "Add sizes (Half / Full…)"}
+              </button>
+              {needsPrice && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
+                  <Icon name="alert" className="size-3.5" />
+                  Check price
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <Modal
       open={open}
@@ -172,14 +595,12 @@ export default function MenuImportModal({
       <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
         <div>
           <h2 id={titleId} className="text-base font-semibold text-primary">
-            {stage === "upload"
-              ? "Import Menu from Image or PDF"
-              : "Review Extracted Menu"}
+            {stage === "upload" ? "Import menu from photo or PDF" : "Review your menu"}
           </h2>
           <p className="mt-0.5 text-xs text-secondary">
             {stage === "upload"
-              ? "Upload a photo or PDF of your physical menu — AI will extract dishes, prices & sizes."
-              : "Check the extracted dishes and fix any price, category, or photo before saving."}
+              ? "Upload photos or a PDF of your printed menu. AI reads every dish, price and size."
+              : "Fix anything that looks wrong, then save. Nothing is saved until you confirm."}
           </p>
         </div>
         <button
@@ -208,63 +629,102 @@ export default function MenuImportModal({
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,application/pdf"
-              onChange={handleFile}
+              multiple
+              accept={ACCEPTED_TYPES.join(",")}
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = "";
+              }}
               className="hidden"
             />
 
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-subtle bg-card-2/60 px-6 py-12 text-center transition-colors hover:border-accent/50 hover:bg-card-2"
-            >
-              {fileDataUrl ? (
-                fileDataUrl.startsWith("data:application/pdf") ? (
-                  <div className="flex flex-col items-center gap-2">
-                    <StatusBadge variant="accent">PDF Ready</StatusBadge>
-                    <p className="text-sm font-semibold text-primary">{fileName}</p>
-                    <p className="text-xs text-secondary">Click to choose a different file</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-3">
-                    <img
-                      src={fileDataUrl}
-                      alt="Uploaded menu preview"
-                      className="max-h-56 rounded-xl border border-subtle object-contain"
-                    />
-                    <p className="text-xs font-medium text-secondary">
-                      {fileName} · Click to replace
-                    </p>
-                  </div>
-                )
-              ) : (
-                <>
-                  <div className="flex size-12 items-center justify-center rounded-2xl border border-subtle bg-elevated text-accent">
-                    <Icon name="menuBook" className="size-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-primary">
-                      Click to upload physical menu (Image or PDF)
-                    </p>
-                    <p className="mt-1 text-xs text-secondary">
-                      PNG, JPG, WEBP, or PDF up to 10 MB
-                    </p>
-                  </div>
-                </>
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                addFiles(e.dataTransfer.files);
+              }}
+              className={cx(
+                "flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+                dragOver
+                  ? "border-accent bg-accent/10"
+                  : "border-subtle bg-card-2/60 hover:border-accent/50 hover:bg-card-2",
               )}
+            >
+              <div className="flex size-12 items-center justify-center rounded-2xl border border-subtle bg-elevated text-accent">
+                <Icon name="menuBook" className="size-6" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-primary">
+                  {files.length ? "Add more pages" : "Click or drop your menu here"}
+                </p>
+                <p className="mt-1 text-xs text-secondary">
+                  Photos (PNG, JPG, WEBP) or PDF · several pages allowed · up to 10 MB in total
+                </p>
+              </div>
             </button>
+
+            {files.length > 0 && (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {files.map((f, idx) => (
+                  <li
+                    key={f.id}
+                    className="flex items-center gap-3 rounded-xl border border-subtle bg-card-2 p-2.5"
+                  >
+                    {f.type === "application/pdf" ? (
+                      <div className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-subtle bg-elevated text-[10px] font-bold text-accent">
+                        PDF
+                      </div>
+                    ) : (
+                      <img
+                        src={f.dataUrl}
+                        alt={`Menu page ${idx + 1}`}
+                        className="size-12 shrink-0 rounded-lg border border-subtle object-cover"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-primary">{f.name}</p>
+                      <p className="text-[11px] text-secondary">
+                        Page {idx + 1} · {formatBytes(f.size)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${f.name}`}
+                      onClick={() => setFiles((prev) => prev.filter((x) => x.id !== f.id))}
+                      className="flex size-8 items-center justify-center rounded-full text-secondary hover:bg-elevated hover:text-error"
+                    >
+                      <Icon name="trash" className="size-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="rounded-xl border border-subtle bg-card-2 px-4 py-3 text-[11px] leading-relaxed text-secondary">
+              <span className="font-semibold text-primary">For best results: </span>
+              take each page straight-on in good light, keep prices in the frame,
+              and add every page of the menu.
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle bg-card-2 px-4 py-3">
               <div>
-                <p className="text-xs font-semibold text-primary">
-                  Auto-find dish photos
-                </p>
+                <p className="text-xs font-semibold text-primary">Add dish photos automatically</p>
                 <p className="text-[11px] text-secondary">
-                  Automatically search and attach food photos for each extracted dish name.
+                  Uses your photo library first, and searches the web only when nothing matches.
                 </p>
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={autoFetchImages}
                 onClick={() => setAutoFetchImages((v) => !v)}
                 className={cx(
                   "h-8 rounded-full border px-3 text-xs font-semibold",
@@ -273,41 +733,66 @@ export default function MenuImportModal({
                     : "border-subtle bg-card text-secondary",
                 )}
               >
-                {autoFetchImages ? "Enabled" : "Off"}
+                {autoFetchImages ? "On" : "Off"}
               </button>
             </div>
           </div>
         )}
 
         {stage === "review" && (
-            <div className="flex flex-col gap-5">
-              {/* Reference Image Disclaimer */}
-              <div
-                role="note"
-                className="flex items-start gap-2.5 rounded-2xl border border-warning/35 bg-warning/10 px-4 py-3 text-xs text-primary"
-              >
-                <Icon
-                  name="bell"
-                  className="mt-0.5 size-4 shrink-0 text-warning"
+          <div className="flex flex-col gap-4">
+            {/* Summary */}
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-subtle bg-card-2/60 px-4 py-3">
+              <Icon name="sparkles" className="size-4 text-accent" />
+              <p className="flex-1 text-xs text-primary">
+                Found <strong>{draftItems.length}</strong> dishes in{" "}
+                <strong>{groupedItems.length}</strong> categories ·{" "}
+                {withPhotos} with photos
+                {priceIssues > 0 && (
+                  <>
+                    {" · "}
+                    <span className="font-semibold text-warning">
+                      {priceIssues} price{priceIssues === 1 ? "" : "s"} to check
+                    </span>
+                  </>
+                )}
+              </p>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-primary">
+                <input
+                  type="checkbox"
+                  checked={allIncluded}
+                  onChange={(e) =>
+                    setDraftItems((prev) =>
+                      prev.map((it) => ({ ...it, included: e.target.checked })),
+                    )
+                  }
+                  className="size-4 accent-accent"
                 />
-                <p className="leading-relaxed">
-                  <strong className="font-semibold text-warning">
-                    Image Disclaimer:
-                  </strong>{" "}
-                  Auto-matched dish images are for{" "}
-                  <strong>reference only</strong> and may not always match the
-                  exact dish name. Please review all dish photos below and
-                  replace any image that does not match before importing — you
-                  can also update or change these images anytime later from your
-                  Menu.
-                </p>
-              </div>
+                Select all
+              </label>
+            </div>
 
-              {/* Categories bar */}
+            {notice && (
+              <p
+                role="status"
+                className="rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs text-primary"
+              >
+                {notice}
+              </p>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-secondary">
+              Photos marked <strong className="text-success">Library match</strong> come
+              from your photo library; <strong>Web photo</strong> ones are suggestions
+              from the internet. Tap a small photo to switch, or change photos later
+              from your menu.
+            </p>
+
+            {/* Categories */}
             <div className="rounded-2xl border border-subtle bg-card-2/60 p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-primary">
-                  Extracted Categories ({draftCategories.length})
+                  Categories ({draftCategories.length})
                 </p>
                 <div className="flex items-center gap-2">
                   <input
@@ -337,6 +822,7 @@ export default function MenuImportModal({
                     {cat}
                     <button
                       type="button"
+                      aria-label={`Remove category ${cat}`}
                       onClick={() =>
                         setDraftCategories((prev) => prev.filter((c) => c !== cat))
                       }
@@ -349,200 +835,18 @@ export default function MenuImportModal({
               </div>
             </div>
 
-            {/* Editable items */}
-            <div className="flex flex-col gap-3">
-              {draftItems.map((item) => (
-                <div
-                  key={item._uid}
-                  className={cx(
-                    "rounded-2xl border p-3.5 transition-opacity",
-                    item.included
-                      ? "border-subtle bg-card-2/60"
-                      : "border-subtle/50 bg-card-2/20 opacity-55",
-                  )}
-                >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                    {/* Include toggle + Thumbnail */}
-                    <div className="flex items-center gap-3 sm:flex-col sm:items-start">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-primary">
-                        <input
-                          type="checkbox"
-                          checked={item.included}
-                          onChange={(e) =>
-                            patchItem(item._uid, { included: e.target.checked })
-                          }
-                          className="size-4 accent-accent"
-                        />
-                        <span className="sm:hidden">Include</span>
-                      </label>
-
-                      <div className="flex flex-col items-center gap-1.5">
-                        <div className="size-20 overflow-hidden rounded-xl border border-subtle bg-elevated">
-                          {item.imageUrl ? (
-                            <img
-                              src={resolveMediaUrl(item.imageUrl)}
-                              alt={item.name}
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex size-full items-center justify-center text-[10px] text-secondary">
-                              No photo
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {(item.imageCandidates?.length ?? 0) > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => cycleRowImage(item)}
-                              className="rounded-md border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-primary hover:text-accent"
-                            >
-                              Next
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={searchingIdx === item._uid}
-                            onClick={() => refreshRowImages(item)}
-                            className="rounded-md border border-subtle bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/10"
-                          >
-                            {searchingIdx === item._uid ? "…" : "Find"}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Editable fields */}
-                    <div className="grid flex-1 gap-2.5 sm:grid-cols-12">
-                      <div className="sm:col-span-5">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-secondary">
-                          Dish name
-                        </label>
-                        <input
-                          type="text"
-                          value={item.name}
-                          onChange={(e) =>
-                            patchItem(item._uid, { name: e.target.value })
-                          }
-                          className={cx(inputBase, inputState(false), "h-9 px-3 text-xs")}
-                        />
-                      </div>
-
-                      <div className="sm:col-span-3">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-secondary">
-                          Category
-                        </label>
-                        <input
-                          type="text"
-                          list="import-cat-list"
-                          value={item.category}
-                          onChange={(e) =>
-                            patchItem(item._uid, { category: e.target.value })
-                          }
-                          className={cx(inputBase, inputState(false), "h-9 px-3 text-xs")}
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-secondary">
-                          Type
-                        </label>
-                        <select
-                          value={item.foodType}
-                          onChange={(e) =>
-                            patchItem(item._uid, { foodType: e.target.value })
-                          }
-                          className={cx(inputBase, inputState(false), "h-9 px-2 text-xs")}
-                        >
-                          <option value="veg" className="bg-card text-primary">
-                            Veg
-                          </option>
-                          <option value="non_veg" className="bg-card text-primary">
-                            Non-Veg
-                          </option>
-                          <option value="egg" className="bg-card text-primary">
-                            Egg
-                          </option>
-                          <option value="vegan" className="bg-card text-primary">
-                            Vegan
-                          </option>
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-secondary">
-                          Price (₹)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={item.price}
-                          onChange={(e) =>
-                            patchItem(item._uid, { price: Number(e.target.value) || 0 })
-                          }
-                          className={cx(inputBase, inputState(false), "h-9 px-2.5 text-xs")}
-                        />
-                      </div>
-
-                      <div className="sm:col-span-12">
-                        <input
-                          type="text"
-                          value={item.description}
-                          placeholder="Short description…"
-                          onChange={(e) =>
-                            patchItem(item._uid, { description: e.target.value })
-                          }
-                          className={cx(inputBase, inputState(false), "h-8 px-3 text-xs")}
-                        />
-                      </div>
-
-                      {Array.isArray(item.variants) && item.variants.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2 sm:col-span-12">
-                          <span className="text-[11px] font-semibold text-secondary">
-                            Sizes:
-                          </span>
-                          {item.variants.map((v, vIdx) => (
-                            <div
-                              key={vIdx}
-                              className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-card px-2 py-1 text-xs"
-                            >
-                              <input
-                                type="text"
-                                value={v.name}
-                                onChange={(e) =>
-                                  patchItem(item._uid, {
-                                    variants: item.variants.map((row, i) =>
-                                      i === vIdx ? { ...row, name: e.target.value } : row,
-                                    ),
-                                  })
-                                }
-                                className="w-16 bg-transparent text-xs font-medium text-primary outline-none"
-                              />
-                              <span className="text-secondary">₹</span>
-                              <input
-                                type="number"
-                                min={0}
-                                value={v.price}
-                                onChange={(e) =>
-                                  patchItem(item._uid, {
-                                    variants: item.variants.map((row, i) =>
-                                      i === vIdx
-                                        ? { ...row, price: Number(e.target.value) || 0 }
-                                        : row,
-                                    ),
-                                  })
-                                }
-                                className="w-12 bg-transparent text-xs text-primary outline-none"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            {/* Dishes grouped by category */}
+            {groupedItems.map((group) => (
+              <section key={group.category} className="flex flex-col gap-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-secondary">
+                  {group.category}{" "}
+                  <span className="font-medium normal-case tracking-normal">
+                    · {group.items.length}
+                  </span>
+                </h3>
+                {group.items.map(renderItem)}
+              </section>
+            ))}
 
             <datalist id="import-cat-list">
               {allCategoryChoices.map((c) => (
@@ -583,18 +887,14 @@ export default function MenuImportModal({
               size="sm"
               loading={analyzing}
               loadingText={ANALYZE_STEPS}
-              disabled={!fileDataUrl}
+              disabled={files.length === 0}
               onClick={handleAnalyze}
             >
-              Analyze Menu with AI
+              Read menu with AI
             </Button>
           ) : (
-            <Button
-              size="sm"
-              loading={importing}
-              onClick={handleConfirmImport}
-            >
-              Save {includedItems.length} {includedItems.length === 1 ? "dish" : "dishes"} to Menu
+            <Button size="sm" loading={importing} onClick={handleConfirmImport}>
+              Save {includedItems.length} {includedItems.length === 1 ? "dish" : "dishes"} to menu
             </Button>
           )}
         </div>

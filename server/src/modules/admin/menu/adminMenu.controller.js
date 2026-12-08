@@ -109,7 +109,11 @@ export async function bulkDeleteItems(request, response) {
 }
 
 export async function searchImages(request, response) {
-    const result = await menuService.searchDishImages(request.query.q)
+    const result = await menuService.searchDishImages(request.query.q, {
+        category: request.query.category,
+        web: request.query.web,
+        local: request.query.local,
+    })
     response.json(result)
 }
 

@@ -145,9 +145,18 @@ export default function useMenu() {
     setItems((prev) => prev.filter((it) => !idSet.has(it.id)));
   }, []);
 
-  const searchDishImages = useCallback(async (query) => {
+  /**
+   * Local photo library first; the server only searches the web when no
+   * local photo matches well. opts: { web: force web too, local: library only,
+   * category: improves the web query }.
+   */
+  const searchDishImages = useCallback(async (query, opts = {}) => {
+    const params = new URLSearchParams({ q: query });
+    if (opts.web) params.set("web", "1");
+    if (opts.local) params.set("local", "1");
+    if (opts.category) params.set("category", opts.category);
     const data = await apiClient.get(
-      `/api/v1/admin/menu/image-search?q=${encodeURIComponent(query)}`,
+      `/api/v1/admin/menu/image-search?${params.toString()}`,
     );
     return Array.isArray(data?.images) ? data.images : [];
   }, []);

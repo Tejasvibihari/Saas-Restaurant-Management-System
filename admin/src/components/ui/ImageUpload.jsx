@@ -76,7 +76,9 @@ export default function ImageUpload({
 
   const canReCrop =
     typeof value === "string" &&
-    (value.startsWith("data:image/") || value.startsWith("/uploads/"));
+    (value.startsWith("data:image/") ||
+      value.startsWith("/uploads/") ||
+      value.startsWith("/food/"));
 
   return (
     <div className={cx("flex flex-col gap-1.5", className)}>
@@ -137,10 +139,15 @@ export default function ImageUpload({
             )}
           </div>
 
+          {/* type="text", not "url": the value is often a relative path such as
+              /food/Paneer%20Tikka.webp or /uploads/..., which the browser's url
+              validation rejects and which then silently blocks the parent form. */}
           {allowUrl && (
             <input
               id={id}
-              type="url"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
               value={value?.startsWith("data:") ? "" : (value ?? "")}
               placeholder={
                 value?.startsWith("data:")

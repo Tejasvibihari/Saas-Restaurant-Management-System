@@ -2,10 +2,14 @@ import Branch from '../../../models/admin/branch.model.js'
 import MenuCategory from '../../../models/admin/menuCategory.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
 import {
-    findExactLocalFoodImage,
-    findLocalFoodImageMatches,
+    canonicalFoodTokens,
     listLocalFoodImages,
+    LOCAL_STRONG_SCORE,
     matchLocalFoodImagesWithAi,
+    normalizeFoodText,
+    rankLocalFoodImages,
+    scoreTokenMatch,
+    tokenSimilarity,
 } from '../../../services/localFoodImages.service.js'
 import {
     deleteLocalUpload,
@@ -725,174 +729,230 @@ export async function bulkDeleteItems(adminId, itemIds, actorBranchId = null) {
 }
 
 /* -------------------------------------------------------------------
-   Smart Dish Image Search (Google CSE if configured + filtered fallback)
+   Smart Dish Image Search
+   1. Local library (server/public/food) ranked by fuzzy dish matching.
+   2. Web search only when no local image is a confident match (or when the
+      caller explicitly asks for more photos), with a cleaned, food-scoped
+      query and strict relevance filtering of the results.
 -------------------------------------------------------------------- */
 
 const BLOCKED_IMAGE_WORDS = [
-    'easter',
-    'clipart',
-    'vector',
-    'cartoon',
-    'diagram',
-    'logo',
-    'icon',
-    'flag',
-    'map',
-    'gem',
-    'gems',
-    'candy',
+    'clipart', 'clip art', 'vector', 'cartoon', 'illustration', 'drawing', 'sketch',
+    'diagram', 'logo', 'icon', 'emoji', 'sticker', 'flag', 'map', 'poster', 'banner',
+    'menu card', 'signboard', 'storefront', 'restaurant interior', 'packaging', 'packet',
+    'label', 'screenshot', 'portrait', 'actor', 'actress', 'film', 'movie', 'album',
+    'song', 'station', 'village', 'temple', 'river', 'district', 'stamp', 'coin',
+    'easter', 'gem', 'gems', 'candy crush', '.svg', '.pdf', '.gif', '.tif',
 ]
 
-function isRelevantTitle(title, query) {
-    const t = String(title || '').toLowerCase()
-    if (!t) return false
-    if (BLOCKED_IMAGE_WORDS.some((bad) => t.includes(bad))) return false
+const INDO_CHINESE_TOKENS = new Set([
+    'manchurian', 'schezwan', 'noodle', 'momo', 'chilli', 'spring', 'lollipop', 'hakka',
+])
+const WESTERN_TOKENS = new Set([
+    'pizza', 'burger', 'pasta', 'sandwich', 'fries', 'garlicbread', 'waffle', 'donut',
+    'brownie', 'coffee', 'shake', 'nachos', 'taco', 'cake', 'mojito',
+])
 
-    const tokens = String(query)
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length >= 3 && !['with', 'and', 'the', 'veg', 'non'].includes(w))
+function cleanDishWordsForQuery(name) {
+    // Keep the dish's own words (real spellings search better than canonical
+    // forms) but drop sizes, quantities, prices and marketing filler.
+    const filler = new Set([
+        'special', 'spl', 'classic', 'homemade', 'house', 'chef', 'chefs', 'signature',
+        'famous', 'delicious', 'tasty', 'premium', 'deluxe', 'super', 'new', 'extra',
+        'regular', 'large', 'small', 'medium', 'mini', 'jumbo', 'half', 'full', 'quarter',
+        'qtr', 'plate', 'bowl', 'glass', 'cup', 'portion', 'pc', 'pcs', 'piece', 'pieces',
+        'nos', 'ml', 'ltr', 'gm', 'gms', 'kg', 'inch', 'rs', 'inr', 'only', 'combo',
+    ])
+    return String(name ?? '')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\b\d+\s*(?:pcs?|pieces?|nos?|ml|ltr|l|gms?|g|kg|inch(?:es)?|")\b/gi, ' ')
+        .replace(/[₹$]|\brs\.?/gi, ' ')
+        .replace(/[^\p{L}\p{N}\s&'-]/gu, ' ')
+        .split(/\s+/)
+        .filter((w) => w && !filler.has(w.toLowerCase()) && !/^\d{3,}$/.test(w))
+        .join(' ')
+        .trim()
+}
 
-    if (tokens.length === 0) return true
-    return tokens.some((tok) => t.includes(tok))
+/**
+ * Builds a precise web image query: cleaned dish words + cuisine hint + food
+ * context, e.g. "Paneer Tikka Indian food dish".
+ */
+export function buildDishImageQuery(name, { category = '' } = {}) {
+    const words = cleanDishWordsForQuery(name) || String(name ?? '').trim()
+    const tokens = canonicalFoodTokens(`${words} ${category}`)
+    let cuisine = 'Indian'
+    if (tokens.some((t) => INDO_CHINESE_TOKENS.has(t))) cuisine = 'Indo-Chinese'
+    else if (tokens.some((t) => WESTERN_TOKENS.has(t))) cuisine = ''
+    return { words, query: [words, cuisine, 'food dish'].filter(Boolean).join(' ') }
 }
 
 function isUsableImageUrl(url) {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
     const lower = url.toLowerCase()
-    if (lower.endsWith('.svg') || lower.includes('.svg?')) return false
-    if (BLOCKED_IMAGE_WORDS.some((bad) => lower.includes(bad))) return false
+    if (/\.(svg|gif|pdf|tiff?)(\?|$)/.test(lower)) return false
+    if (BLOCKED_IMAGE_WORDS.some((bad) => lower.includes(bad.replace(/\s+/g, '_')))) return false
     return true
 }
 
-export async function searchDishImages(rawQuery) {
-    const q = parseStringQuery(rawQuery, 'q')
-    if (!q || q.length < 2) {
-        throw new HttpError(400, 'Enter at least 2 characters to search dish images.')
+/** 0..1 relevance of a web result title for the dish (0 = reject). */
+function webTitleRelevance(title, dishTokens) {
+    const t = String(title || '').toLowerCase()
+    if (!t || BLOCKED_IMAGE_WORDS.some((bad) => t.includes(bad))) return 0
+    const titleTokens = canonicalFoodTokens(
+        t.replace(/^file:/, '').replace(/\.(jpe?g|png|webp)$/, ''),
+    )
+    if (titleTokens.length === 0 || dishTokens.length === 0) return 0
+    // Titles often carry extra words ("Paneer tikka at a dhaba in Delhi"), so
+    // weigh how much of the DISH is covered, then apply the dish-type guard.
+    let covered = 0
+    for (const d of dishTokens) {
+        if (titleTokens.some((x) => tokenSimilarity(d, x) >= 0.85)) covered++
     }
+    const coverage = covered / dishTokens.length
+    const guard = scoreTokenMatch(dishTokens, titleTokens)
+    return coverage === 0 ? 0 : 0.6 * coverage + 0.4 * guard
+}
 
-    const localCatalog = listLocalFoodImages()
-    const exactLocal = findExactLocalFoodImage(q, localCatalog)
-    const localMatches = findLocalFoodImageMatches(q, localCatalog, 6).map((entry) => ({
+function localImageResult({ entry, score }) {
+    return {
         url: entry.url,
         thumbUrl: entry.url,
         title: entry.baseName,
         source: 'local',
-    }))
-
-    if (exactLocal || localMatches.length >= 4) {
-        return { query: q, images: localMatches }
+        score,
+        match: score >= LOCAL_STRONG_SCORE ? 'strong' : 'related',
     }
+}
 
-    const seen = new Set(localMatches.map((img) => img.url))
-    const images = [...localMatches]
+async function fetchJson(url) {
+    const res = await fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: { 'User-Agent': 'RestaurantMenuImageFinder/1.0' },
+    })
+    return res.ok ? res.json() : null
+}
+
+/** Web image search with relevance filtering. Returns best-first results. */
+async function searchWebDishImages(name, { category = '', limit = 8 } = {}) {
+    const { words, query } = buildDishImageQuery(name, { category })
+    const dishTokens = canonicalFoodTokens(words)
+    if (!words || dishTokens.length === 0) return { query, images: [] }
+
+    const seen = new Set()
+    const scored = []
+    const push = (url, thumbUrl, title, source, minRelevance = 0.5) => {
+        if (!isUsableImageUrl(url) || seen.has(url)) return
+        const relevance = webTitleRelevance(title, dishTokens)
+        if (relevance < minRelevance) return
+        seen.add(url)
+        scored.push({
+            url,
+            thumbUrl: thumbUrl || url,
+            title: String(title || words).replace(/^File:/i, '').replace(/\.(jpe?g|png|webp)$/i, ''),
+            source,
+            score: Math.round(relevance * 100) / 100,
+        })
+    }
 
     const cseKey = process.env.GOOGLE_CSE_API_KEY
     const cseCx = process.env.GOOGLE_CSE_CX
     if (cseKey && cseCx) {
         try {
-            const url =
+            const data = await fetchJson(
                 `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(cseKey)}` +
-                `&cx=${encodeURIComponent(cseCx)}&searchType=image&imgType=photo` +
-                `&imgSize=medium&num=10&safe=active` +
-                `&q=${encodeURIComponent(`"${q}" food dish recipe`)}`
-            const res = await fetch(url)
-            if (res.ok) {
-                const data = await res.json()
-                const googleImages = (data.items ?? [])
-                    .filter((it) => isUsableImageUrl(it.link) && !seen.has(it.link))
-                    .map((it) => ({
-                        url: it.link,
-                        thumbUrl: it.image?.thumbnailLink || it.link,
-                        title: it.title || q,
-                        source: 'google',
-                    }))
-                if (googleImages.length > 0) {
-                    return { query: q, images: [...images, ...googleImages].slice(0, 8) }
-                }
+                    `&cx=${encodeURIComponent(cseCx)}&searchType=image&imgType=photo` +
+                    `&imgSize=large&num=10&safe=active` +
+                    `&q=${encodeURIComponent(`"${words}" ${query.slice(words.length)}`.trim())}`,
+            )
+            for (const it of data?.items ?? []) {
+                // Google titles are page titles; be a little more lenient.
+                push(it.link, it.image?.thumbnailLink, it.title, 'google', 0.34)
             }
         } catch {
             // Fall through to free providers
         }
     }
 
-    const [mealRes, wikiRes, commonsRes] = await Promise.allSettled([
-        fetch(
-            `https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(q)}`,
-        ).then((r) => (r.ok ? r.json() : null)),
-        fetch(
-            `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
-                `&gsrsearch=${encodeURIComponent(`"${q}"`)}&gsrlimit=8` +
-                `&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json&origin=*`,
-        ).then((r) => (r.ok ? r.json() : null)),
-        fetch(
-            `https://commons.wikimedia.org/w/api.php?action=query&generator=search` +
-                `&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=8` +
-                `&prop=imageinfo&iiprop=url|mime&iiurlwidth=600&format=json&origin=*`,
-        ).then((r) => (r.ok ? r.json() : null)),
-    ])
+    if (scored.length < 4) {
+        const [mealRes, wikiRes, commonsRes] = await Promise.allSettled([
+            fetchJson(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(words)}`),
+            fetchJson(
+                `https://en.wikipedia.org/w/api.php?action=query&generator=search` +
+                    `&gsrsearch=${encodeURIComponent(`${words} dish`)}&gsrlimit=8` +
+                    `&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`,
+            ),
+            fetchJson(
+                `https://commons.wikimedia.org/w/api.php?action=query&generator=search` +
+                    `&gsrnamespace=6&gsrsearch=${encodeURIComponent(`${words} food filetype:bitmap`)}&gsrlimit=12` +
+                    `&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`,
+            ),
+        ])
 
-    if (mealRes.status === 'fulfilled' && Array.isArray(mealRes.value?.meals)) {
-        for (const meal of mealRes.value.meals.slice(0, 6)) {
-            if (
-                !isUsableImageUrl(meal.strMealThumb) ||
-                !isRelevantTitle(meal.strMeal, q) ||
-                seen.has(meal.strMealThumb)
-            ) {
-                continue
+        if (mealRes.status === 'fulfilled') {
+            for (const meal of (mealRes.value?.meals ?? []).slice(0, 6)) {
+                push(meal.strMealThumb, `${meal.strMealThumb}/preview`, meal.strMeal, 'mealdb')
             }
-            seen.add(meal.strMealThumb)
-            images.push({
-                url: meal.strMealThumb,
-                thumbUrl: meal.strMealThumb,
-                title: meal.strMeal || q,
-                source: 'mealdb',
-            })
+        }
+        if (wikiRes.status === 'fulfilled') {
+            const pages = Object.values(wikiRes.value?.query?.pages ?? {}).sort(
+                (a, b) => (a.index ?? 0) - (b.index ?? 0),
+            )
+            for (const page of pages) {
+                push(page?.thumbnail?.source, page?.thumbnail?.source, page.title, 'wikipedia')
+            }
+        }
+        if (commonsRes.status === 'fulfilled') {
+            for (const page of Object.values(commonsRes.value?.query?.pages ?? {})) {
+                const info = page?.imageinfo?.[0]
+                if (info?.mime && !/^image\/(jpeg|png|webp)$/i.test(info.mime)) continue
+                push(info?.thumburl || info?.url, info?.thumburl, page.title, 'wikimedia')
+            }
         }
     }
 
-    if (wikiRes.status === 'fulfilled' && wikiRes.value?.query?.pages) {
-        for (const page of Object.values(wikiRes.value.query.pages)) {
-            const thumb = page?.thumbnail?.source
-            if (
-                !isUsableImageUrl(thumb) ||
-                !isRelevantTitle(page.title, q) ||
-                seen.has(thumb)
-            ) {
-                continue
-            }
-            seen.add(thumb)
-            images.push({
-                url: thumb,
-                thumbUrl: thumb,
-                title: page.title || q,
-                source: 'wikipedia',
-            })
+    scored.sort((a, b) => b.score - a.score)
+    return { query, images: scored.slice(0, limit) }
+}
+
+/**
+ * GET /image-search?q=<dish>&category=<optional>&web=1&local=1
+ * Local images come first. The web is searched only when no local image is a
+ * confident match, or when `web=1` asks for more choices. `local=1` never
+ * searches the web (used for instant suggestions while typing).
+ */
+export async function searchDishImages(rawQuery, options = {}) {
+    const q = parseStringQuery(rawQuery, 'q')
+    if (!q || q.length < 2) {
+        throw new HttpError(400, 'Enter at least 2 characters to search dish images.')
+    }
+    const category = typeof options.category === 'string' ? options.category.trim().slice(0, 80) : ''
+    const forceWeb = options.web === true || options.web === '1' || options.web === 'true'
+    const localOnly = options.local === true || options.local === '1' || options.local === 'true'
+
+    const ranked = rankLocalFoodImages(q, listLocalFoodImages(), { limit: 8 })
+    const localImages = ranked.map(localImageResult)
+    const hasStrongLocal = ranked.some((r) => r.score >= LOCAL_STRONG_SCORE)
+
+    if (localOnly || (hasStrongLocal && !forceWeb)) {
+        return {
+            query: q,
+            images: localImages,
+            localCount: localImages.length,
+            webSearched: false,
         }
     }
 
-    if (commonsRes.status === 'fulfilled' && commonsRes.value?.query?.pages) {
-        for (const page of Object.values(commonsRes.value.query.pages)) {
-            const info = page?.imageinfo?.[0]
-            const imgUrl = info?.thumburl || info?.url
-            if (
-                !isUsableImageUrl(imgUrl) ||
-                !isRelevantTitle(page.title, q) ||
-                seen.has(imgUrl)
-            ) {
-                continue
-            }
-            seen.add(imgUrl)
-            images.push({
-                url: imgUrl,
-                thumbUrl: imgUrl,
-                title: String(page.title || q).replace(/^File:/i, ''),
-                source: 'wikimedia',
-            })
-        }
+    const web = await searchWebDishImages(q, { category, limit: 8 })
+    // Keep local suggestions first, but don't let weak ones crowd out good web photos.
+    const shownLocal = hasStrongLocal ? localImages : localImages.slice(0, 4)
+    return {
+        query: q,
+        searchQuery: web.query,
+        images: [...shownLocal, ...web.images].slice(0, 12),
+        localCount: shownLocal.length,
+        webSearched: true,
     }
-
-    return { query: q, images: images.slice(0, 8) }
 }
 
 /* -------------------------------------------------------------------
@@ -1043,11 +1103,21 @@ export async function generateDishDescription(body = {}) {
 }
 
 /* -------------------------------------------------------------------
-   AI Physical Menu Extractor (Image / PDF -> Draft JSON -> Bulk Import)
+   AI Physical Menu Extractor (Image(s) / PDF -> clean draft -> Bulk Import)
+   - Gemini structured output (JSON schema), one call per image and per
+     page-range of long PDFs, run in parallel and merged.
+   - Names, prices, sizes, categories and veg/non-veg are normalized and
+     duplicates merged server-side, so the review screen starts clean.
+   - Every dish gets the closest local image; the web is searched only for
+     dishes without a confident local match.
 -------------------------------------------------------------------- */
 
 const MENU_FILE_DATA_RE =
     /^data:(image\/(?:png|jpeg|jpg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/i
+const MAX_MENU_FILES = 8
+const MAX_MENU_BYTES = 11 * 1024 * 1024
+const PDF_PAGES_PER_CALL = 2
+const MAX_PDF_PAGES = 40
 
 async function mapWithConcurrency(items, concurrency, worker) {
     const results = new Array(items.length)
@@ -1066,66 +1136,387 @@ async function mapWithConcurrency(items, concurrency, worker) {
     return results
 }
 
-function sanitizeExtractedMenu(raw) {
-    const rawItems = Array.isArray(raw?.items) ? raw.items : []
-    const categorySet = new Set(
-        (Array.isArray(raw?.categories) ? raw.categories : [])
-            .map((c) => String(c ?? '').trim())
-            .filter(Boolean),
+/** Best-effort PDF page count without a PDF library (0 when unknown). */
+function countPdfPages(buffer) {
+    const text = buffer.toString('latin1')
+    const leafPages = (text.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length
+    let declared = 0
+    for (const m of text.matchAll(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)/g)) {
+        declared = Math.max(declared, Number(m[1]) || 0)
+    }
+    for (const m of text.matchAll(/\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g)) {
+        declared = Math.max(declared, Number(m[1]) || 0)
+    }
+    return Math.min(MAX_PDF_PAGES * 5, Math.max(leafPages, declared))
+}
+
+const MENU_RESPONSE_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+        items: {
+            type: 'ARRAY',
+            items: {
+                type: 'OBJECT',
+                properties: {
+                    name: { type: 'STRING' },
+                    category: { type: 'STRING' },
+                    description: { type: 'STRING' },
+                    foodType: {
+                        type: 'STRING',
+                        enum: ['veg', 'non_veg', 'egg', 'vegan', 'unknown'],
+                    },
+                    price: { type: 'NUMBER', nullable: true },
+                    variants: {
+                        type: 'ARRAY',
+                        items: {
+                            type: 'OBJECT',
+                            properties: {
+                                name: { type: 'STRING' },
+                                price: { type: 'NUMBER' },
+                            },
+                            required: ['name', 'price'],
+                        },
+                    },
+                    addOns: {
+                        type: 'ARRAY',
+                        items: {
+                            type: 'OBJECT',
+                            properties: {
+                                name: { type: 'STRING' },
+                                price: { type: 'NUMBER' },
+                            },
+                            required: ['name'],
+                        },
+                    },
+                    isCombo: { type: 'BOOLEAN' },
+                },
+                required: ['name', 'category', 'foodType'],
+                propertyOrdering: [
+                    'name', 'category', 'description', 'foodType', 'price', 'variants', 'addOns', 'isCombo',
+                ],
+            },
+        },
+    },
+    required: ['items'],
+}
+
+function buildMenuExtractionPrompt({ pageRange, existingCategories }) {
+    const scope = pageRange
+        ? `Only extract dishes printed on PDF page${pageRange[0] === pageRange[1] ? '' : 's'} ${pageRange[0]}${pageRange[0] === pageRange[1] ? '' : `-${pageRange[1]}`}. Ignore all other pages.\n`
+        : ''
+    const known = existingCategories.length
+        ? `The restaurant already uses these categories; reuse one when a section clearly matches: ${JSON.stringify(existingCategories.slice(0, 60))}.\n`
+        : ''
+    return (
+        `You are digitizing a restaurant's printed menu (often Indian). ${scope}` +
+        `Read the whole page carefully: menus have several columns and sections, so read each column top to bottom. ` +
+        `Return every orderable dish or drink exactly once.\n\n` +
+        `Field rules:\n` +
+        `- name: the dish name as printed, without item numbers/codes, prices, sizes, quantities or "(Veg)". ` +
+        `Write well-known dishes with their standard, most common spelling (e.g. "Panir" -> "Paneer", "Biriyani" -> "Biryani", ` +
+        `"Makhni" -> "Makhani", "Lollypop" -> "Lollipop", "Lacha" -> "Laccha") and fix OCR mistakes, but never turn a dish into a different one.\n` +
+        `- category: the section heading the dish appears under (e.g. "Starters", "Main Course", "Breads", "Beverages"). ` +
+        `If a heading is split into veg/non-veg sub-headings, include it (e.g. "Veg Starters"). If there is no heading, pick a short common category.\n` +
+        known +
+        `- description: only the text printed on the menu for that dish (ingredients, notes). Use "" if none. Never invent text.\n` +
+        `- foodType: use the veg/non-veg marks (green dot/square = veg, red or brown dot/triangle = non_veg) or the section heading. ` +
+        `Chicken, mutton, lamb, fish, prawn, keema, meat = non_veg. Egg dishes = egg. Otherwise veg. Use "unknown" only when it truly cannot be told.\n` +
+        `- price: the number only (strip ₹, Rs, INR, "/-" and commas). Use null if no price is printed.\n` +
+        `- variants: when a dish has more than one price for sizes or styles (price columns such as Half/Full, Qtr/Half/Full, Small/Medium/Large, ` +
+        `Regular/Large, 6"/9", Steam/Fried/Kurkure, 2 pcs/4 pcs), add one variant per price using the column header or label as the name, ` +
+        `and set price to the lowest of them. A price-column header printed once at the top of a section applies to every dish in that section. ` +
+        `With a single price, variants is [].\n` +
+        `- addOns: extras with their own price listed for the dish or its section (e.g. "Extra Cheese +30"); otherwise [].\n` +
+        `- isCombo: true only for meals, thalis or combos that bundle several items.\n` +
+        `- Skip restaurant name, addresses, phone numbers, taxes, timings, offers and other non-dish text.\n` +
+        `- Never invent dishes or prices, and never repeat a dish.`
+    )
+}
+
+function salvageTruncatedItems(rawText) {
+    // Recover complete items from JSON cut off by the output token limit.
+    const start = rawText.indexOf('[')
+    if (start === -1) return null
+    const lastClose = rawText.lastIndexOf('}')
+    for (let end = lastClose; end > start; end = rawText.lastIndexOf('}', end - 1)) {
+        try {
+            const arr = JSON.parse(`${rawText.slice(start, end + 1)}]`)
+            if (Array.isArray(arr)) return { items: arr }
+        } catch {
+            // keep shrinking
+        }
+    }
+    return null
+}
+
+async function callGeminiMenuExtraction({ apiKey, model, part, prompt, useSchema = true }) {
+    const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(180_000),
+            body: JSON.stringify({
+                contents: [{ parts: [part, { text: prompt }] }],
+                generationConfig: {
+                    temperature: 0.1,
+                    maxOutputTokens: 32768,
+                    responseMimeType: 'application/json',
+                    ...(useSchema ? { responseSchema: MENU_RESPONSE_SCHEMA } : {}),
+                },
+            }),
+        },
     )
 
+    if (!res.ok) {
+        const errBody = await res.json().catch(() => null)
+        const msg = errBody?.error?.message || `Gemini API failed (${res.status}).`
+        // Some models reject response schemas; retry once with the prompt alone.
+        if (useSchema && res.status === 400 && /schema|response_schema|responseSchema/i.test(msg)) {
+            return callGeminiMenuExtraction({ apiKey, model, part, prompt, useSchema: false })
+        }
+        const error = new HttpError(502, `Could not analyze menu file: ${msg}`)
+        error.retryable = res.status === 429 || res.status >= 500
+        throw error
+    }
+
+    const data = await res.json()
+    const candidate = data?.candidates?.[0]
+    const rawText = (candidate?.content?.parts ?? []).map((p) => p.text ?? '').join('')
+
+    try {
+        return JSON.parse(rawText)
+    } catch {
+        const objMatch = /\{[\s\S]*\}/.exec(rawText)
+        if (objMatch) {
+            try {
+                return JSON.parse(objMatch[0])
+            } catch {
+                // fall through to salvage
+            }
+        }
+        const salvaged = salvageTruncatedItems(rawText)
+        if (salvaged) return salvaged
+        throw new HttpError(502, 'AI returned incomplete menu data. Try a clearer image or fewer pages.')
+    }
+}
+
+/* ----------------------- Normalization helpers ----------------------- */
+
+const LOWER_TITLE_WORDS = new Set(['a', 'an', 'and', 'or', 'of', 'with', 'in', 'on', 'the', 'ka', 'ki', 'ke', 'do', 'e', 'n'])
+
+function toTitleCase(text) {
+    return text
+        .split(' ')
+        .map((word, idx) => {
+            if (!word) return word
+            const lower = word.toLowerCase()
+            if (idx > 0 && LOWER_TITLE_WORDS.has(lower)) return lower
+            // Keep short consonant-only acronyms such as BBQ, KFC, BLT.
+            if (/^[A-Z]{2,4}$/.test(word) && !/[AEIOU]/.test(word)) return word
+            return lower.replace(/(^|[-/(])(\p{L})/gu, (_, p, c) => p + c.toUpperCase())
+        })
+        .join(' ')
+}
+
+function smartCase(text) {
+    const letters = text.replace(/[^\p{L}]/gu, '')
+    const isAllUpper = letters && letters === letters.toUpperCase()
+    const isAllLower = letters && letters === letters.toLowerCase()
+    if (isAllUpper || isAllLower) return toTitleCase(text)
+    // Mixed case: only capitalise the first letter of each word.
+    return text.replace(/(^|\s)(\p{Ll})/gu, (_, s, c) => s + c.toUpperCase())
+}
+
+export function cleanDishName(raw) {
+    let name = String(raw ?? '')
+        .replace(/[–—]/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim()
+    // Leading item codes: "12.", "A3)", "#7 -", "(14)"
+    name = name.replace(/^(?:#?\(?[A-Za-z]?\d{1,3}[a-z]?\)?[.):\-]?\s+)/, '')
+    // Trailing prices: "... ₹ 120", "... Rs.99", "... 120/-", "... .... 120"
+    // (a bare trailing number is kept: "Chicken 65" is a dish name)
+    name = name
+        .replace(/\s*[-:|]?\s*(?:₹|rs\.?|inr)\s*\d+(?:[.,]\d+)?\s*(?:\/-)?\s*$/i, '')
+        .replace(/\s*[-:|]?\s*\d+(?:[.,]\d+)?\s*\/-\s*$/, '')
+        .replace(/\s*(?:\.{2,}|_{2,}|-{2,})\s*\d+(?:[.,]\d+)?\s*$/, '')
+    // Parenthetical sizes / counts / veg marks: "(6 pcs)", "(Half)", "(Veg)"
+    name = name.replace(
+        /\s*\((?:\s*\d+\s*(?:pcs?|pieces?|nos?|ml|gm?s?|inch(?:es)?)|half|full|small|medium|large|regular|veg|non[\s-]?veg|v|nv|new|spl|special|bestseller|chef'?s special)\s*\)/gi,
+        '',
+    )
+    name = name
+        .replace(/^[\s\-–•*.:|]+|[\s\-–•*.:|,]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    return smartCase(name).slice(0, 120)
+}
+
+function cleanCategoryName(raw) {
+    const name = String(raw ?? '')
+        .replace(/[–—]/g, '-')
+        .replace(/^[\s\-–•*.:|]+|[\s\-–•*.:|,]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    return name ? smartCase(name).slice(0, 80) : ''
+}
+
+function categoryKey(name) {
+    return canonicalFoodTokens(name).sort().join(' ') || normalizeFoodText(name)
+}
+
+export function parseMenuPrice(value) {
+    if (value === null || value === undefined || value === '') return null
+    if (typeof value === 'number') {
+        return Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : null
+    }
+    const str = String(value)
+        .replace(/[₹$]|rs\.?|inr|\/-/gi, '')
+        .replace(/(\d),(\d{2,3})\b/g, '$1$2')
+    const m = /\d+(?:\.\d+)?/.exec(str)
+    if (!m) return null
+    const n = Number(m[0])
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null
+}
+
+const NON_VEG_RE = /\b(chicken|chiken|murg|murgh|mutton|gosht|lamb|goat|keema|kheema|fish|machli|machhi|prawns?|shrimps?|jhinga|crab|lobster|meat|bacon|ham|pepperoni|salami|sausage|beef|pork|tuna|salmon|boti|nalli|nihari|rogan josh)\b/i
+const EGG_RE = /\b(eggs?|anda|ande|omelet+e?|bhurji)\b/i
+const VEG_NAME_RE = /^(?:veg|veggie|vegetable|paneer|aloo|gobi|dal|chana|rajma|mushroom|soya)\b/i
+
+function resolveFoodType(aiType, name, category) {
+    const text = `${name} ${category}`
+    if (NON_VEG_RE.test(name)) return 'non_veg'
+    if (EGG_RE.test(name)) return 'egg'
+    if (aiType === 'vegan') return 'vegan'
+    if (aiType === 'non_veg' || aiType === 'egg') {
+        // The AI may follow a "Non-Veg" heading for a plainly veg dish name.
+        return VEG_NAME_RE.test(name) ? 'veg' : aiType
+    }
+    if (aiType === 'veg') return 'veg'
+    if (/\bnon[\s-]?veg/i.test(category)) return 'non_veg'
+    return NON_VEG_RE.test(text) ? 'non_veg' : 'veg'
+}
+
+function normalizeExtractedVariants(rawVariants) {
+    if (!Array.isArray(rawVariants)) return []
+    const seen = new Set()
+    const out = []
+    for (const v of rawVariants) {
+        if (!v || typeof v !== 'object') continue
+        const name = cleanCategoryName(v.name).slice(0, 60)
+        const price = parseMenuPrice(v.price)
+        if (!name || price === null) continue
+        const key = name.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push({ name, price, isDefault: false, isAvailable: true })
+    }
+    if (out.length > 0) out[0].isDefault = true
+    return out
+}
+
+function normalizeAddOns(rawAddOns) {
+    if (!Array.isArray(rawAddOns)) return []
+    const options = []
+    const seen = new Set()
+    for (const a of rawAddOns) {
+        if (!a || typeof a !== 'object') continue
+        const name = cleanCategoryName(a.name).slice(0, 80)
+        if (!name || seen.has(name.toLowerCase())) continue
+        seen.add(name.toLowerCase())
+        options.push({ name, price: parseMenuPrice(a.price) ?? 0, isDefault: false, isAvailable: true })
+    }
+    if (options.length === 0) return []
+    return [
+        {
+            name: 'Add-ons',
+            selectionType: 'multiple',
+            required: false,
+            minSelect: 0,
+            maxSelect: options.length,
+            options,
+        },
+    ]
+}
+
+function legacyCustomizations(entry) {
+    if (!Array.isArray(entry?.customizationGroups) || entry.customizationGroups.length === 0) return []
+    try {
+        return normalizeCustomizations(entry.customizationGroups)
+    } catch {
+        return []
+    }
+}
+
+function itemInfoScore(item) {
+    return (
+        (item.price > 0 ? 2 : 0) +
+        item.variants.length +
+        (item.description ? 1 : 0) +
+        item.customizationGroups.length
+    )
+}
+
+/**
+ * Cleans raw AI rows: names, categories, prices, sizes, veg/non-veg, and
+ * merges duplicates (same dish seen twice, e.g. across PDF pages).
+ */
+export function sanitizeExtractedMenu(raw, { existingCategories = [] } = {}) {
+    const rawItems = Array.isArray(raw?.items) ? raw.items : []
+
+    // Category names: reuse existing restaurant categories when equivalent.
+    const categoryByKey = new Map()
+    for (const name of existingCategories) {
+        const clean = String(name ?? '').trim()
+        if (clean) categoryByKey.set(categoryKey(clean), clean)
+    }
+    const usedCategories = []
+    const resolveCategory = (rawCat) => {
+        const clean = cleanCategoryName(rawCat) || 'General'
+        const key = categoryKey(clean)
+        if (!categoryByKey.has(key)) categoryByKey.set(key, clean)
+        const finalName = categoryByKey.get(key)
+        if (!usedCategories.includes(finalName)) usedCategories.push(finalName)
+        return finalName
+    }
+
     const items = []
+    const byKey = new Map()
     for (const entry of rawItems) {
         if (!entry || typeof entry !== 'object') continue
-        const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 120) : ''
-        if (!name) continue
+        const name = cleanDishName(entry.name)
+        if (!name || name.length < 2 || !/\p{L}/u.test(name)) continue
 
-        const category =
-            typeof entry.category === 'string' && entry.category.trim()
-                ? entry.category.trim().slice(0, 80)
-                : 'General'
-        categorySet.add(category)
+        const category = resolveCategory(entry.category)
+        const variants = normalizeExtractedVariants(entry.variants)
+        let price = parseMenuPrice(entry.price)
 
-        const foodType = VALID_FOOD_TYPES.includes(entry.foodType)
-            ? entry.foodType
-            : 'veg'
-
-        const variants = Array.isArray(entry.variants)
-            ? entry.variants
-                  .filter((v) => v && typeof v === 'object' && v.name?.trim())
-                  .map((v, idx) => ({
-                      name: String(v.name).trim().slice(0, 60),
-                      price: Math.max(0, Number(v.price) || 0),
-                      isDefault: idx === 0,
-                      isAvailable: true,
-                  }))
-            : []
-
-        let price = Number(entry.price)
-        if (variants.length > 0 && (Number.isNaN(price) || price <= 0)) {
+        // One "variant" is just the price.
+        if (variants.length === 1) {
+            if (price === null || price === 0) price = variants[0].price
+            variants.length = 0
+        }
+        if (variants.length > 0) {
             price = Math.min(...variants.map((v) => v.price))
         }
-        if (Number.isNaN(price) || price < 0) price = 0
 
         const description =
             typeof entry.description === 'string'
-                ? entry.description.trim().slice(0, 500)
+                ? entry.description.replace(/\s+/g, ' ').trim().slice(0, 500)
                 : ''
 
-        let customizationGroups = []
-        if (Array.isArray(entry.customizationGroups) && entry.customizationGroups.length > 0) {
-            try {
-                customizationGroups = normalizeCustomizations(entry.customizationGroups)
-            } catch {
-                customizationGroups = []
-            }
-        }
+        const customizationGroups = [
+            ...normalizeAddOns(entry.addOns),
+            ...legacyCustomizations(entry),
+        ]
 
-        items.push({
+        const item = {
             name,
             category,
-            foodType,
-            price,
+            foodType: resolveFoodType(entry.foodType, name, category),
+            price: price ?? 0,
+            needsPrice: price === null || price === 0,
             description,
             variants,
             customizationGroups,
@@ -1133,23 +1524,134 @@ function sanitizeExtractedMenu(raw) {
             comboItems: [],
             imageUrl: '',
             imageCandidates: [],
-        })
+            imageSource: 'none',
+            imageScore: 0,
+        }
+
+        // Duplicate detection: same canonical dish name (word order ignored).
+        const nameKey = canonicalFoodTokens(name).sort().join(' ') || name.toLowerCase()
+        const existing = byKey.get(nameKey)
+        if (existing) {
+            const samePrice =
+                existing.price === item.price || existing.needsPrice || item.needsPrice
+            const sameCategory = categoryKey(existing.category) === categoryKey(item.category)
+            if (samePrice || sameCategory) {
+                if (itemInfoScore(item) > itemInfoScore(existing)) {
+                    Object.assign(existing, { ...item, category: existing.category })
+                }
+                continue
+            }
+        }
+        byKey.set(nameKey, item)
+        items.push(item)
     }
 
-    return {
-        categories: [...categorySet],
-        items,
+    const categories = usedCategories.filter((c) => items.some((it) => it.category === c))
+    return { categories, items }
+}
+
+/* ----------------------- Image assignment ----------------------- */
+
+function setItemImage(item, { url, source, score }, candidates) {
+    item.imageUrl = url
+    item.imageSource = source
+    item.imageScore = Math.round((score ?? 0) * 100) / 100
+    const seen = new Set()
+    item.imageCandidates = candidates
+        .filter((c) => c?.url && !seen.has(c.url) && seen.add(c.url))
+        .slice(0, 6)
+}
+
+async function assignImagesToExtractedItems(items) {
+    const catalog = listLocalFoodImages()
+    const needsHelp = []
+
+    // 1. Fuzzy local match.
+    for (const item of items) {
+        const ranked = catalog.length ? rankLocalFoodImages(item.name, catalog, { limit: 6 }) : []
+        item._local = ranked
+        const top = ranked[0]
+        if (top && top.score >= LOCAL_STRONG_SCORE) {
+            setItemImage(
+                item,
+                { url: top.entry.url, source: 'local', score: top.score },
+                ranked.map(localImageResult),
+            )
+        } else {
+            needsHelp.push(item)
+        }
     }
+
+    // 2. AI second opinion against the same local library (validated by the fuzzy guard).
+    const stillUnmatched = []
+    if (needsHelp.length > 0 && catalog.length > 0) {
+        const aiMatches = await matchLocalFoodImagesWithAi(
+            needsHelp.map((i) => i.name),
+            catalog,
+        )
+        for (const item of needsHelp) {
+            const pick = aiMatches.get(item.name)
+            if (pick && pick.score >= 0.45) {
+                setItemImage(
+                    item,
+                    { url: pick.entry.url, source: 'local', score: pick.score },
+                    [localImageResult(pick), ...item._local.map(localImageResult)],
+                )
+            } else {
+                stillUnmatched.push(item)
+            }
+        }
+    } else {
+        stillUnmatched.push(...needsHelp)
+    }
+
+    // 3. Web search only for dishes with no good local image.
+    const toFetch = stillUnmatched.slice(0, 40)
+    await mapWithConcurrency(toFetch, 4, async (item) => {
+        let web = []
+        try {
+            web = (await searchWebDishImages(item.name, { category: item.category, limit: 4 })).images
+        } catch {
+            web = []
+        }
+        const local = item._local.map(localImageResult)
+        if (web.length > 0) {
+            setItemImage(item, { url: web[0].url, source: 'web', score: web[0].score }, [...web, ...local])
+        } else if (item._local[0] && item._local[0].score >= 0.5) {
+            const top = item._local[0]
+            setItemImage(item, { url: top.entry.url, source: 'local', score: top.score }, local)
+        } else {
+            item.imageCandidates = local
+        }
+    })
+
+    for (const item of items) delete item._local
 }
 
 export async function extractMenuFromFile(body = {}) {
-    const { fileDataUrl, autoFetchImages = true } = body
-    const match = MENU_FILE_DATA_RE.exec(String(fileDataUrl ?? '').trim())
-    if (!match) {
-        throw new HttpError(
-            400,
-            'Please upload a valid menu image (PNG, JPG, WEBP) or PDF file.',
-        )
+    const { autoFetchImages = true } = body
+    const rawFiles = Array.isArray(body.fileDataUrls) && body.fileDataUrls.length
+        ? body.fileDataUrls
+        : [body.fileDataUrl]
+
+    if (rawFiles.length > MAX_MENU_FILES) {
+        throw new HttpError(400, `Upload at most ${MAX_MENU_FILES} files at a time.`)
+    }
+
+    const files = []
+    let totalBytes = 0
+    for (const raw of rawFiles) {
+        const match = MENU_FILE_DATA_RE.exec(String(raw ?? '').trim())
+        if (!match) {
+            throw new HttpError(400, 'Please upload valid menu images (PNG, JPG, WEBP) or PDF files.')
+        }
+        const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase()
+        const bytes = Math.floor((match[2].length * 3) / 4)
+        totalBytes += bytes
+        files.push({ mimeType, data: match[2] })
+    }
+    if (totalBytes > MAX_MENU_BYTES) {
+        throw new HttpError(413, 'Menu files are too large together. Keep the total under 10 MB.')
     }
 
     const apiKey = process.env.GEMINI_API_KEY
@@ -1159,160 +1661,63 @@ export async function extractMenuFromFile(body = {}) {
             'GEMINI_API_KEY is not configured in server/.env. Add it to analyze menu images/PDFs.',
         )
     }
-
-    const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase()
-    const base64Data = match[2]
     const model = process.env.GEMINI_MENU_MODEL || 'gemini-3.5-flash-lite'
+    const existingCategories = (Array.isArray(body.existingCategories) ? body.existingCategories : [])
+        .map((c) => (typeof c === 'string' ? c : c?.name))
+        .filter((c) => typeof c === 'string' && c.trim())
+        .map((c) => c.trim().slice(0, 80))
 
-    const instruction =
-        `Extract the complete restaurant menu from this image or PDF into strict JSON.\n` +
-        `Return ONLY a JSON object with shape:\n` +
-        `{\n` +
-        `  "categories": ["Starter", "Main Course", ...],\n` +
-        `  "items": [\n` +
-        `    {\n` +
-        `      "name": "Dish name",\n` +
-        `      "category": "Category name",\n` +
-        `      "foodType": "veg" | "non_veg" | "egg" | "vegan",\n` +
-        `      "price": 199,\n` +
-        `      "description": "• Short bullet 1\\n• Short bullet 2",\n` +
-        `      "variants": [{"name": "Half", "price": 140}, {"name": "Full", "price": 240}],\n` +
-        `      "customizationGroups": [\n` +
-        `        {\n` +
-        `          "name": "Preparation Style",\n` +
-        `          "selectionType": "single",\n` +
-        `          "required": true,\n` +
-        `          "options": [\n` +
-        `            {"name": "Steam", "price": 0, "isDefault": true},\n` +
-        `            {"name": "Fried", "price": 20},\n` +
-        `            {"name": "Kurkure", "price": 40}\n` +
-        `          ]\n` +
-        `        },\n` +
-        `        {\n` +
-        `          "name": "Extra Toppings",\n` +
-        `          "selectionType": "multiple",\n` +
-        `          "required": false,\n` +
-        `          "options": [{"name": "Extra Onion", "price": 15}, {"name": "Extra Cheese", "price": 40}]\n` +
-        `        }\n` +
-        `      ],\n` +
-        `      "isCombo": false\n` +
-        `    }\n` +
-        `  ]\n` +
-        `}\n` +
-        `Rules:\n` +
-        `- Infer foodType from dish names/symbols (chicken/mutton/fish/prawns -> non_veg, egg -> egg, paneer/veg/dal -> veg).\n` +
-        `- If a dish has multiple sizes/portions (Regular/Medium/Large, Quarter/Half/Full, Small/Large), put them in "variants" and set "price" to the lowest variant price.\n` +
-        `- If the menu shows preparation styles/types (e.g., Steam / Fried / Kurkure / Tandoori / Gravy / Dry) or extra toppings/add-ons (e.g., Onion, Extra Cheese, Mayo, Butter) with optional extra charges, put them in "customizationGroups" with the extra price (0 if included).\n` +
-        `- Keep "description" to 2 short bullet points starting with "• ".\n` +
-        `- Use numeric prices only (strip currency symbols like ₹ or $).`
-
-    const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [
-                    {
-                        parts: [
-                            { text: instruction },
-                            { inlineData: { mimeType, data: base64Data } },
-                        ],
-                    },
-                ],
-                generationConfig: {
-                    temperature: 0.2,
-                    maxOutputTokens: 8192,
-                    responseMimeType: 'application/json',
-                },
-            }),
-        },
-    )
-
-    if (!res.ok) {
-        const errBody = await res.json().catch(() => null)
-        const msg = errBody?.error?.message || `Gemini API failed (${res.status}).`
-        throw new HttpError(502, `Could not analyze menu file: ${msg}`)
+    // One job per image, and per page range for long PDFs (keeps each answer
+    // short enough to never be cut off, and runs in parallel).
+    const jobs = []
+    for (const file of files) {
+        const part = { inlineData: { mimeType: file.mimeType, data: file.data } }
+        if (file.mimeType === 'application/pdf') {
+            const pages = Math.min(MAX_PDF_PAGES, countPdfPages(Buffer.from(file.data, 'base64')))
+            if (pages > PDF_PAGES_PER_CALL) {
+                for (let start = 1; start <= pages; start += PDF_PAGES_PER_CALL) {
+                    jobs.push({ part, pageRange: [start, Math.min(pages, start + PDF_PAGES_PER_CALL - 1)] })
+                }
+                continue
+            }
+        }
+        jobs.push({ part, pageRange: null })
     }
 
-    const data = await res.json()
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+    const results = await mapWithConcurrency(jobs, 4, async (job) => {
+        const prompt = buildMenuExtractionPrompt({ pageRange: job.pageRange, existingCategories })
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                return { ok: true, data: await callGeminiMenuExtraction({ apiKey, model, part: job.part, prompt }) }
+            } catch (err) {
+                if (attempt === 0 && err?.retryable) {
+                    await new Promise((r) => setTimeout(r, 1500))
+                    continue
+                }
+                return { ok: false, error: err }
+            }
+        }
+        return { ok: false, error: new HttpError(502, 'Could not analyze menu file.') }
+    })
 
-    let parsed
-    try {
-        parsed = JSON.parse(rawText)
-    } catch {
-        const jsonMatch = /\{[\s\S]*\}/.exec(rawText)
-        if (!jsonMatch) {
-            throw new HttpError(502, 'AI could not parse structured menu items from this file.')
-        }
-        try {
-            parsed = JSON.parse(jsonMatch[0])
-        } catch {
-            throw new HttpError(502, 'AI returned incomplete menu JSON. Try a clearer image or fewer pages.')
-        }
+    const succeeded = results.filter((r) => r.ok)
+    if (succeeded.length === 0) {
+        throw results[0]?.error instanceof HttpError
+            ? results[0].error
+            : new HttpError(502, 'Could not analyze this menu file.')
     }
 
-    const extracted = sanitizeExtractedMenu(parsed)
+    const mergedRaw = { items: succeeded.flatMap((r) => (Array.isArray(r.data?.items) ? r.data.items : [])) }
+    const extracted = sanitizeExtractedMenu(mergedRaw, { existingCategories })
 
     if (autoFetchImages && extracted.items.length > 0) {
-        const localCatalog = listLocalFoodImages()
-        const unmatchedItems = []
-
-        // 1. Exact filename match in admin/public/food/
-        for (const item of extracted.items) {
-            const exact = findExactLocalFoodImage(item.name, localCatalog)
-            if (exact) {
-                item.imageUrl = exact.url
-                item.imageCandidates = [
-                    { url: exact.url, title: exact.baseName, source: 'local' },
-                ]
-            } else {
-                unmatchedItems.push(item)
-            }
-        }
-
-        // 2. AI close match (with token fallback) in admin/public/food/
-        const stillUnmatched = []
-        if (unmatchedItems.length > 0 && localCatalog.length > 0) {
-            const aiMatches = await matchLocalFoodImagesWithAi(
-                unmatchedItems.map((i) => i.name),
-                localCatalog,
-            )
-            for (const item of unmatchedItems) {
-                const closeMatch = aiMatches.get(item.name)
-                if (closeMatch) {
-                    item.imageUrl = closeMatch.url
-                    item.imageCandidates = [
-                        { url: closeMatch.url, title: closeMatch.baseName, source: 'local-ai' },
-                    ]
-                } else {
-                    stillUnmatched.push(item)
-                }
-            }
-        } else {
-            stillUnmatched.push(...unmatchedItems)
-        }
-
-        // 3. Fallback to external image search ONLY when no close local image exists
-        if (stillUnmatched.length > 0) {
-            const itemsToFetch = stillUnmatched.slice(0, 25)
-            await mapWithConcurrency(itemsToFetch, 4, async (item) => {
-                try {
-                    const found = await searchDishImages(item.name)
-                    if (found.images.length > 0) {
-                        item.imageUrl = found.images[0].url
-                        item.imageCandidates = found.images.slice(0, 4)
-                    }
-                } catch {
-                    // Ignore per-item image lookup failures
-                }
-            })
-        }
+        await assignImagesToExtractedItems(extracted.items)
     }
 
     return {
         model,
+        pagesAnalyzed: jobs.length,
+        failedParts: results.length - succeeded.length,
         categories: extracted.categories,
         items: extracted.items,
     }
