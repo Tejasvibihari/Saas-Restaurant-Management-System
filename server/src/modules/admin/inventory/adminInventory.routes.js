@@ -43,6 +43,60 @@ router.get(
     },
 )
 
+router.get(
+    '/expenses',
+    requirePermission('inventory.view', 'inventory.update'),
+    async (request, response) => {
+        const data = await inventoryService.listInventoryExpenses(
+            request.admin._id,
+            request.query,
+            actorBranchId(request),
+        )
+        response.json(data)
+    },
+)
+
+router.post(
+    '/expenses',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const expense = await inventoryService.createInventoryExpense(
+            request.admin._id,
+            request.body ?? {},
+            actorBranchId(request),
+            actorName(request),
+        )
+        response.status(201).json({ expense })
+    },
+)
+
+router.patch(
+    '/expenses/:id/settle',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        const expense = await inventoryService.settleInventoryExpense(
+            request.admin._id,
+            request.params.id,
+            actorBranchId(request),
+            actorName(request),
+        )
+        response.json({ expense })
+    },
+)
+
+router.delete(
+    '/expenses/:id',
+    requirePermission('inventory.update'),
+    async (request, response) => {
+        await inventoryService.deleteInventoryExpense(
+            request.admin._id,
+            request.params.id,
+            actorBranchId(request),
+        )
+        response.json({ message: 'Expense record deleted.' })
+    },
+)
+
 router.post(
     '/',
     requirePermission('inventory.update'),

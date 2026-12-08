@@ -275,17 +275,19 @@ export function OrdersLineChart({ trend = [], subtitle = "" }) {
   );
 }
 
-/** SVG Pie / Donut Chart for Most Ordered Dishes & Order Types */
+/** Horizontal Bar Chart for Most Ordered Dishes & Donut Chart for Order Types */
 export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
   const [mode, setMode] = useState("dishes"); // "dishes" | "types"
 
   const rawItems =
     mode === "dishes"
-      ? topDishes.map((d) => ({
-          label: d.name,
-          value: d.quantity,
-          extra: formatCurrency(d.revenue),
-        }))
+      ? [...topDishes]
+          .sort((a, b) => (Number(b.quantity) || 0) - (Number(a.quantity) || 0))
+          .map((d) => ({
+            label: d.name,
+            value: Number(d.quantity) || 0,
+            extra: formatCurrency(d.revenue),
+          }))
       : orderTypeSplit.map((t) => ({
           label:
             t.orderType === "takeaway"
@@ -293,11 +295,12 @@ export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
               : t.orderType === "delivery"
                 ? "Delivery"
                 : "Dine-In",
-          value: t.count,
+          value: Number(t.count) || 0,
           extra: formatCurrency(t.revenue),
         }));
 
   const total = rawItems.reduce((s, it) => s + (Number(it.value) || 0), 0);
+  const maxVal = rawItems.reduce((m, it) => Math.max(m, Number(it.value) || 0), 0);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
 
@@ -309,6 +312,7 @@ export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
     acc.push({
       ...it,
       pct: Math.round(pct * 100),
+      barWidth: maxVal > 0 ? Math.max(6, Math.round((it.value / maxVal) * 100)) : 0,
       color: PIE_COLORS[idx % PIE_COLORS.length],
       dashArray: `${length} ${circumference}`,
       dashOffset: -prevOffset,
@@ -323,13 +327,13 @@ export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
         <div>
           <h2 className="text-sm font-semibold text-primary">
             {mode === "dishes"
-              ? "Most Ordered Dishes (Pie Chart)"
-              : "Order Type Breakdown (Pie Chart)"}
+              ? "Most Ordered Dishes"
+              : "Order Type Breakdown"}
           </h2>
           <p className="text-xs text-secondary">
             {mode === "dishes"
-              ? "Top-selling menu items by quantity"
-              : "Dine-in vs Takeaway distribution"}
+              ? `Top-selling menu items ranked by quantity (${total} total sold)`
+              : "Dine-in, Takeaway & Delivery distribution"}
           </p>
         </div>
 
@@ -363,6 +367,36 @@ export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
         <p className="py-10 text-center text-xs text-secondary">
           No order data yet to plot.
         </p>
+      ) : mode === "dishes" ? (
+        <div className="space-y-3">
+          {slices.map((s, idx) => (
+            <div key={s.label} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-card-2 text-[10px] font-bold text-secondary">
+                    #{idx + 1}
+                  </span>
+                  <span className="truncate font-semibold text-primary">
+                    {s.label}
+                  </span>
+                </div>
+                <span className="shrink-0 text-secondary">
+                  <strong className="text-primary">{s.value}</strong> sold ({s.pct}%) ·{" "}
+                  <span className="font-medium text-primary">{s.extra}</span>
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-card-2">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${s.barWidth}%`,
+                    backgroundColor: s.color,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="flex flex-col items-center gap-6 sm:flex-row">
           <div className="relative flex size-48 shrink-0 items-center justify-center">
@@ -383,9 +417,7 @@ export function TopDishesPieChart({ topDishes = [], orderTypeSplit = [] }) {
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
               <span className="text-base font-bold text-primary">{total}</span>
-              <span className="text-[10px] text-secondary">
-                {mode === "dishes" ? "items" : "orders"}
-              </span>
+              <span className="text-[10px] text-secondary">orders</span>
             </div>
           </div>
 

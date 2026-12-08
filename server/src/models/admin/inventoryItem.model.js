@@ -42,13 +42,25 @@ const inventoryItemSchema = new Schema(
         },
         category: {
             type: String,
-            enum: INVENTORY_CATEGORIES,
+            trim: true,
+            maxlength: 80,
             default: 'Other',
         },
         unit: {
             type: String,
             enum: INVENTORY_UNITS,
             default: 'kg',
+        },
+        /** Optional pack/sub-unit size per 1 counting unit (e.g. 1 pkt = 500 ml, or 1 box = 12 pcs) */
+        packSize: {
+            type: Number,
+            min: 0.001,
+            default: 1,
+        },
+        packUnit: {
+            type: String,
+            enum: ['', ...INVENTORY_UNITS],
+            default: '',
         },
         currentStock: {
             type: Number,
@@ -104,6 +116,14 @@ inventoryItemSchema.methods.toClient = function toClient() {
         sku: obj.sku || '',
         category: obj.category || 'Other',
         unit: obj.unit || 'kg',
+        packSize: Number(obj.packSize) > 0 ? Number(obj.packSize) : 1,
+        packUnit: obj.packUnit || '',
+        totalContent:
+            Math.round(
+                (Number(obj.currentStock) || 0) *
+                    (Number(obj.packSize) > 0 ? Number(obj.packSize) : 1) *
+                    1000,
+            ) / 1000,
         currentStock: Math.round((Number(obj.currentStock) || 0) * 1000) / 1000,
         minStock: Number(obj.minStock) || 0,
         costPerUnit: Number(obj.costPerUnit) || 0,

@@ -159,6 +159,8 @@ const menuItemSchema = new Schema(
                     name: { type: String, trim: true, default: "" },
                     quantityPerUnit: { type: Number, min: 0, required: true },
                     unit: { type: String, trim: true, default: "" },
+                    variantName: { type: String, trim: true, default: "" },
+                    customizationOption: { type: String, trim: true, default: "" },
                 },
             ],
             default: [],
@@ -215,6 +217,16 @@ menuItemSchema.methods.toClient = function toClient() {
         tags: this.tags,
         isFeatured: this.isFeatured,
         isAvailable: this.isAvailable,
+        ingredients: Array.isArray(this.ingredients)
+            ? this.ingredients.map((ing) => ({
+                  inventoryItemId: String(ing.inventoryItemId),
+                  name: ing.name || '',
+                  quantityPerUnit: Number(ing.quantityPerUnit) || 0,
+                  unit: ing.unit || '',
+                  variantName: ing.variantName || '',
+                  customizationOption: ing.customizationOption || '',
+              }))
+            : [],
         variants: this.variants,
         customizationGroups: this.customizationGroups,
         isCombo: this.isCombo,

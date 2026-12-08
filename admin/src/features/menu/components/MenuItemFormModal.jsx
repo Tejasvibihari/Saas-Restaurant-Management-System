@@ -4,6 +4,7 @@ import Icon from "../../../components/ui/Icon";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
 import Modal from "../../../components/ui/Modal";
 import Spinner from "../../../components/ui/Spinner";
+import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import { applyDiscount } from "../menuPricing";
 import DishImageFinder from "./DishImageFinder";
@@ -150,10 +151,40 @@ export default function MenuItemFormModal({
 
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [inventoryItems, setInventoryItems] = useState([]);
+  const [ingredients, setIngredients] = useState(() =>
+    Array.isArray(initial?.ingredients)
+      ? initial.ingredients.map((ing) => ({
+          inventoryItemId: String(ing.inventoryItemId || ""),
+          name: ing.name || "",
+          quantityPerUnit: String(ing.quantityPerUnit ?? 1),
+          unit: ing.unit || "",
+          variantName: ing.variantName || "",
+          customizationOption: ing.customizationOption || "",
+        }))
+      : [],
+  );
+  const [ingPickId, setIngPickId] = useState("");
   const [generatingDesc, setGeneratingDesc] = useState(false);
   const [genBurstCount, setGenBurstCount] = useState(0);
   const [genTotalCount, setGenTotalCount] = useState(0);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    apiClient
+      .get("/api/v1/admin/inventory")
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.items)) {
+          setInventoryItems(res.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return undefined;
@@ -275,6 +306,16 @@ export default function MenuItemFormModal({
           })),
           isCombo,
           comboItems: isCombo ? comboItems : [],
+          ingredients: ingredients
+            .filter((ing) => ing.inventoryItemId && Number(ing.quantityPerUnit) > 0)
+            .map((ing) => ({
+              inventoryItemId: ing.inventoryItemId,
+              name: ing.name,
+              quantityPerUnit: Number(ing.quantityPerUnit),
+              unit: ing.unit,
+              variantName: ing.variantName || "",
+              customizationOption: ing.customizationOption || "",
+            })),
           discount: {
             enabled: discountEnabled,
             type: discountType,
@@ -970,6 +1011,169 @@ export default function MenuItemFormModal({
                     className={cx(inputBase, inputState(false), "h-9 px-2.5 text-xs")}
                   />
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Inventory Auto-Deduction */}
+          <div className="rounded-xl border border-subtle bg-card-2/50 p-3.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-primary">
+                  Inventory Auto-Deduction (Stock / Recipe Link)
+                </p>
+                <p className="text-[11px] text-secondary">
+                  Automatically deducts linked stock when an order is placed (supports pack &amp; ml/l/g/kg conversion).
+                </p>
+              </div>
+            </div>
+
+            {inventoryItems.length === 0 ? (
+              <p className="text-[11px] text-secondary">
+                No inventory items found in this branch yet. Add items in Inventory first.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={ingPickId}
+                    onChange={(e) => setIngPickId(e.target.value)}
+                    className={cx(inputBase, inputState(false), "h-9 flex-1 px-2.5 text-xs")}
+                  >
+                    <option value="">Select inventory item to link…</option>
+                    {inventoryItems.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.name} ({inv.currentStock} {inv.unit}
+                        {inv.packUnit ? `, ${inv.packSize} ${inv.packUnit}/${inv.unit}` : ""})
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      const picked = inventoryItems.find((i) => i.id === ingPickId);
+                      if (!picked) return;
+                      setIngredients((prev) => [
+                        ...prev,
+                        {
+                          inventoryItemId: picked.id,
+                          name: picked.name,
+                          quantityPerUnit: "1",
+                          unit: picked.unit,
+                          variantName: "",
+                          customizationOption: "",
+                        },
+                      ]);
+                      setIngPickId("");
+                    }}
+                  >
+                    + Link Stock
+                  </Button>
+                </div>
+
+                {ingredients.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {ingredients.map((ing, idx) => {
+                      const targetValue = ing.variantName
+                        ? `v:${ing.variantName}`
+                        : ing.customizationOption
+                          ? `c:${ing.customizationOption}`
+                          : "all";
+                      const customOptions = groups.flatMap((g) =>
+                        (g.options || [])
+                          .map((o) => (o.name || "").trim())
+                          .filter(Boolean)
+                          .map((optName) => ({
+                            group: g.name || "Option",
+                            name: optName,
+                          })),
+                      );
+                      return (
+                        <div
+                          key={`${ing.inventoryItemId}-${idx}`}
+                          className="flex flex-wrap items-center gap-2 rounded-lg border border-subtle bg-card px-2.5 py-2 text-xs"
+                        >
+                          <span className="min-w-[110px] flex-1 font-medium text-primary">
+                            {ing.name || "Inventory Item"}
+                          </span>
+                          <select
+                            value={targetValue}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setIngredients((prev) =>
+                                prev.map((row, i) => {
+                                  if (i !== idx) return row;
+                                  if (val.startsWith("v:")) {
+                                    return { ...row, variantName: val.slice(2), customizationOption: "" };
+                                  }
+                                  if (val.startsWith("c:")) {
+                                    return { ...row, variantName: "", customizationOption: val.slice(2) };
+                                  }
+                                  return { ...row, variantName: "", customizationOption: "" };
+                                }),
+                              );
+                            }}
+                            className={cx(inputBase, inputState(false), "h-8 max-w-[170px] px-2 text-xs")}
+                          >
+                            <option value="all">Always (all orders)</option>
+                            {variants
+                              .filter((v) => v.name?.trim())
+                              .map((v) => (
+                                <option key={`v:${v.name}`} value={`v:${v.name.trim()}`}>
+                                  Variant: {v.name.trim()}
+                                </option>
+                              ))}
+                            {customOptions.map((opt) => (
+                              <option key={`c:${opt.group}:${opt.name}`} value={`c:${opt.name}`}>
+                                Option: {opt.name}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="any"
+                            value={ing.quantityPerUnit}
+                            onChange={(e) =>
+                              setIngredients((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, quantityPerUnit: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            className={cx(inputBase, inputState(false), "h-8 w-20 px-2 text-xs")}
+                          />
+                          <select
+                            value={ing.unit || "pcs"}
+                            onChange={(e) =>
+                              setIngredients((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx ? { ...row, unit: e.target.value } : row,
+                                ),
+                              )
+                            }
+                            className={cx(inputBase, inputState(false), "h-8 w-20 px-2 text-xs")}
+                          >
+                            {["pkt", "pcs", "box", "ml", "l", "g", "kg"].map((u) => (
+                              <option key={u} value={u}>{u}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIngredients((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-xs font-semibold text-error hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

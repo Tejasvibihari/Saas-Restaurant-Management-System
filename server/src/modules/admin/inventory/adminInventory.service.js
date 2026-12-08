@@ -1,5 +1,9 @@
 import AdminSetting from '../../../models/admin/adminSetting.model.js'
 import Branch from '../../../models/admin/branch.model.js'
+import BranchStaff from '../../../models/admin/branchStaff.model.js'
+import InventoryExpense, {
+    DEFAULT_EXPENSE_CATEGORIES,
+} from '../../../models/admin/inventoryExpense.model.js'
 import InventoryItem, {
     INVENTORY_CATEGORIES,
     INVENTORY_UNITS,
@@ -15,6 +19,47 @@ function round3(n) {
 
 function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100
+}
+
+function convertBetweenMetric(qty, fromUnit, toUnit) {
+    if (!fromUnit || !toUnit || fromUnit === toUnit) return qty
+    if (fromUnit === 'kg' && toUnit === 'g') return qty * 1000
+    if (fromUnit === 'g' && toUnit === 'kg') return qty / 1000
+    if (fromUnit === 'l' && toUnit === 'ml') return qty * 1000
+    if (fromUnit === 'ml' && toUnit === 'l') return qty / 1000
+    return null
+}
+
+/**
+ * Converts a quantity expressed in `fromUnit` into the InventoryItem's counting `unit`.
+ * Handles both metric conversions (g<->kg, ml<->l) and pack conversions (e.g. 500 ml per pkt).
+ */
+export function convertToItemUnits(neededQty, fromUnit, item) {
+    const qty = Number(neededQty) || 0
+    if (qty <= 0) return 0
+    if (!fromUnit || fromUnit === item.unit) return round3(qty)
+
+    // 1. Direct metric conversion when item itself is tracked in kg/g/l/ml
+    const direct = convertBetweenMetric(qty, fromUnit, item.unit)
+    if (direct !== null) return round3(direct)
+
+    // 2. Pack/sub-unit conversion (e.g. item is in 'pkt' with packSize=500, packUnit='ml')
+    const packSize = Number(item.packSize) || 1
+    const packUnit = item.packUnit || ''
+    if (packSize > 0 && packUnit) {
+        const inPackUnit = convertBetweenMetric(qty, fromUnit, packUnit)
+        if (inPackUnit !== null) {
+            return round3(inPackUnit / packSize)
+        }
+    }
+
+    // Fallback: treat as 1:1 in item's unit
+    return round3(qty)
+}
+
+function sanitizeCategory(raw, fallback = 'Other') {
+    const clean = typeof raw === 'string' ? raw.trim().slice(0, 80) : ''
+    return clean || fallback
 }
 
 async function resolveInventoryBranch(adminId, requestedBranchId, actorBranchId = null) {
@@ -105,6 +150,13 @@ export async function getInventoryOverview(adminId, query = {}, actorBranchId = 
         categoryTotals.set(cat, prev)
     }
 
+    const customCategories = allBranchItems
+        .map((i) => i.category)
+        .filter((c) => typeof c === 'string' && c.trim())
+    const mergedCategories = Array.from(
+        new Set([...INVENTORY_CATEGORIES, ...customCategories]),
+    )
+
     return {
         branch: { id: String(branch._id), name: branch.name },
         branches: branches.map((b) => ({
@@ -112,7 +164,7 @@ export async function getInventoryOverview(adminId, query = {}, actorBranchId = 
             name: b.name,
             isMainBranch: Boolean(b.isMainBranch),
         })),
-        categories: INVENTORY_CATEGORIES,
+        categories: mergedCategories,
         units: INVENTORY_UNITS,
         summary: {
             totalItems,
@@ -135,8 +187,11 @@ export async function createInventoryItem(
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : ''
     if (!name) throw new HttpError(400, 'Item name is required.')
 
-    const category = INVENTORY_CATEGORIES.includes(body.category) ? body.category : 'Other'
+    const category = sanitizeCategory(body.category, 'Other')
     const unit = INVENTORY_UNITS.includes(body.unit) ? body.unit : 'kg'
+    const rawPackSize = Number(body.packSize)
+    const packSize = !Number.isNaN(rawPackSize) && rawPackSize > 0 ? round3(rawPackSize) : 1
+    const packUnit = INVENTORY_UNITS.includes(body.packUnit) ? body.packUnit : ''
     const initialStock = Math.max(0, round3(Number(body.currentStock) || 0))
     const minStock = Math.max(0, round3(Number(body.minStock) || 0))
     const costPerUnit = Math.max(0, round2(Number(body.costPerUnit) || 0))
@@ -158,6 +213,8 @@ export async function createInventoryItem(
         sku: String(body.sku ?? '').trim().slice(0, 40),
         category,
         unit,
+        packSize,
+        packUnit,
         currentStock: initialStock,
         minStock,
         costPerUnit,
@@ -202,11 +259,18 @@ export async function updateInventoryItem(adminId, itemId, body = {}, actorBranc
         item.name = name
     }
     if (body.sku !== undefined) item.sku = String(body.sku ?? '').trim().slice(0, 40)
-    if (body.category !== undefined && INVENTORY_CATEGORIES.includes(body.category)) {
-        item.category = body.category
+    if (body.category !== undefined) {
+        item.category = sanitizeCategory(body.category, item.category || 'Other')
     }
     if (body.unit !== undefined && INVENTORY_UNITS.includes(body.unit)) {
         item.unit = body.unit
+    }
+    if (body.packSize !== undefined) {
+        const ps = Number(body.packSize)
+        item.packSize = !Number.isNaN(ps) && ps > 0 ? round3(ps) : 1
+    }
+    if (body.packUnit !== undefined) {
+        item.packUnit = INVENTORY_UNITS.includes(body.packUnit) ? body.packUnit : ''
     }
     if (body.minStock !== undefined) item.minStock = Math.max(0, round3(Number(body.minStock) || 0))
     if (body.costPerUnit !== undefined) {
@@ -241,23 +305,28 @@ export async function adjustInventoryStock(
         throw new HttpError(400, 'Quantity must be greater than zero.')
     }
 
-    const item = await InventoryItem.findOne({
+        const item = await InventoryItem.findOne({
         _id: itemId,
         adminId,
         ...(actorBranchId ? { branchId: actorBranchId } : {}),
     })
     if (!item) throw new HttpError(404, 'Inventory item not found.')
 
+    const convertedQty =
+        body.unit && INVENTORY_UNITS.includes(body.unit)
+            ? convertToItemUnits(rawQty, body.unit, item)
+            : round3(rawQty)
+
     const previousStock = round3(item.currentStock)
     let delta = 0
     if (type === 'restock') {
-        delta = round3(rawQty)
+        delta = convertedQty
         item.lastRestockedAt = new Date()
     } else if (type === 'usage' || type === 'wastage') {
-        delta = -round3(Math.min(rawQty, previousStock))
+        delta = -round3(Math.min(convertedQty, previousStock))
     } else if (type === 'adjustment') {
         // Set exact stock level when adjusting
-        delta = round3(rawQty - previousStock)
+        delta = round3(convertedQty - previousStock)
     }
 
     const newStock = Math.max(0, round3(previousStock + delta))
@@ -393,25 +462,63 @@ export async function deductInventoryForOrder(order, orderItems) {
             .lean()
         const menuMap = new Map(dbMenus.map((m) => [String(m._id), m]))
 
-        const deductions = new Map()
+        const deductions = []
         for (const it of orderItems) {
             const menu = menuMap.get(String(it.menuItemId))
             if (!menu?.ingredients?.length) continue
             const qty = Number(it.quantity) || 1
+            const selectedVariant = String(it.variantName || '').trim().toLowerCase()
+            const selectedOptions = new Set(
+                (Array.isArray(it.customizations) ? it.customizations : []).flatMap((c) =>
+                    Array.isArray(c?.optionNames)
+                        ? c.optionNames.map((n) => String(n || '').trim().toLowerCase())
+                        : [],
+                ),
+            )
+
             for (const ing of menu.ingredients) {
+                const reqVariant = String(ing.variantName || '').trim().toLowerCase()
+                if (reqVariant && reqVariant !== selectedVariant) continue
+
+                const reqOption = String(ing.customizationOption || '').trim().toLowerCase()
+                if (reqOption && !selectedOptions.has(reqOption)) continue
+
                 const invId = String(ing.inventoryItemId)
-                const needed = round3((Number(ing.quantityPerUnit) || 0) * qty)
-                if (needed > 0) {
-                    deductions.set(invId, round3((deductions.get(invId) || 0) + needed))
+                const rawNeeded = (Number(ing.quantityPerUnit) || 0) * qty
+                if (rawNeeded > 0) {
+                    deductions.push({
+                        invId,
+                        rawNeeded,
+                        unit: ing.unit || '',
+                    })
                 }
             }
         }
 
-        for (const [invId, needed] of deductions.entries()) {
-            const item = await InventoryItem.findOne({
-                _id: invId,
-                branchId: order.branchId,
-            })
+        const itemIds = Array.from(new Set(deductions.map((d) => d.invId)))
+        if (itemIds.length === 0) return
+
+        const invItems = await InventoryItem.find({
+            _id: { $in: itemIds },
+            branchId: order.branchId,
+        })
+        const invMap = new Map(invItems.map((i) => [String(i._id), i]))
+
+        const aggregatedByInvId = new Map()
+        for (const d of deductions) {
+            const item = invMap.get(d.invId)
+            if (!item) continue
+            const inItemUnits = convertToItemUnits(d.rawNeeded, d.unit, item)
+            if (inItemUnits > 0) {
+                aggregatedByInvId.set(
+                    d.invId,
+                    round3((aggregatedByInvId.get(d.invId) || 0) + inItemUnits),
+                )
+            }
+        }
+
+        for (const [invId, needed] of aggregatedByInvId.entries()) {
+            const item = invMap.get(invId)
             if (!item) continue
             const prev = round3(item.currentStock)
             const actualDelta = -round3(Math.min(needed, prev))
@@ -486,4 +593,170 @@ export async function restoreInventoryForOrder(order) {
     } catch {
         // Never block order cancellation
     }
+}
+
+/* -------------------------------------------------------------------
+   Staff Expenses & Cash Advances Ledger
+-------------------------------------------------------------------- */
+
+export async function listInventoryExpenses(adminId, query = {}, actorBranchId = null) {
+    const branch = await resolveInventoryBranch(adminId, query.branchId, actorBranchId)
+    const filter = { adminId, branchId: branch._id }
+    if (query.status === 'pending' || query.status === 'settled') {
+        filter.status = query.status
+    }
+    if (typeof query.category === 'string' && query.category && query.category !== 'all') {
+        filter.category = query.category
+    }
+
+    const [expenses, staffList, allBranchExpenses] = await Promise.all([
+        InventoryExpense.find(filter).sort({ createdAt: -1 }).limit(100).lean(),
+        BranchStaff.find({ adminId, branchId: branch._id })
+            .select('name role status')
+            .sort({ name: 1 })
+            .lean(),
+        InventoryExpense.find({ adminId, branchId: branch._id })
+            .select('amount status category')
+            .lean(),
+    ])
+
+    const pendingTotal = round2(
+        allBranchExpenses
+            .filter((e) => e.status === 'pending')
+            .reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    )
+    const settledTotal = round2(
+        allBranchExpenses
+            .filter((e) => e.status === 'settled')
+            .reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
+    )
+    const customExpenseCategories = allBranchExpenses
+        .map((e) => e.category)
+        .filter((c) => typeof c === 'string' && c.trim())
+    const categories = Array.from(
+        new Set([...DEFAULT_EXPENSE_CATEGORIES, ...customExpenseCategories]),
+    )
+
+    return {
+        categories,
+        summary: {
+            pendingTotal,
+            settledTotal,
+            allTotal: round2(pendingTotal + settledTotal),
+        },
+        staff: staffList.map((s) => ({
+            id: String(s._id),
+            name: s.name,
+            role: s.role,
+        })),
+        expenses: expenses.map((e) => ({
+            id: String(e._id),
+            staffId: e.staffId ? String(e.staffId) : null,
+            staffName: e.staffName,
+            staffRole: e.staffRole || '',
+            category: e.category || 'Personal Expense',
+            amount: round2(e.amount),
+            status: e.status || 'pending',
+            note: e.note || '',
+            recordedByName: e.recordedByName || 'Admin',
+            settledAt: e.settledAt || null,
+            settledByName: e.settledByName || '',
+            createdAt: e.createdAt,
+        })),
+    }
+}
+
+export async function createInventoryExpense(
+    adminId,
+    body = {},
+    actorBranchId = null,
+    actorName = 'Admin',
+) {
+    const branch = await resolveInventoryBranch(adminId, body.branchId, actorBranchId)
+    const amount = round2(Number(body.amount))
+    if (Number.isNaN(amount) || amount <= 0) {
+        throw new HttpError(400, 'Enter a valid expense amount greater than 0.')
+    }
+
+    let staffId = null
+    let staffName = typeof body.staffName === 'string' ? body.staffName.trim().slice(0, 100) : ''
+    let staffRole = typeof body.staffRole === 'string' ? body.staffRole.trim().slice(0, 60) : ''
+
+    if (body.staffId) {
+        assertObjectId(body.staffId, 'staffId')
+        const staff = await BranchStaff.findOne({
+            _id: body.staffId,
+            adminId,
+            branchId: branch._id,
+        }).lean()
+        if (staff) {
+            staffId = staff._id
+            staffName = staffName || staff.name
+            staffRole = staffRole || staff.role
+        }
+    }
+
+    if (!staffName) {
+        throw new HttpError(400, 'Staff or recipient name is required.')
+    }
+
+    const category = sanitizeCategory(body.category, 'Personal Expense')
+    const expense = await InventoryExpense.create({
+        adminId,
+        branchId: branch._id,
+        staffId,
+        staffName,
+        staffRole,
+        category,
+        amount,
+        status: body.status === 'settled' ? 'settled' : 'pending',
+        note: String(body.note ?? '').trim().slice(0, 300),
+        recordedByName: actorName,
+        ...(body.status === 'settled'
+            ? { settledAt: new Date(), settledByName: actorName }
+            : {}),
+    })
+
+    return {
+        id: String(expense._id),
+        staffName: expense.staffName,
+        staffRole: expense.staffRole,
+        category: expense.category,
+        amount: expense.amount,
+        status: expense.status,
+        note: expense.note,
+        recordedByName: expense.recordedByName,
+        createdAt: expense.createdAt,
+    }
+}
+
+export async function settleInventoryExpense(
+    adminId,
+    expenseId,
+    actorBranchId = null,
+    actorName = 'Admin',
+) {
+    assertObjectId(expenseId, 'expenseId')
+    const expense = await InventoryExpense.findOne({
+        _id: expenseId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
+    if (!expense) throw new HttpError(404, 'Expense record not found.')
+
+    expense.status = expense.status === 'settled' ? 'pending' : 'settled'
+    expense.settledAt = expense.status === 'settled' ? new Date() : null
+    expense.settledByName = expense.status === 'settled' ? actorName : ''
+    await expense.save()
+    return { id: String(expense._id), status: expense.status }
+}
+
+export async function deleteInventoryExpense(adminId, expenseId, actorBranchId = null) {
+    assertObjectId(expenseId, 'expenseId')
+    const res = await InventoryExpense.deleteOne({
+        _id: expenseId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
+    if (res.deletedCount === 0) throw new HttpError(404, 'Expense record not found.')
 }

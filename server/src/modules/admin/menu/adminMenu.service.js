@@ -516,6 +516,29 @@ export async function listItems(adminId, branchId, query = {}) {
     return items.map((item) => item.toClient())
 }
 
+function normalizeIngredients(raw) {
+    if (!Array.isArray(raw)) return []
+    const out = []
+    for (const ing of raw) {
+        if (!ing || !ing.inventoryItemId) continue
+        const qty = Number(ing.quantityPerUnit)
+        if (Number.isNaN(qty) || qty <= 0) continue
+        out.push({
+            inventoryItemId: String(ing.inventoryItemId),
+            name: typeof ing.name === 'string' ? ing.name.trim().slice(0, 120) : '',
+            quantityPerUnit: Math.round(qty * 1000) / 1000,
+            unit: typeof ing.unit === 'string' ? ing.unit.trim().slice(0, 20) : '',
+            variantName:
+                typeof ing.variantName === 'string' ? ing.variantName.trim().slice(0, 80) : '',
+            customizationOption:
+                typeof ing.customizationOption === 'string'
+                    ? ing.customizationOption.trim().slice(0, 80)
+                    : '',
+        })
+    }
+    return out.slice(0, 30)
+}
+
 export async function createItem(adminId, branchId, body = {}) {
     const name = typeof body.name === 'string' ? body.name.trim() : ''
     if (!name || name.length > 120) {
@@ -556,6 +579,7 @@ export async function createItem(adminId, branchId, body = {}) {
             : [],
         isFeatured: Boolean(body.isFeatured),
         isAvailable: body.isAvailable !== false,
+        ingredients: normalizeIngredients(body.ingredients),
         variants,
         customizationGroups: normalizeCustomizations(body.customizationGroups),
         isCombo: Boolean(body.isCombo),
@@ -595,6 +619,9 @@ export async function updateItem(adminId, itemId, body = {}, actorBranchId = nul
     }
     if (body.variants !== undefined) {
         item.variants = normalizeVariants(body.variants)
+    }
+    if (body.ingredients !== undefined) {
+        item.ingredients = normalizeIngredients(body.ingredients)
     }
     if (body.price !== undefined) {
         const price = Number(body.price)
