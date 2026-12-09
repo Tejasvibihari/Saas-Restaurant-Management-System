@@ -50,11 +50,6 @@ export default function NotificationsSection({ form, changes, className }) {
         <p className="text-xs text-secondary">
           Used strictly for Admin email verification, signup OTP, password reset, and staff PIN reset emails.
         </p>
-        <SwitchField
-          form={form}
-          path="notifications.smtp.secure"
-          label="Use SSL/TLS (Port 465)"
-        />
         <FieldGrid>
           <TextField
             form={form}

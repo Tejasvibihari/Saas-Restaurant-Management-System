@@ -20,12 +20,22 @@ export async function sendSmtpEmail({ to, subject, text, html, superSettings }) 
     const smtp = superSettings?.notifications?.smtp ?? {}
     const host = smtp.host || process.env.SMTP_HOST || ''
     const port = Number(smtp.port || process.env.SMTP_PORT) || 587
-    const secure =
+    let secure =
         smtp.host
             ? Boolean(smtp.secure)
             : String(process.env.SMTP_SECURE || '').toLowerCase() === 'true'
-    const user = smtp.user || process.env.SMTP_USER || ''
+    if (port === 587 && secure) {
+        // Port 587 uses STARTTLS, not implicit SSL
+        secure = false
+    }
+    const fromEmail =
+        superSettings?.notifications?.fromEmail ||
+        process.env.SMTP_FROM_EMAIL ||
+        smtp.user ||
+        process.env.SMTP_USER ||
+        'noreply@localhost'
     const pass = smtp.pass || process.env.SMTP_PASS || ''
+    const user = smtp.user || process.env.SMTP_USER || (pass ? fromEmail : '')
 
     if (!host || !to) return false
 
@@ -47,11 +57,6 @@ export async function sendSmtpEmail({ to, subject, text, html, superSettings }) 
         superSettings?.notifications?.fromName ||
         process.env.SMTP_FROM_NAME ||
         'Restaurant SaaS'
-    const fromEmail =
-        superSettings?.notifications?.fromEmail ||
-        process.env.SMTP_FROM_EMAIL ||
-        user ||
-        'noreply@localhost'
 
     await transporter.sendMail({
         from: `"${fromName}" <${fromEmail}>`,

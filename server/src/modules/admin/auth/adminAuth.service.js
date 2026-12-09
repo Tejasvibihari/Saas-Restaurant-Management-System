@@ -589,7 +589,8 @@ async function issueEmailOtp({ purpose, email, subject, heading }) {
             text: `${heading}\n\nYour 6-digit verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not request this, please ignore this email.`,
             html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:12px"><h2 style="margin:0 0 12px;color:#111827">${heading}</h2><p style="color:#4b5563;font-size:14px">Use the 6-digit code below to continue. It expires in 10 minutes.</p><div style="margin:20px 0;padding:14px;background:#f3f4f6;border-radius:8px;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#111827">${code}</div><p style="color:#6b7280;font-size:12px">If you did not request this code, you can safely ignore this email.</p></div>`,
         })
-    } catch {
+    } catch (err) {
+        console.error('[SMTP Auth Email Error]', err?.message || err)
         sent = false
     }
 
