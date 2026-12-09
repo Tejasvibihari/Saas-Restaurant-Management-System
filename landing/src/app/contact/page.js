@@ -34,6 +34,42 @@ export default function Contact() {
         ))}
       </ul>
 
+      <h2>Account &amp; Data Deletion ({site.name})</h2>
+      <p>
+        If you use the {site.name} web portal or Android app (developed by{" "}
+        {site.company.legalName}) and would like to delete your account and
+        associated data, please follow these steps:
+      </p>
+      <ol>
+        <li>
+          Send an email from your registered email address to{" "}
+          <a href={`mailto:${site.contact.privacyEmail}?subject=Account%20Deletion%20Request`}>
+            {site.contact.privacyEmail}
+          </a>{" "}
+          (or{" "}
+          <a href={`mailto:${site.contact.email}?subject=Account%20Deletion%20Request`}>
+            {site.contact.email}
+          </a>
+          ) with the subject <strong>Account Deletion Request</strong>.
+        </li>
+        <li>
+          Include your registered restaurant name, email address, or mobile
+          number so we can verify account ownership.
+        </li>
+        <li>
+          We process verified deletion requests within <strong>7 business days</strong> and confirm once completed.
+        </li>
+      </ol>
+      <p>
+        <strong>Data deleted:</strong> Your owner/staff profile, login
+        credentials, device push tokens, menu catalog, table configurations, and
+        support chat history are permanently deleted.{" "}
+        <strong>Data retained:</strong> Billing and tax invoice records required
+        for statutory compliance or fraud prevention may be retained for up to{" "}
+        <strong>30 days</strong> (or the minimum period required by applicable
+        law) before permanent removal.
+      </p>
+
       <h2>Business details</h2>
       <p>
         {site.name} is operated by {site.company.legalName}, {site.contact.address}.
