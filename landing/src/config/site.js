@@ -2,37 +2,36 @@
  * Single source of truth for brand, links and legal details.
  *
  * Rename the product by changing `name` here (or set NEXT_PUBLIC_BRAND_NAME).
+ * Read env vars as literal process.env.NEXT_PUBLIC_* so Next.js inlines them in client code.
  * Every page, the metadata, the legal documents and the footer read from this file.
  */
 
-const env = (key, fallback) => process.env[key] || fallback;
-
-const name = env("NEXT_PUBLIC_BRAND_NAME", "OrderNest");
+const name = (process.env.NEXT_PUBLIC_BRAND_NAME || "OrderNest");
 
 export const site = {
   name,
   tagline: "Restaurant management, from QR menu to closing report",
   description: `${name} runs your restaurant, café, bakery or cloud kitchen: QR table ordering, billing, kitchen tickets, inventory, staff and reports across every branch.`,
-  url: env("NEXT_PUBLIC_SITE_URL", "https://ordernest.in"),
+  url: (process.env.NEXT_PUBLIC_SITE_URL || "https://ordernest.in"),
 
   links: {
-    adminLogin: env("NEXT_PUBLIC_ADMIN_URL", "http://localhost:5174") + "/login",
-    adminSignup: env("NEXT_PUBLIC_ADMIN_URL", "http://localhost:5174") + "/signup",
-    adminApp: env("NEXT_PUBLIC_ADMIN_APP_URL", "#admin-app"),
+    adminLogin: (process.env.NEXT_PUBLIC_ADMIN_URL || "http://localhost:5174") + "/login",
+    adminSignup: (process.env.NEXT_PUBLIC_ADMIN_URL || "http://localhost:5174") + "/signup",
+    adminApp: (process.env.NEXT_PUBLIC_ADMIN_APP_URL || "#admin-app"),
   },
 
   contact: {
-    email: env("NEXT_PUBLIC_CONTACT_EMAIL", "support@ordernest.in"),
-    privacyEmail: env("NEXT_PUBLIC_PRIVACY_EMAIL", "privacy@ordernest.in"),
-    phone: env("NEXT_PUBLIC_CONTACT_PHONE", ""),
-    address: env("NEXT_PUBLIC_CONTACT_ADDRESS", "India"),
+    email: (process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@ordernest.in"),
+    privacyEmail: (process.env.NEXT_PUBLIC_PRIVACY_EMAIL || "privacy@ordernest.in"),
+    phone: (process.env.NEXT_PUBLIC_CONTACT_PHONE || ""),
+    address: (process.env.NEXT_PUBLIC_CONTACT_ADDRESS || "India"),
   },
 
   /** Operator of the service, named in the legal documents. */
   company: {
-    legalName: env("NEXT_PUBLIC_LEGAL_NAME", "Root Technology"),
+    legalName: (process.env.NEXT_PUBLIC_LEGAL_NAME || "Root Technology"),
     jurisdiction: "Patna, Bihar, India",
-    grievanceOfficer: env("NEXT_PUBLIC_GRIEVANCE_OFFICER", "Grievance Officer"),
+    grievanceOfficer: (process.env.NEXT_PUBLIC_GRIEVANCE_OFFICER || "Grievance Officer"),
   },
 
   credit: {

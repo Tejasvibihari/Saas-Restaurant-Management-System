@@ -38,7 +38,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${instrument.variable} ${plexMono.variable} antialiased`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${instrument.variable} ${plexMono.variable} antialiased`}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );
