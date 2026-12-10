@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
@@ -57,6 +57,7 @@ export default function TakeOrderPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState("all");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState([]);
+  const cartRef = useRef(null);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerNote, setCustomerNote] = useState("");
@@ -118,6 +119,18 @@ export default function TakeOrderPage() {
     () => cart.reduce((sum, entry) => sum + entry.unitPrice * entry.quantity, 0),
     [cart],
   );
+  // How many of each dish are in the cart (all sizes / add-ons together).
+  const qtyByItem = useMemo(() => {
+    const map = new Map();
+    for (const c of cart) map.set(c.menuItemId, (map.get(c.menuItemId) ?? 0) + c.quantity);
+    return map;
+  }, [cart]);
+  const cartCount = useMemo(() => cart.reduce((sum, c) => sum + c.quantity, 0), [cart]);
+
+  const scrollToCart = () => {
+    cartRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const manualDiscountAmount = useMemo(() => {
     const val = Number(discountValue) || 0;
     if (!canApplyDiscount || val <= 0) return 0;
@@ -228,6 +241,23 @@ export default function TakeOrderPage() {
         .map((c) => (c.key === key ? { ...c, quantity: c.quantity + delta } : c))
         .filter((c) => c.quantity > 0),
     );
+  };
+
+  /** "−" on a dish card: removes one of the most recently added entry for it. */
+  const decrementItem = (itemId) => {
+    setCart((prev) => {
+      let idx = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].menuItemId === itemId) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx < 0) return prev;
+      return prev
+        .map((c, i) => (i === idx ? { ...c, quantity: c.quantity - 1 } : c))
+        .filter((c) => c.quantity > 0);
+    });
   };
 
   const handlePlaceOrder = async () => {
@@ -477,6 +507,7 @@ export default function TakeOrderPage() {
               {filteredItems.map((item) => {
                 const price = getDisplayPrice(item);
                 const imgSrc = resolveMediaUrl(item.imageUrl);
+                const qty = qtyByItem.get(item.id) ?? 0;
                 return (
                   <DashboardCard
                     key={item.id}
@@ -518,13 +549,40 @@ export default function TakeOrderPage() {
                       </div>
 
                       <div className="mt-auto pt-2">
-                        <Button
-                          size="sm"
-                          className="w-full"
-                          onClick={() => openItemPicker(item)}
-                        >
-                          + Add
-                        </Button>
+                        {qty === 0 ? (
+                          <Button
+                            size="sm"
+                            className="w-full"
+                            onClick={() => openItemPicker(item)}
+                          >
+                            + Add
+                          </Button>
+                        ) : (
+                          <div className="flex h-9 w-full items-center justify-between overflow-hidden rounded-full border border-accent/50 bg-accent/10">
+                            <button
+                              type="button"
+                              aria-label={`Remove one ${item.name}`}
+                              onClick={() => decrementItem(item.id)}
+                              className="m-1 flex h-7 w-10 items-center justify-center rounded-full bg-accent text-base font-bold leading-none text-white transition-transform hover:brightness-110 active:scale-95"
+                            >
+                              −
+                            </button>
+                            <span
+                              aria-live="polite"
+                              className="text-sm font-bold text-primary"
+                            >
+                              {qty} added
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Add one more ${item.name}`}
+                              onClick={() => openItemPicker(item)}
+                              className="m-1 flex h-7 w-10 items-center justify-center rounded-full bg-accent text-base font-bold leading-none text-white transition-transform hover:brightness-110 active:scale-95"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </DashboardCard>
@@ -534,7 +592,10 @@ export default function TakeOrderPage() {
           </div>
 
           {/* Right: Order Cart + Optional Customer Info */}
-          <DashboardCard className="flex h-fit flex-col gap-4 lg:sticky lg:top-20">
+          <DashboardCard
+            ref={cartRef}
+            className="flex h-fit scroll-mt-20 flex-col gap-4 lg:sticky lg:top-20"
+          >
             <div className="flex items-center justify-between border-b border-subtle pb-3">
               <div>
                 <h2 className="text-base font-bold text-primary">
@@ -690,6 +751,39 @@ export default function TakeOrderPage() {
               </Button>
             </div>
           </DashboardCard>
+
+          {/* Mobile: floating bar to jump to the cart (cart sits below the menu) */}
+          {cartCount > 0 && (
+            <>
+              <div aria-hidden="true" className="h-20 lg:hidden" />
+              <div className="fixed inset-x-3 bottom-3 z-30 lg:hidden">
+                <button
+                  type="button"
+                  onClick={scrollToCart}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl bg-accent px-4 py-3 text-left text-white shadow-lg shadow-black/30 active:scale-[0.99]"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="flex size-9 items-center justify-center rounded-xl bg-white/20">
+                      <Icon name="cart" className="size-5" />
+                    </span>
+                    <span>
+                      <span className="block text-sm font-bold">
+                        {cartCount} item{cartCount === 1 ? "" : "s"} ·{" "}
+                        {formatCurrency(Math.max(0, cartSubtotal - manualDiscountAmount))}
+                      </span>
+                      <span className="block text-[11px] opacity-90">
+                        Table {selectedTable.tableNumber}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1 text-sm font-semibold">
+                    View cart
+                    <Icon name="arrowRight" className="size-4" />
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 
