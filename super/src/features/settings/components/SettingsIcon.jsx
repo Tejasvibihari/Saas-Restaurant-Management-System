@@ -101,6 +101,13 @@ const ICONS = {
     </>
   ),
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="10" rx="2.200" />
+      <path d="M8.500 10.500V7.500a3.500 3.500 0 0 1 7 0v3" />
+      <path d="M12 14.500v2.500" />
+    </>
+  ),
 };
 
 export default function SettingsIcon({ name, className = "size-5", ...rest }) {

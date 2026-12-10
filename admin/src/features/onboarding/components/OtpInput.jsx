@@ -13,6 +13,7 @@ export default function OtpInput({
   disabled = false,
   autoFocus = false,
   label = "Verification code",
+  masked = false,
 }) {
   const refs = useRef([]);
   const focusAt = (i) => refs.current[Math.max(0, Math.min(length - 1, i))]?.focus();
@@ -63,11 +64,11 @@ export default function OtpInput({
           ref={(el) => {
             refs.current[i] = el;
           }}
-          type="text"
+          type={masked ? "password" : "text"}
           inputMode="numeric"
           pattern="[0-9]*"
           maxLength={1}
-          autoComplete={i === 0 ? "one-time-code" : "off"}
+          autoComplete={!masked && i === 0 ? "one-time-code" : "off"}
           autoFocus={autoFocus && i === 0}
           readOnly={disabled}
           value={value[i] ?? ""}

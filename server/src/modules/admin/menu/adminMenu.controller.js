@@ -1,4 +1,8 @@
 import * as menuService from './adminMenu.service.js'
+import {
+    listAiModelsForAdmin,
+    unlockPremiumModels,
+} from '../../../services/premiumAi.service.js'
 
 function getActorBranchId(request) {
     return request.userType !== 'admin' ? request.branchId : null
@@ -123,8 +127,18 @@ export async function generateDescription(request, response) {
 }
 
 export async function extractFromFile(request, response) {
-    const result = await menuService.extractMenuFromFile(request.body ?? {})
+    const result = await menuService.extractMenuFromFile(request.body ?? {}, {
+        adminId: request.admin._id,
+    })
     response.json(result)
+}
+
+export async function getAiModels(request, response) {
+    response.json(await listAiModelsForAdmin())
+}
+
+export async function unlockAiModels(request, response) {
+    response.json(await unlockPremiumModels(request.admin._id, request.body?.pin))
 }
 
 export async function bulkImport(request, response) {

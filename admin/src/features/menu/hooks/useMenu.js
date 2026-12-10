@@ -173,6 +173,14 @@ export default function useMenu() {
     return apiClient.post("/api/v1/admin/menu/extract-from-file", payload);
   }, []);
 
+  const getAiModels = useCallback(async () => {
+    return apiClient.get("/api/v1/admin/menu/ai-models");
+  }, []);
+
+  const unlockAiModels = useCallback(async (pin) => {
+    return apiClient.post("/api/v1/admin/menu/ai-models/unlock", { pin });
+  }, []);
+
   const bulkImportMenu = useCallback(async (payload) => {
     const data = await apiClient.post("/api/v1/admin/menu/bulk-import", {
       ...payload,
@@ -205,6 +213,8 @@ export default function useMenu() {
     searchDishImages,
     generateDishDescription,
     extractMenuFromFile,
+    getAiModels,
+    unlockAiModels,
     bulkImportMenu,
   };
 }

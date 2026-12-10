@@ -1,3 +1,4 @@
+import AiModelsSection from "./sections/AiModelsSection";
 import BillingSection from "./sections/BillingSection";
 import DataRetentionSection from "./sections/DataRetentionSection";
 import GeneralSection from "./sections/GeneralSection";
@@ -33,4 +34,5 @@ export const TILES = [
   { key: "notifications", Component: NotificationsSection, span: "md:col-span-6 xl:col-span-6" },
   { key: "dataRetention", Component: DataRetentionSection, span: "md:col-span-3 xl:col-span-3" },
   { key: "legal", Component: LegalSection, span: "md:col-span-3 xl:col-span-3" },
+  { key: "ai", Component: AiModelsSection, span: "md:col-span-6 xl:col-span-12" },
 ];

@@ -17,6 +17,11 @@ import {
     saveRemoteImage,
 } from '../../../services/upload.service.js'
 import {
+    AI_PROVIDERS,
+    assertPremiumUnlocked,
+    DEFAULT_AI_PROVIDER,
+} from '../../../services/premiumAi.service.js'
+import {
     assertObjectId,
     escapeRegExp,
     HttpError,
@@ -1301,6 +1306,120 @@ async function callGeminiMenuExtraction({ apiKey, model, part, prompt, useSchema
     }
 }
 
+/** Gemini's schema dialect -> standard JSON Schema (for OpenAI structured output). */
+function toJsonSchema(node) {
+    if (Array.isArray(node)) return node.map(toJsonSchema)
+    if (!node || typeof node !== 'object') return node
+    const out = {}
+    for (const [key, value] of Object.entries(node)) {
+        if (key === 'propertyOrdering' || key === 'nullable') continue
+        if (key === 'type') out.type = String(value).toLowerCase()
+        else if (key === 'properties') {
+            out.properties = Object.fromEntries(
+                Object.entries(value).map(([k, v]) => [k, toJsonSchema(v)]),
+            )
+        } else out[key] = toJsonSchema(value)
+    }
+    if (node.nullable) out.type = [out.type, 'null']
+    return out
+}
+
+const OPENAI_MENU_JSON_SCHEMA = toJsonSchema(MENU_RESPONSE_SCHEMA)
+
+/** Turns a menu file into a Responses API content part. */
+function toOpenAiPart(file, index) {
+    const dataUrl = `data:${file.mimeType};base64,${file.data}`
+    if (file.mimeType === 'application/pdf') {
+        return { type: 'input_file', filename: `menu-${index + 1}.pdf`, file_data: dataUrl }
+    }
+    return { type: 'input_image', image_url: dataUrl, detail: 'high' }
+}
+
+async function callOpenAiMenuExtraction({ apiKey, model, part, prompt, useSchema = true }) {
+    const res = await fetch('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+        },
+        signal: AbortSignal.timeout(180_000),
+        body: JSON.stringify({
+            model,
+            input: [
+                {
+                    role: 'user',
+                    content: [
+                        part,
+                        {
+                            type: 'input_text',
+                            text: `${prompt}\n\nReply with JSON only, in the form {"items": [...]}.`,
+                        },
+                    ],
+                },
+            ],
+            max_output_tokens: 32768,
+            text: {
+                format: useSchema
+                    ? {
+                          type: 'json_schema',
+                          name: 'menu_items',
+                          strict: false,
+                          schema: OPENAI_MENU_JSON_SCHEMA,
+                      }
+                    : { type: 'json_object' },
+            },
+        }),
+    })
+
+    if (!res.ok) {
+        const errBody = await res.json().catch(() => null)
+        const msg = errBody?.error?.message || `OpenAI API failed (${res.status}).`
+        // Some models reject JSON schemas; retry once in plain JSON mode.
+        if (useSchema && res.status === 400 && /schema|json_schema|text\.format/i.test(msg)) {
+            return callOpenAiMenuExtraction({ apiKey, model, part, prompt, useSchema: false })
+        }
+        const error = new HttpError(502, `Could not analyze menu file: ${msg}`)
+        error.retryable = res.status === 429 || res.status >= 500
+        throw error
+    }
+
+    const data = await res.json()
+    const rawText = (Array.isArray(data?.output) ? data.output : [])
+        .filter((o) => o?.type === 'message')
+        .flatMap((o) => (Array.isArray(o.content) ? o.content : []))
+        .filter((c) => c?.type === 'output_text')
+        .map((c) => c.text ?? '')
+        .join('')
+
+    if (!rawText) {
+        const refusal = (data?.output ?? [])
+            .flatMap((o) => o?.content ?? [])
+            .find((c) => c?.type === 'refusal')
+        throw new HttpError(
+            502,
+            refusal?.refusal
+                ? `ChatGPT could not read this menu: ${refusal.refusal}`
+                : 'ChatGPT returned no menu data. Try a clearer image.',
+        )
+    }
+
+    try {
+        return JSON.parse(rawText)
+    } catch {
+        const objMatch = /\{[\s\S]*\}/.exec(rawText)
+        if (objMatch) {
+            try {
+                return JSON.parse(objMatch[0])
+            } catch {
+                // fall through to salvage
+            }
+        }
+        const salvaged = salvageTruncatedItems(rawText)
+        if (salvaged) return salvaged
+        throw new HttpError(502, 'AI returned incomplete menu data. Try a clearer image or fewer pages.')
+    }
+}
+
 /* ----------------------- Normalization helpers ----------------------- */
 
 const LOWER_TITLE_WORDS = new Set(['a', 'an', 'and', 'or', 'of', 'with', 'in', 'on', 'the', 'ka', 'ki', 'ke', 'do', 'e', 'n'])
@@ -1628,8 +1747,17 @@ async function assignImagesToExtractedItems(items) {
     for (const item of items) delete item._local
 }
 
-export async function extractMenuFromFile(body = {}) {
+export async function extractMenuFromFile(body = {}, { adminId } = {}) {
     const { autoFetchImages = true } = body
+    const providerId = body.aiProvider ? String(body.aiProvider) : DEFAULT_AI_PROVIDER
+    const provider = AI_PROVIDERS[providerId]
+    if (!provider) {
+        throw new HttpError(400, 'Unknown AI model. Choose Gemini or ChatGPT.')
+    }
+    // Premium models need a valid PIN unlock before anything else happens.
+    if (provider.premium) {
+        await assertPremiumUnlocked(adminId, body.aiUnlockToken)
+    }
     const rawFiles = Array.isArray(body.fileDataUrls) && body.fileDataUrls.length
         ? body.fileDataUrls
         : [body.fileDataUrl]
@@ -1654,14 +1782,18 @@ export async function extractMenuFromFile(body = {}) {
         throw new HttpError(413, 'Menu files are too large together. Keep the total under 10 MB.')
     }
 
-    const apiKey = process.env.GEMINI_API_KEY
+    const isOpenAi = provider.id === 'openai'
+    const apiKey = process.env[provider.envKey]
     if (!apiKey) {
         throw new HttpError(
             503,
-            'GEMINI_API_KEY is not configured in server/.env. Add it to analyze menu images/PDFs.',
+            `${provider.envKey} is not configured in server/.env. Add it to analyze menu images/PDFs with ${provider.label}.`,
         )
     }
-    const model = process.env.GEMINI_MENU_MODEL || 'gemini-3.5-flash-lite'
+    const model = isOpenAi
+        ? process.env.OPENAI_MENU_MODEL || 'gpt-4.1'
+        : process.env.GEMINI_MENU_MODEL || 'gemini-3.5-flash-lite'
+    const callExtraction = isOpenAi ? callOpenAiMenuExtraction : callGeminiMenuExtraction
     const existingCategories = (Array.isArray(body.existingCategories) ? body.existingCategories : [])
         .map((c) => (typeof c === 'string' ? c : c?.name))
         .filter((c) => typeof c === 'string' && c.trim())
@@ -1670,8 +1802,10 @@ export async function extractMenuFromFile(body = {}) {
     // One job per image, and per page range for long PDFs (keeps each answer
     // short enough to never be cut off, and runs in parallel).
     const jobs = []
-    for (const file of files) {
-        const part = { inlineData: { mimeType: file.mimeType, data: file.data } }
+    for (const [fileIndex, file] of files.entries()) {
+        const part = isOpenAi
+            ? toOpenAiPart(file, fileIndex)
+            : { inlineData: { mimeType: file.mimeType, data: file.data } }
         if (file.mimeType === 'application/pdf') {
             const pages = Math.min(MAX_PDF_PAGES, countPdfPages(Buffer.from(file.data, 'base64')))
             if (pages > PDF_PAGES_PER_CALL) {
@@ -1688,7 +1822,7 @@ export async function extractMenuFromFile(body = {}) {
         const prompt = buildMenuExtractionPrompt({ pageRange: job.pageRange, existingCategories })
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
-                return { ok: true, data: await callGeminiMenuExtraction({ apiKey, model, part: job.part, prompt }) }
+                return { ok: true, data: await callExtraction({ apiKey, model, part: job.part, prompt }) }
             } catch (err) {
                 if (attempt === 0 && err?.retryable) {
                     await new Promise((r) => setTimeout(r, 1500))
@@ -1715,6 +1849,7 @@ export async function extractMenuFromFile(body = {}) {
     }
 
     return {
+        provider: provider.id,
         model,
         pagesAnalyzed: jobs.length,
         failedParts: results.length - succeeded.length,

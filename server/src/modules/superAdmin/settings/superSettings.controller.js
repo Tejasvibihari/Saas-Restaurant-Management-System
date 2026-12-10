@@ -1,5 +1,10 @@
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { recordSuperAuditLog } from '../auditLogs/superAuditLogs.service.js'
+import {
+    clearPremiumPin,
+    getPremiumPinStatus,
+    setPremiumPin,
+} from '../../../services/premiumAi.service.js'
 
 const SECTIONS = [
     'general',
@@ -158,4 +163,38 @@ export async function updateSettings(request, response) {
         metadata: { sections: Object.keys(body), payload: body },
     })
     return response.json({ settings })
+}
+
+/* --------------------- Premium AI model PIN --------------------- */
+
+export async function getAiPin(request, response) {
+    return response.json(await getPremiumPinStatus())
+}
+
+export async function setAiPin(request, response) {
+    const status = await setPremiumPin(request.body?.pin, request.superAdmin._id)
+    await recordSuperAuditLog({
+        request,
+        action: 'settings.aiPin.set',
+        category: 'settings',
+        targetType: 'SuperSetting',
+        targetId: 'global',
+        targetLabel: 'Premium AI PIN',
+        summary: 'Set the PIN for premium AI models (ChatGPT)',
+    })
+    return response.json(status)
+}
+
+export async function clearAiPin(request, response) {
+    const status = await clearPremiumPin(request.superAdmin._id)
+    await recordSuperAuditLog({
+        request,
+        action: 'settings.aiPin.clear',
+        category: 'settings',
+        targetType: 'SuperSetting',
+        targetId: 'global',
+        targetLabel: 'Premium AI PIN',
+        summary: 'Removed the PIN for premium AI models (ChatGPT is now locked for everyone)',
+    })
+    return response.json(status)
 }

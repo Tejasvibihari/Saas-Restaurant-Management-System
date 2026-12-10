@@ -44,6 +44,8 @@ export default function MenuPage() {
     searchDishImages,
     generateDishDescription,
     extractMenuFromFile,
+    getAiModels,
+    unlockAiModels,
     bulkImportMenu,
   } = useMenu();
 
@@ -425,6 +427,8 @@ export default function MenuPage() {
           existingCategories={categories}
           onClose={() => setImportOpen(false)}
           onExtract={extractMenuFromFile}
+          onLoadAiModels={getAiModels}
+          onUnlockAiModels={unlockAiModels}
           onSearchImages={searchDishImages}
           onImport={bulkImportMenu}
         />

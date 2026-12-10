@@ -204,12 +204,26 @@ const superSettingSchema = new Schema(
             cookiePolicyUrl: { type: String },
         },
 
+        /* 12. AI: PIN that restaurants must enter to use premium (OpenAI) models.
+           Managed only through /super-admin/settings/ai-pin, never via PATCH.
+           The hash is never selected by default and never sent to clients. */
+        ai: {
+            premiumPinHash: { type: String, default: "", select: false },
+            premiumPinUpdatedAt: { type: Date, default: null },
+        },
+
         /* Meta */
         updatedBy: { type: Schema.Types.ObjectId, ref: "SuperAdmin", default: null },
     },
     {
         timestamps: true,
         collection: "super_settings",
+        toJSON: {
+            transform(_doc, ret) {
+                if (ret.ai) delete ret.ai.premiumPinHash;
+                return ret;
+            },
+        },
     },
 );
 

@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
@@ -6,6 +6,7 @@ import Modal from "../../../components/ui/Modal";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import AiModelPicker from "./AiModelPicker";
 
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 8;
@@ -60,6 +61,8 @@ export default function MenuImportModal({
   existingCategories = [],
   onClose,
   onExtract,
+  onLoadAiModels,
+  onUnlockAiModels,
   onSearchImages,
   onImport,
 }) {
@@ -79,6 +82,39 @@ export default function MenuImportModal({
   const [newCategory, setNewCategory] = useState("");
   const [draftItems, setDraftItems] = useState([]);
   const [searchingUid, setSearchingUid] = useState(null);
+
+  // AI model: Gemini by default; ChatGPT needs the Super Admin's PIN first.
+  const [aiModels, setAiModels] = useState(null);
+  const [aiPinLength, setAiPinLength] = useState(6);
+  const [aiProvider, setAiProvider] = useState("gemini");
+  const [aiUnlock, setAiUnlock] = useState(null); // { token, expiresAt }
+
+  useEffect(() => {
+    if (!open || !onLoadAiModels) return undefined;
+    let cancelled = false;
+    onLoadAiModels()
+      .then((res) => {
+        if (cancelled) return;
+        setAiModels(Array.isArray(res?.models) ? res.models : null);
+        if (res?.pinLength) setAiPinLength(res.pinLength);
+        if (res?.defaultProvider) setAiProvider(res.defaultProvider);
+      })
+      .catch(() => {
+        // Keep the built-in list: Gemini still works without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, onLoadAiModels]);
+
+  // Expiry is re-checked before analyzing (and always on the server).
+  const aiUnlocked = Boolean(aiUnlock);
+
+  const unlockAi = async (pin) => {
+    if (!onUnlockAiModels) throw new Error("ChatGPT isn't available here.");
+    const res = await onUnlockAiModels(pin);
+    setAiUnlock({ token: res.unlockToken, expiresAt: res.expiresAt });
+  };
 
   /* ----------------------------- Upload ----------------------------- */
 
@@ -129,9 +165,18 @@ export default function MenuImportModal({
     setNotice("");
     setAnalyzing(true);
     try {
+      const usePremium = aiProvider !== "gemini";
+      if (usePremium && !(aiUnlock && new Date(aiUnlock.expiresAt).getTime() > Date.now())) {
+        setAiUnlock(null);
+        setAiProvider("gemini");
+        setError("Your ChatGPT unlock has expired. Select ChatGPT and enter the PIN again.");
+        return;
+      }
       const res = await onExtract({
         fileDataUrls: files.map((f) => f.dataUrl),
         autoFetchImages,
+        aiProvider,
+        ...(usePremium ? { aiUnlockToken: aiUnlock.token } : {}),
         existingCategories: existingCategories.map((c) => c.name).filter(Boolean),
       });
       const stamp = Date.now();
@@ -158,6 +203,11 @@ export default function MenuImportModal({
       setDraftItems(items);
       setStage("review");
     } catch (err) {
+      if (err?.status === 403 && aiProvider !== "gemini") {
+        // PIN changed or unlock expired on the server: ask for it again.
+        setAiUnlock(null);
+        setAiProvider("gemini");
+      }
       setError(err?.message || "Couldn't analyze this menu.");
     } finally {
       setAnalyzing(false);
@@ -713,6 +763,16 @@ export default function MenuImportModal({
               take each page straight-on in good light, keep prices in the frame,
               and add every page of the menu.
             </div>
+
+            <AiModelPicker
+              models={aiModels}
+              value={aiProvider}
+              onChange={setAiProvider}
+              unlocked={aiUnlocked}
+              onUnlock={unlockAi}
+              pinLength={aiPinLength}
+              disabled={analyzing}
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-subtle bg-card-2 px-4 py-3">
               <div>
