@@ -68,6 +68,7 @@ export async function emitOrderNotification({
         SuperSetting.getSettings(),
     ])
     if (!isOrderEventEnabled(adminSetting, eventType)) {
+        console.log(`[push] ${eventType}: event disabled in admin settings, skipped`) // [push] log
         return null
     }
 
@@ -97,6 +98,7 @@ export async function emitOrderNotification({
         adminSetting?.notifications?.pushEnabled !== false
 
     // Fire-and-forget Expo mobile push notifications
+    if (!pushAllowed) console.log(`[push] ${eventType}: push disabled in settings, skipped`) // [push] log
     if (pushAllowed) {
         dispatchExpoPushNotifications({
             adminId,
@@ -228,8 +230,9 @@ export async function saveDevicePushToken(request, { token, platform = 'android'
             token: cleanToken,
             platform: ['android', 'ios', 'web'].includes(platform) ? platform : 'android',
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
     )
+    console.log(`[push] token saved for ${actorRoleKey} (branch ${branchId || 'all'})`) // [push] log
 
     return { ok: true }
 }
@@ -276,6 +279,7 @@ async function dispatchExpoPushNotifications({
         )
     })
 
+    console.log(`[push] ${eventType}: ${allTokens.length} device token(s) for this restaurant, ${tokens.length} match branch/role`) // [push] log
     if (tokens.length === 0) return
 
     const pushTitle =
@@ -299,7 +303,10 @@ async function dispatchExpoPushNotifications({
             },
         }))
 
-    if (messages.length === 0) return
+    if (messages.length === 0) {
+        console.log('[push] no valid Expo push tokens among matched devices') // [push] log
+        return
+    }
 
     const res = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
@@ -317,6 +324,7 @@ async function dispatchExpoPushNotifications({
 
     const payload = await res.json().catch(() => null)
     const tickets = Array.isArray(payload?.data) ? payload.data : []
+    console.log(`[push] sent ${messages.length} message(s), tickets: ${JSON.stringify(tickets)}`) // [push] log
     const deadTokens = []
     const receiptIds = {}
     tickets.forEach((ticket, idx) => {
@@ -356,6 +364,7 @@ async function checkExpoPushReceipts(receiptIds) {
     }
     const payload = await res.json().catch(() => null)
     const receipts = payload?.data ?? {}
+    console.log(`[push] receipts: ${JSON.stringify(receipts)}`) // [push] log
     const deadTokens = []
     for (const [id, receipt] of Object.entries(receipts)) {
         if (receipt?.status !== 'error') continue
