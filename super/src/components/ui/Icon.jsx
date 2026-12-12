@@ -193,6 +193,12 @@ const ICONS = {
       <circle cx="10" cy="18" r="2" fill="currentColor" stroke="none" />
     </>
   ),
+  phone: (
+    <>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M10.5 18.5h3" />
+    </>
+  ),
   infinity: (
     <path d="M18.18 8c-2.2 0-3.78 2-6.18 4-2.4 2-3.98 4-6.18 4a4 4 0 1 1 0-8c2.2 0 3.78 2 6.18 4 2.4 2 3.98 4 6.18 4a4 4 0 1 0 0-8Z" />
   ),

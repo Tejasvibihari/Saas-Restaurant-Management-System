@@ -12,8 +12,10 @@ import adminSettingsRoutes from '../modules/admin/settings/adminSettings.routes.
 import adminStaffRoutes from '../modules/admin/staff/adminStaff.routes.js'
 import adminSupportRoutes from '../modules/admin/support/adminSupport.routes.js'
 import adminTablesRoutes from '../modules/admin/tables/adminTables.routes.js'
+import publicAppVersionRoutes from '../modules/public/publicAppVersion.routes.js'
 import publicMenuRoutes from '../modules/public/publicMenu.routes.js'
 import publicOrdersRoutes from '../modules/public/publicOrders.routes.js'
+import superAppReleasesRoutes from '../modules/superAdmin/appReleases/superAppReleases.routes.js'
 import superAuditLogsRoutes from '../modules/superAdmin/auditLogs/superAuditLogs.routes.js'
 import superDashboardRoutes from '../modules/superAdmin/dashboard/superDashboard.routes.js'
 import superAuthRoutes from '../modules/superAdmin/auth/superAuth.routes.js'
@@ -26,6 +28,7 @@ import superUsersRoutes from '../modules/superAdmin/users/superUsers.routes.js'
 const router = express.Router()
 
 
+router.use('/super-admin/app-releases', superAppReleasesRoutes)
 router.use('/super-admin/audit-logs', superAuditLogsRoutes)
 router.use('/super-admin/auth', superAuthRoutes)
 router.use('/super-admin/dashboard', superDashboardRoutes)
@@ -36,6 +39,7 @@ router.use('/super-admin/plans', superPlansRoutes)
 router.use('/super-admin/users', superUsersRoutes)
 
 // Public Customer Routes
+router.use('/public/app-version', publicAppVersionRoutes)
 router.use('/public/menu', publicMenuRoutes)
 router.use('/public/orders', publicOrdersRoutes)
 

@@ -4,6 +4,7 @@ import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
+import AppReleasesPage from "./features/appReleases/pages/AppReleasesPage";
 import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
 import RestaurantOverviewPage from "./features/restaurants/pages/RestaurantOverviewPage";
@@ -24,6 +25,7 @@ const PAGE_ELEMENTS = {
   "/restaurants": <RestaurantsPage />,
   "/features": <FeaturesPage />,
   "/plans": <PlansPage />,
+  "/app-releases": <AppReleasesPage />,
   "/subscriptions": <SubscriptionsPage />,
   "/users": <UsersPage />,
   "/support": <SupportPage />,

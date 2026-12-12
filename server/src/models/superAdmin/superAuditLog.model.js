@@ -7,6 +7,7 @@ export const AUDIT_CATEGORIES = [
     'users',
     'subscriptions',
     'settings',
+    'releases',
     'system',
 ]
 

@@ -21,6 +21,7 @@ const CATEGORY_OPTIONS = [
   { value: "users", label: "Users & Branches" },
   { value: "subscriptions", label: "Subscriptions" },
   { value: "settings", label: "Settings" },
+  { value: "releases", label: "App releases" },
   { value: "system", label: "System" },
 ];
 
@@ -50,6 +51,7 @@ const CATEGORY_VARIANT = {
   users: "warning",
   subscriptions: "success",
   settings: "neutral",
+  releases: "accent",
   system: "neutral",
 };
 

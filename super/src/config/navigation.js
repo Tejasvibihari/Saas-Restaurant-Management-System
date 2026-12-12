@@ -39,6 +39,12 @@ export const NAV_GROUPS = [
         icon: "plans",
         description: "Pricing plans and the features each one unlocks.",
       },
+      {
+        to: "/app-releases",
+        label: "App releases",
+        icon: "phone",
+        description: "Mobile app versions, and whether installs must update.",
+      },
     ],
   },
   {
