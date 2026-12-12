@@ -107,7 +107,7 @@ export async function emitOrderNotification({
             title,
             message,
             orderData,
-        }).catch(() => {})
+        }).catch((err) => console.error('[push] dispatch failed:', err?.message || err))
     }
 
     return created
@@ -309,16 +309,61 @@ async function dispatchExpoPushNotifications({
         },
         body: JSON.stringify(messages),
     })
-    if (!res.ok) return
+    if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        console.error(`[push] Expo send failed (${res.status}): ${text.slice(0, 500)}`)
+        return
+    }
 
     const payload = await res.json().catch(() => null)
     const tickets = Array.isArray(payload?.data) ? payload.data : []
     const deadTokens = []
+    const receiptIds = {}
     tickets.forEach((ticket, idx) => {
-        if (ticket?.status === 'error' && ticket?.details?.error === 'DeviceNotRegistered') {
-            deadTokens.push(messages[idx].to)
+        if (ticket?.status === 'ok' && ticket.id) {
+            receiptIds[ticket.id] = messages[idx].to
+            return
+        }
+        if (ticket?.status === 'error') {
+            console.error(`[push] ticket error: ${ticket.details?.error || ''} ${ticket.message || ''}`)
+            if (ticket.details?.error === 'DeviceNotRegistered') deadTokens.push(messages[idx].to)
         }
     })
+    if (deadTokens.length > 0) {
+        await DevicePushToken.deleteMany({ token: { $in: deadTokens } })
+    }
+
+    // FCM/APNs delivery errors (e.g. InvalidCredentials when the FCM V1 key is
+    // missing from EAS) only show up in receipts, which are ready after a few seconds.
+    if (Object.keys(receiptIds).length > 0) {
+        setTimeout(() => {
+            checkExpoPushReceipts(receiptIds).catch((err) =>
+                console.error('[push] receipt check failed:', err?.message || err),
+            )
+        }, 15000)
+    }
+}
+
+async function checkExpoPushReceipts(receiptIds) {
+    const res = await fetch('https://exp.host/--/api/v2/push/getReceipts', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: Object.keys(receiptIds) }),
+    })
+    if (!res.ok) {
+        console.error(`[push] Expo receipts failed (${res.status})`)
+        return
+    }
+    const payload = await res.json().catch(() => null)
+    const receipts = payload?.data ?? {}
+    const deadTokens = []
+    for (const [id, receipt] of Object.entries(receipts)) {
+        if (receipt?.status !== 'error') continue
+        console.error(`[push] delivery error: ${receipt.details?.error || ''} ${receipt.message || ''}`)
+        if (receipt.details?.error === 'DeviceNotRegistered' && receiptIds[id]) {
+            deadTokens.push(receiptIds[id])
+        }
+    }
     if (deadTokens.length > 0) {
         await DevicePushToken.deleteMany({ token: { $in: deadTokens } })
     }
@@ -359,7 +404,7 @@ export async function emitSupportReplyNotification({
             title: created.title,
             message: created.message,
             orderData: null,
-        }).catch(() => {})
+        }).catch((err) => console.error('[push] dispatch failed:', err?.message || err))
     }
     return created
 }
