@@ -1,7 +1,12 @@
 import LegalPage, { ContactBlock } from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Cookie policy" };
+export const metadata = pageMetadata({
+  title: "Cookie policy",
+  description: "How Bill Settle uses cookies and local storage on its website, admin dashboard and QR menus.",
+  path: "/cookie-policy",
+});
 
 export default function Cookies() {
   const n = site.name;

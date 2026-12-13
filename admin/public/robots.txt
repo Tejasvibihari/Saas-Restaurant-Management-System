@@ -1,0 +1,31 @@
+# Bill Settle Admin – https://admin.billsettle.tech
+# Only the public login and sign-up pages are meant for search.
+# Signed-in dashboard pages are private and also send "noindex".
+
+User-agent: *
+Allow: /$
+Allow: /login
+Allow: /signup
+Allow: /og-image.png
+Allow: /llms.txt
+Disallow: /onboarding
+Disallow: /orders
+Disallow: /take-order
+Disallow: /table-status
+Disallow: /tables
+Disallow: /menu
+Disallow: /inventory
+Disallow: /inventory-dashboard
+Disallow: /staff
+Disallow: /customers
+Disallow: /coupons
+Disallow: /branch-settings
+Disallow: /branch-theme
+Disallow: /reports
+Disallow: /support
+Disallow: /settings
+Disallow: /dashboard
+Disallow: /api/
+Disallow: /uploads/
+
+Sitemap: https://admin.billsettle.tech/sitemap.xml

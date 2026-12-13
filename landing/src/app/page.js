@@ -59,7 +59,7 @@ const stockPoints = [
 ];
 
 const moreFeatures = [
-  { icon: Receipt, title: "Take orders and print bills", body: "A counter screen for walk-ins and phone orders, with tax, service charge, discounts and thermal-printer invoices." },
+  { icon: Receipt, title: "Billing, invoices and bill settlement", body: "A counter screen for walk-ins and phone orders. GST tax invoices with service charge and discounts, split bills, and quick bill settlement, printed on any thermal printer." },
   { icon: BellRing, title: "Live orders with sound", body: "New orders ring on the board and move from new to preparing to ready. Accept them by hand or automatically." },
   { icon: BookOpen, title: "Menu, variants and add-ons", body: "Categories, half and full portions, add-ons, combos and offers, veg and non-veg marks, and prices per branch." },
   { icon: FileImage, title: "Import your menu from a photo", body: "Upload a photo or PDF of your printed menu. Dishes, prices and categories are read for you, with photos suggested for each dish." },
@@ -90,6 +90,9 @@ const setupSteps = [
 ];
 
 const faqs = [
+  { q: `What is ${site.name}?`, a: `${site.name} is restaurant management and billing software for restaurants, cafés, bakeries and cloud kitchens. It handles QR table ordering, billing and invoicing, kitchen tickets, the menu, inventory, staff and reports in one account.` },
+  { q: `Is ${site.name} billing and invoicing software?`, a: `Yes. ${site.name} creates GST tax invoices with tax, service charge and discounts, splits and settles bills, prints receipts on a thermal printer and keeps every invoice in your reports, so it works as your restaurant billing and invoice management software.` },
+  { q: `Where do I log in to the ${site.name} admin?`, a: `The ${site.name} Admin dashboard is at ${site.adminUrl.replace(/^https?:\/\//, "")}. Owners and managers log in there or in the admin app with the same account. Staff can sign in with a short PIN.` },
   { q: "Do my guests need to install an app?", a: "No. They scan the QR code on the table and the menu opens in their phone's browser. Only you and your staff use the admin." },
   { q: "What hardware do I need?", a: "Any phone, tablet or computer with a modern browser. Invoices and kitchen tickets print from the browser, so a regular thermal receipt printer works." },
   { q: "Can I bring my existing menu?", a: "Yes. Upload a photo or a PDF of your printed menu during setup. You review the dishes and prices that were read before they go live." },
@@ -142,11 +145,12 @@ export default function Home() {
         <section className="overflow-hidden">
           <div className="mx-auto grid max-w-[1200px] items-center gap-16 px-6 pb-24 pt-16 lg:min-h-[calc(100dvh-64px)] lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)] lg:gap-12 lg:py-16">
             <div className="rise">
-              <h1 className="text-[40px] font-medium leading-[1.06] tracking-[-0.03em] sm:text-[56px] lg:text-[64px]">
-                From the first QR scan to the closing report
+              <p className="font-mono text-[12px] text-ink-3">Restaurant management system and billing software</p>
+              <h1 className="mt-3 text-[40px] font-medium leading-[1.06] tracking-[-0.03em] sm:text-[56px] lg:text-[64px]">
+                From the first QR scan to the settled bill
               </h1>
               <p className="mt-6 max-w-[34rem] text-[18px] leading-[30px] text-ink-2">
-                Guests order from the QR code on their table, the kitchen gets the ticket, stock updates itself and the bill prints. {site.name} keeps the floor, the kitchen and the books in one place, across every branch.
+                Guests order from the QR code on their table, the kitchen gets the ticket, stock updates itself and the invoice prints. {site.name} keeps the floor, the kitchen, billing and the books in one place, across every branch.
               </p>
               <div className="mt-10 flex flex-wrap gap-3">
                 <Button href={site.links.adminSignup}>
@@ -188,7 +192,7 @@ export default function Home() {
           <SectionHead
             kicker="Features"
             title="Everything the floor, the kitchen and the office need"
-            body="One account covers ordering, billing, the menu, stock, staff and reports. Here is what each part does."
+            body="One account covers ordering, billing and invoicing, the menu, stock, staff and reports. Here is what each part does."
           />
 
           {/* QR ordering */}
@@ -380,7 +384,47 @@ export default function Home() {
           </div>
         </section>
 
+        {/* What it is (plain-language summary for owners comparing software) */}
+        <section aria-labelledby="what-it-is" className="border-t border-line">
+          <div className="mx-auto grid max-w-[1200px] gap-12 px-6 py-24 lg:grid-cols-[5fr_7fr] lg:py-32">
+            <SectionHead
+              id="what-it-is"
+              kicker={`About ${site.name}`}
+              title="A restaurant management system with billing built in"
+            />
+            <div className="grid gap-6 text-[16px] leading-[26px] text-ink-2">
+              <p>
+                Most restaurants run on a billing machine at the counter, a notebook for stock and a spreadsheet for sales.{" "}
+                {site.name} replaces all three. It is restaurant management software that takes the order, sends it to the
+                kitchen, settles the bill and records the sale, so the numbers at closing match what was served.
+              </p>
+              <p>
+                As billing software it prints GST tax invoices with service charge and discounts, splits bills between
+                guests and keeps a searchable record of every invoice for your accountant. As a restaurant management system it
+                runs tables and QR ordering, the menu, inventory, staff and reports for one outlet or many branches.
+              </p>
+              <p>
+                Owners and managers run everything from the{" "}
+                <a href={site.links.adminLogin} className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:text-leaf">
+                  {site.name} Admin dashboard
+                </a>{" "}
+                on the web or the admin app on their phone.
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* FAQ */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+            }).replace(/</g, "\\u003c"),
+          }}
+        />
         <section id="faq" className="border-t border-line bg-card">
           <div className="mx-auto grid max-w-[1200px] gap-12 px-6 py-24 lg:grid-cols-[5fr_7fr] lg:py-32">
             <SectionHead kicker="FAQ" title="Questions owners ask before they start" />

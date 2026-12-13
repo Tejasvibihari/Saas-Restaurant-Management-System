@@ -1,7 +1,12 @@
 import LegalPage, { ContactBlock } from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Acceptable use policy" };
+export const metadata = pageMetadata({
+  title: "Acceptable use policy",
+  description: "What you may and may not do with Bill Settle, the restaurant management and billing software.",
+  path: "/acceptable-use",
+});
 
 export default function AcceptableUse() {
   const n = site.name;

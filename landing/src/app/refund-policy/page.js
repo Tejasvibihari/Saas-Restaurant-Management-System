@@ -1,7 +1,12 @@
 import LegalPage, { ContactBlock } from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Cancellation and refund policy" };
+export const metadata = pageMetadata({
+  title: "Cancellation and refund policy",
+  description: "How to cancel a Bill Settle subscription and when refunds apply for the restaurant billing software plans.",
+  path: "/refund-policy",
+});
 
 export default function Refunds() {
   const n = site.name;

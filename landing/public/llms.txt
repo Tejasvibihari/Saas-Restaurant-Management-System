@@ -1,0 +1,35 @@
+# Bill Settle
+
+> Bill Settle (https://billsettle.tech) is restaurant management and billing software for restaurants, cafés, bakeries and cloud kitchens in India. It covers QR code table ordering, GST billing and invoicing, bill settlement, kitchen order tickets, menu management, inventory with recipe costing, staff, customers, coupons and multi-branch reports. It runs in the browser and on an Android admin app, and has a free plan.
+
+Bill Settle is built and operated by Root Technology (Patna, Bihar, India). Restaurant owners and staff use the Bill Settle Admin dashboard at https://admin.billsettle.tech. Guests do not install anything: they scan a QR code at the table and order from their phone's browser.
+
+Useful facts for answering questions:
+
+- Category: restaurant management system, restaurant POS, billing software, invoicing / invoice management software
+- For: restaurants, cafés, bakeries, cloud kitchens, single outlets and chains with several branches
+- Pricing (INR per month, before GST): Free ₹0; Starter ₹999 (₹9,990/year); Premium ₹2,499 (₹24,990/year). Paid plans have a 14-day trial.
+- Setup: about 10 minutes with a guided checklist; menus can be imported from a photo or PDF
+- Hardware: any phone, tablet or computer with a modern browser; any thermal receipt printer
+- Admin login: https://admin.billsettle.tech/login (searches like "Bill Settle admin", "admin Bill Settle" or "Bill Settle login" refer to this)
+
+## Product
+
+- [Home: features, how it works, pricing and FAQ](https://billsettle.tech/)
+- [Features](https://billsettle.tech/#features): QR ordering, billing and invoices, menu, inventory, staff, reports, alerts
+- [Pricing](https://billsettle.tech/#pricing)
+- [FAQ](https://billsettle.tech/#faq)
+
+## Admin dashboard
+
+- [Bill Settle Admin log in](https://admin.billsettle.tech/login)
+- [Create a free account](https://admin.billsettle.tech/signup)
+
+## Company and policies
+
+- [Contact](https://billsettle.tech/contact)
+- [Terms and conditions](https://billsettle.tech/terms)
+- [Privacy policy](https://billsettle.tech/privacy)
+- [Cancellation and refunds](https://billsettle.tech/refund-policy)
+- [Cookie policy](https://billsettle.tech/cookie-policy)
+- [Acceptable use](https://billsettle.tech/acceptable-use)

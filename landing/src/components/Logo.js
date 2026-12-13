@@ -1,14 +1,18 @@
 import Link from "next/link";
+import Image from "next/image";
 import { site } from "@/config/site";
 
-/** A bowl seen from the side, sitting on a ticket rail. Flat, one color. */
+/** The Bill Settle mark (same artwork as the favicon and app icon). */
 export function LogoMark({ className = "" }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <rect width="24" height="24" rx="6" fill="var(--leaf)" />
-      <path d="M5.5 11h13a6.5 6.5 0 0 1-13 0Z" fill="#fdfbf7" />
-      <path d="M9 8.5c.6-.8.6-1.7 0-2.5M12 8.5c.6-.8.6-1.7 0-2.5M15 8.5c.6-.8.6-1.7 0-2.5" stroke="#fdfbf7" strokeWidth="1.3" strokeLinecap="round" fill="none" />
-    </svg>
+    <Image
+      src="/icon-192.png"
+      alt=""
+      aria-hidden="true"
+      width={24}
+      height={24}
+      className={`rounded-[6px] ${className}`}
+    />
   );
 }
 
@@ -16,6 +20,7 @@ export default function Logo({ tone = "ink" }) {
   return (
     <Link
       href="/"
+      aria-label={`${site.name} home`}
       className={`inline-flex items-center gap-2 text-[17px] leading-none font-semibold ${tone === "night" ? "text-night-ink" : "text-ink"}`}
     >
       <LogoMark className="size-6" />

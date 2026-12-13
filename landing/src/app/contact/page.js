@@ -1,8 +1,13 @@
 import { Mail, ShieldCheck, LogIn, Smartphone } from "lucide-react";
 import LegalPage from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Contact" };
+export const metadata = pageMetadata({
+  title: "Contact",
+  description: "Contact Bill Settle for sales, support, billing questions, admin login help or account and data deletion.",
+  path: "/contact",
+});
 
 const ICON = { size: 18, strokeWidth: 1.5 };
 

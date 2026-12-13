@@ -2,9 +2,87 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Admin</title>
+
+    <!-- Primary SEO. Per-route title/description/canonical are updated at runtime by src/lib/seo.js -->
+    <title>Bill Settle Admin – Login to Your Restaurant Management &amp; Billing Dashboard</title>
+    <meta
+      name="description"
+      content="Bill Settle Admin is the dashboard of the Bill Settle restaurant management and billing software. Log in to manage orders, billing and invoices, menu, tables, inventory, staff and reports for your restaurant or café."
+    />
+    <meta
+      name="keywords"
+      content="bill settle admin, admin bill settle, bill settle login, billsettle admin, bill admin, restaurant admin panel, restaurant management dashboard, restaurant billing software, invoice management, restaurant pos login"
+    />
+    <meta name="application-name" content="Bill Settle Admin" />
+    <meta name="apple-mobile-web-app-title" content="Bill Settle Admin" />
+    <meta name="author" content="Bill Settle" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#0d1f5c" />
+    <link rel="canonical" href="https://admin.billsettle.tech/login" />
+
+    <!-- Icons -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Bill Settle" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:url" content="https://admin.billsettle.tech/login" />
+    <meta property="og:title" content="Bill Settle Admin – Restaurant Management &amp; Billing Dashboard" />
+    <meta
+      property="og:description"
+      content="Log in to Bill Settle Admin to run orders, billing, invoices, menu, inventory, staff and reports for your restaurant."
+    />
+    <meta property="og:image" content="https://admin.billsettle.tech/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Bill Settle Admin – restaurant management dashboard" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Bill Settle Admin – Restaurant Management &amp; Billing Dashboard" />
+    <meta
+      name="twitter:description"
+      content="Log in to Bill Settle Admin to run orders, billing, invoices, menu, inventory, staff and reports for your restaurant."
+    />
+    <meta name="twitter:image" content="https://admin.billsettle.tech/og-image.png" />
+
+    <!-- Structured data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "@id": "https://admin.billsettle.tech/#app",
+            "name": "Bill Settle Admin",
+            "alternateName": ["Bill Settle Admin Panel", "BillSettle Admin", "Admin Bill Settle"],
+            "url": "https://admin.billsettle.tech/",
+            "applicationCategory": "BusinessApplication",
+            "applicationSubCategory": "Restaurant management and billing software",
+            "operatingSystem": "Web, Android",
+            "browserRequirements": "Requires JavaScript and a modern browser",
+            "description": "Admin dashboard of Bill Settle, the restaurant management, billing and invoicing software for restaurants, cafés, bakeries and cloud kitchens.",
+            "image": "https://admin.billsettle.tech/og-image.png",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+            "publisher": { "@id": "https://billsettle.tech/#organization" },
+            "isPartOf": { "@id": "https://billsettle.tech/#website" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://billsettle.tech/#organization",
+            "name": "Bill Settle",
+            "url": "https://billsettle.tech/",
+            "logo": "https://billsettle.tech/icon-512.png"
+          }
+        ]
+      }
+    </script>
+
     <script>
       // Apply the saved theme before first paint to avoid a flash.
       // Keep the key ("theme") in sync with src/theme/ThemeProvider.jsx.
@@ -19,6 +97,22 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="font-family: system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 24px; line-height: 1.6">
+        <h1>Bill Settle Admin</h1>
+        <p>
+          Bill Settle Admin is the dashboard of Bill Settle, the restaurant management and billing software. Restaurant
+          owners and staff log in here to manage orders, billing and invoices, the menu, tables and QR codes, inventory,
+          staff and reports.
+        </p>
+        <p>Please enable JavaScript to use the admin panel.</p>
+        <p>
+          <a href="https://admin.billsettle.tech/login">Admin log in</a> ·
+          <a href="https://admin.billsettle.tech/signup">Create an account</a> ·
+          <a href="https://billsettle.tech/">About Bill Settle</a>
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

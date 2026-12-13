@@ -24,6 +24,7 @@ import BranchThemePage from "./features/tables/pages/BranchThemePage";
 import TableStatusPage from "./features/tables/pages/TableStatusPage";
 import TablesPage from "./features/tables/pages/TablesPage";
 import AdminLayout from "./layouts/AdminLayout";
+import { applySeo } from "./lib/seo";
 
 const PAGE_ELEMENTS = {
   "/": <DashboardPage />,
@@ -75,6 +76,10 @@ const router = createBrowserRouter([
   },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
+
+// Keep title, description, canonical and robots in sync with the route.
+applySeo(router.state.location.pathname);
+router.subscribe((state) => applySeo(state.location.pathname));
 
 function App() {
   return <RouterProvider router={router} />;

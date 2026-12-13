@@ -1,7 +1,12 @@
 import LegalPage, { ContactBlock } from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Terms and conditions" };
+export const metadata = pageMetadata({
+  title: "Terms and conditions",
+  description: "The terms for using Bill Settle, the restaurant management, billing and invoicing software.",
+  path: "/terms",
+});
 
 export default function Terms() {
   const n = site.name;

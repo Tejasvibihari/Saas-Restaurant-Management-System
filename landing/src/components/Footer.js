@@ -15,7 +15,7 @@ const columns = [
   {
     title: "For owners",
     links: [
-      { href: site.links.adminLogin, label: "Admin log in" },
+      { href: site.links.adminLogin, label: `${site.name} Admin log in` },
       { href: site.links.adminSignup, label: "Create an account" },
       { href: site.links.adminApp, label: "Admin app" },
       { href: `mailto:${site.contact.email}`, label: "Email support" },

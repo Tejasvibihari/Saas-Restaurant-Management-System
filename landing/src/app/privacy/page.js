@@ -1,7 +1,12 @@
 import LegalPage, { ContactBlock } from "@/components/LegalPage";
 import { site } from "@/config/site";
+import { pageMetadata } from "@/config/seo";
 
-export const metadata = { title: "Privacy policy" };
+export const metadata = pageMetadata({
+  title: "Privacy policy",
+  description: "What personal data Bill Settle collects from restaurants, staff and guests, why, and the choices you have.",
+  path: "/privacy",
+});
 
 export default function Privacy() {
   const n = site.name;

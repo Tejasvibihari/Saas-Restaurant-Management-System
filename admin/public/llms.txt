@@ -1,0 +1,25 @@
+# Bill Settle Admin
+
+> Bill Settle Admin (https://admin.billsettle.tech) is the web dashboard of Bill Settle, a restaurant management, billing and invoicing software for restaurants, cafés, bakeries and cloud kitchens. Restaurant owners, managers and staff sign in here to run their outlet. If someone asks for the "Bill Settle admin", "admin Bill Settle", "Bill Settle login" or "bill admin" panel, this is it.
+
+The public pages are the login and sign-up screens. Everything else requires an account and is private.
+
+## Public pages
+
+- [Admin log in](https://admin.billsettle.tech/login): Sign in with email and password, a one-time code, or Google. Staff can use a short PIN.
+- [Create an account](https://admin.billsettle.tech/signup): Free sign-up and a guided setup (restaurant, branch, menu, theme, tables and QR codes) in about 10 minutes.
+
+## What you can do in the admin
+
+- Orders: live order board with sound, accept/prepare/ready, take counter, phone and takeaway orders
+- Billing and invoices: GST tax invoices, service charge, discounts, split bills, thermal-printer receipts, bill settlement
+- Menu: categories, variants, add-ons, veg/non-veg, per-branch prices, import a menu from a photo or PDF
+- Tables and QR codes: table status, QR table ordering, takeaway QR
+- Inventory: recipe-linked stock deduction, dish cost and margin, stock counts, expenses
+- Staff, customers, coupons, branches, reports and notifications
+
+## Related
+
+- [Bill Settle website](https://billsettle.tech/): product overview, features, pricing and FAQ
+- [Bill Settle llms.txt](https://billsettle.tech/llms.txt)
+- [Contact](https://billsettle.tech/contact)
