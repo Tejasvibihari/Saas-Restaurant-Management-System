@@ -13,6 +13,7 @@ export default function QrPreviewModal({
   branchName,
   restaurantName,
   onClose,
+  onPrint,
 }) {
   const [qrSrc, setQrSrc] = useState("");
 
@@ -76,6 +77,11 @@ export default function QrPreviewModal({
           >
             Download QR
           </Button>
+          {onPrint && (
+            <Button variant="secondary" size="sm" onClick={() => onPrint(table)}>
+              Print card
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={onClose}>
             Close
           </Button>

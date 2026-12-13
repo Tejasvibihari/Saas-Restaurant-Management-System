@@ -14,6 +14,9 @@ import TableCard from "../components/TableCard";
 import TableFormModal from "../components/TableFormModal";
 import TakeawayQrBentoTile from "../components/TakeawayQrBentoTile";
 import useTables from "../hooks/useTables";
+import QrDesignStudio from "../print/QrDesignStudio";
+import QrPrintDialog from "../print/QrPrintDialog";
+import { normalizeDesign } from "../print/qrDesignTemplates";
 import { downloadQrZip } from "../qrUtils";
 
 export default function TablesPage() {
@@ -38,6 +41,7 @@ export default function TablesPage() {
     deleteTable,
     bulkDeleteTables,
     updateGeofence,
+    updateQrDesign,
   } = useTables();
 
   const [search, setSearch] = useState("");
@@ -45,6 +49,15 @@ export default function TablesPage() {
   const [downloading, setDownloading] = useState(false);
   const [modal, setModal] = useState({ open: false, initial: null });
   const [previewTable, setPreviewTable] = useState(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  // Tables queued for printing with the saved print design (null = dialog closed)
+  const [printTables, setPrintTables] = useState(null);
+
+  // The print design only affects printing; the page itself keeps showing plain QR codes.
+  const printDesign = useMemo(
+    () => normalizeDesign(branch?.qrPrintDesign),
+    [branch?.qrPrintDesign],
+  );
 
   const restaurantName =
     branch?.restaurantName?.trim() || user?.restaurant?.name || "Restaurant";
@@ -114,6 +127,22 @@ export default function TablesPage() {
     }
   };
 
+  const handlePrintSelected = () => {
+    const chosen = dineInTables.filter((t) => selectedIds.includes(t.id));
+    if (chosen.length > 0) setPrintTables(chosen);
+  };
+
+  const handlePrintAll = () => {
+    // Dine-in tables first (in page order), then the takeaway card.
+    const ordered = [
+      ...tables.filter((t) => t.orderType === "dine_in"),
+      ...tables.filter((t) => t.orderType === "takeaway"),
+    ];
+    if (ordered.length > 0) setPrintTables(ordered);
+  };
+
+  const handlePrintOne = (table) => setPrintTables([table]);
+
   const handleDeleteTable = (table) => {
     confirm({
       tone: "danger",
@@ -169,6 +198,26 @@ export default function TablesPage() {
               onClick={handleDownloadAll}
             >
               Download All QRs
+            </Button>
+            {canManageTables && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={status !== "ready"}
+                onClick={() => setStudioOpen(true)}
+                leftIcon={<Icon name="palette" className="size-4" />}
+              >
+                Design Print Card
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={tables.length === 0}
+              onClick={handlePrintAll}
+              leftIcon={<Icon name="printer" className="size-4" />}
+            >
+              Print All QRs
             </Button>
             {canManageTables && (
               <Button
@@ -235,6 +284,7 @@ export default function TablesPage() {
                   : undefined
               }
               onPreviewQr={setPreviewTable}
+              onPrint={handlePrintOne}
               className={canManageTables ? "xl:col-span-5" : "xl:col-span-12"}
             />
           </div>
@@ -271,6 +321,14 @@ export default function TablesPage() {
                       onClick={handleDownloadSelected}
                     >
                       Download Selected ({selectedIds.length})
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={handlePrintSelected}
+                      leftIcon={<Icon name="printer" className="size-4" />}
+                    >
+                      Print Selected ({selectedIds.length})
                     </Button>
                     {canManageTables && (
                       <Button variant="danger" size="sm" onClick={handleBulkDelete}>
@@ -313,6 +371,7 @@ export default function TablesPage() {
                   selected={selectedIds.includes(table.id)}
                   onToggleSelect={toggleSelect}
                   onPreviewQr={setPreviewTable}
+                  onPrint={handlePrintOne}
                   onEdit={
                     canManageTables
                       ? (t) => setModal({ open: true, initial: t })
@@ -342,7 +401,41 @@ export default function TablesPage() {
         branchName={branchName}
         restaurantName={restaurantName}
         onClose={() => setPreviewTable(null)}
+        onPrint={(t) => {
+          setPreviewTable(null);
+          handlePrintOne(t);
+        }}
       />
+
+      <QrPrintDialog
+        key={printTables ? printTables.map((t) => t.id).join(",") : "closed"}
+        tables={printTables}
+        design={printDesign}
+        restaurantName={restaurantName}
+        branchName={branchName}
+        onClose={() => setPrintTables(null)}
+        onEditDesign={
+          canManageTables
+            ? () => {
+                setPrintTables(null);
+                setStudioOpen(true);
+              }
+            : undefined
+        }
+      />
+
+      {canManageTables && (
+        <QrDesignStudio
+          key={branch?._id ?? "branch"}
+          open={studioOpen}
+          onClose={() => setStudioOpen(false)}
+          initialDesign={branch?.qrPrintDesign}
+          tables={tables}
+          restaurantName={restaurantName}
+          branchName={branchName}
+          onSave={updateQrDesign}
+        />
+      )}
     </>
   );
 }

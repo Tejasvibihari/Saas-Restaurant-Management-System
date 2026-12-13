@@ -15,6 +15,7 @@ export default function TakeawayQrBentoTile({
   restaurantName,
   onCreateTakeaway,
   onPreviewQr,
+  onPrint,
   className = "",
 }) {
   const [qrSrc, setQrSrc] = useState("");
@@ -107,6 +108,11 @@ export default function TakeawayQrBentoTile({
             >
               Download QR
             </Button>
+            {onPrint && (
+              <Button variant="secondary" size="sm" onClick={() => onPrint(takeawayTable)}>
+                Print
+              </Button>
+            )}
             <Button variant="secondary" size="sm" onClick={handleCopy}>
               {copied ? "Copied link" : "Copy link"}
             </Button>

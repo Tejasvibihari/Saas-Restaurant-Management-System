@@ -24,6 +24,7 @@ export default function TableCard({
   selected = false,
   onToggleSelect,
   onPreviewQr,
+  onPrint,
   onEdit,
   onDelete,
 }) {
@@ -93,14 +94,25 @@ export default function TableCard({
           <p className="mt-0.5 text-[11px] text-secondary">
             Scan to open menu at Table {table.tableNumber}
           </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-2"
-            onClick={() => downloadSingleQr(table, branchName, restaurantName)}
-          >
-            Download QR
-          </Button>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => downloadSingleQr(table, branchName, restaurantName)}
+            >
+              Download QR
+            </Button>
+            {onPrint && (
+              <Button
+                variant="secondary"
+                size="sm"
+                title="Print this table's card with the saved print design"
+                onClick={() => onPrint(table)}
+              >
+                Print
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 

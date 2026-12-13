@@ -412,6 +412,160 @@ export async function updateBranchSplash(adminId, branchId, body = {}, actorBran
     return branch.toObject()
 }
 
+/* ------------------------------------------------------------------ */
+/* QR Print Studio: printable table-card design                        */
+/* ------------------------------------------------------------------ */
+
+const QR_DESIGN_UPLOAD_FOLDER = 'admin/qr-designs'
+const QR_DESIGN_MAX_ELEMENTS = 60
+const QR_DESIGN_MAX_JSON_BYTES = 200 * 1024
+const QR_DESIGN_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+/** Generic, defensive clean-up of the free-form design JSON. */
+function cleanDesignValue(value, depth = 0) {
+    if (depth > 6) return undefined
+    if (value === null) return null
+    if (typeof value === 'boolean') return value
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value)) return 0
+        return Math.max(-100000, Math.min(100000, value))
+    }
+    if (typeof value === 'string') return value.slice(0, 600)
+    if (Array.isArray(value)) {
+        return value
+            .slice(0, 100)
+            .map((item) => cleanDesignValue(item, depth + 1))
+            .filter((item) => item !== undefined)
+    }
+    if (typeof value === 'object') {
+        const out = {}
+        for (const [key, inner] of Object.entries(value)) {
+            // Mongo-unsafe keys and prototype tricks are dropped.
+            if (!key || key.includes('$') || key.includes('.') || key === '__proto__') continue
+            if (key.length > 40) continue
+            const cleaned = cleanDesignValue(inner, depth + 1)
+            if (cleaned !== undefined) out[key] = cleaned
+        }
+        return out
+    }
+    return undefined
+}
+
+function isAllowedImageRef(url) {
+    if (!url) return true
+    return (
+        url.startsWith('/uploads/') ||
+        url.startsWith('/food/') ||
+        /^https?:\/\//i.test(url) ||
+        url.startsWith('data:image/')
+    )
+}
+
+function collectDesignUploads(design) {
+    const urls = new Set()
+    if (!design || typeof design !== 'object') return urls
+    const add = (u) => {
+        if (typeof u === 'string' && u.startsWith(`/uploads/${QR_DESIGN_UPLOAD_FOLDER}/`)) urls.add(u)
+    }
+    add(design.logoUrl)
+    add(design.background?.imageUrl)
+    if (Array.isArray(design.elements)) {
+        for (const el of design.elements) add(el?.src)
+    }
+    return urls
+}
+
+async function persistDesignImage(value) {
+    if (typeof value !== 'string') return ''
+    const trimmed = value.trim()
+    if (!trimmed) return ''
+    if (!isAllowedImageRef(trimmed)) {
+        throw new HttpError(400, 'Unsupported image reference in QR design.')
+    }
+    if (trimmed.startsWith('data:image/')) {
+        // base64 payload is ~4/3 of the binary size
+        if (trimmed.length * 0.75 > QR_DESIGN_MAX_IMAGE_BYTES) {
+            throw new HttpError(400, 'Each QR design image must be 5 MB or smaller.')
+        }
+        return saveBase64Image(trimmed, { folder: QR_DESIGN_UPLOAD_FOLDER, prefix: 'qr' })
+    }
+    return trimmed.slice(0, 600)
+}
+
+export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBranchId = null) {
+    const branch = await resolveAdminBranch(adminId, branchId, actorBranchId)
+    const previous = branch.qrPrintDesign ?? null
+
+    // `design: null` resets the branch back to the default template.
+    if (body.design === null) {
+        branch.qrPrintDesign = null
+        branch.markModified('qrPrintDesign')
+        await branch.save()
+        await Promise.all([...collectDesignUploads(previous)].map((u) => deleteLocalUpload(u)))
+        return branch.toObject()
+    }
+
+    const raw = body.design
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HttpError(400, 'A QR design object is required.')
+    }
+    if (!Array.isArray(raw.elements)) {
+        throw new HttpError(400, 'QR design must contain an elements list.')
+    }
+    if (raw.elements.length > QR_DESIGN_MAX_ELEMENTS) {
+        throw new HttpError(400, `A QR design can have at most ${QR_DESIGN_MAX_ELEMENTS} elements.`)
+    }
+
+    // Only keep well-formed element objects; order is preserved from here on.
+    const rawElements = raw.elements.filter(
+        (el) => el && typeof el === 'object' && !Array.isArray(el) && typeof el.type === 'string',
+    )
+
+    // Pull image payloads out first so they don't count against the JSON budget.
+    const logoSource = raw.logoUrl
+    const bgSource = raw.background?.imageUrl
+    const elementSources = rawElements.map((el) => (el.type === 'image' ? el.src : undefined))
+
+    const stripped = {
+        ...raw,
+        logoUrl: '',
+        background:
+            raw.background && typeof raw.background === 'object' ? { ...raw.background, imageUrl: '' } : {},
+        elements: rawElements.map((el) => (el.type === 'image' ? { ...el, src: '' } : el)),
+    }
+
+    if (Buffer.byteLength(JSON.stringify(stripped), 'utf8') > QR_DESIGN_MAX_JSON_BYTES) {
+        throw new HttpError(400, 'QR design is too large.')
+    }
+
+    const design = cleanDesignValue(stripped)
+
+    const [logoUrl, bgUrl, ...elementUrls] = await Promise.all([
+        persistDesignImage(logoSource),
+        persistDesignImage(bgSource),
+        ...elementSources.map((src) => (src === undefined ? Promise.resolve(undefined) : persistDesignImage(src))),
+    ])
+
+    design.logoUrl = logoUrl
+    design.background = { ...(design.background || {}), imageUrl: bgUrl }
+    design.elements = (design.elements || []).map((el, i) =>
+        el.type === 'image' ? { ...el, src: elementUrls[i] ?? '' } : el,
+    )
+    design.version = 1
+    design.updatedAt = new Date().toISOString()
+
+    branch.qrPrintDesign = design
+    branch.markModified('qrPrintDesign')
+    await branch.save()
+
+    // Remove uploads that are no longer referenced by the design.
+    const stillUsed = collectDesignUploads(design)
+    const orphaned = [...collectDesignUploads(previous)].filter((u) => !stillUsed.has(u))
+    await Promise.all(orphaned.map((u) => deleteLocalUpload(u)))
+
+    return branch.toObject()
+}
+
 const VALID_PAYMENT_MODES = ['pay_at_desk', 'manual_upi', 'razorpay']
 const VALID_NOTIFY_ROLES = [
     'owner',

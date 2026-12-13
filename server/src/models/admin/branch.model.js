@@ -128,6 +128,18 @@ const branchSchema = new Schema(
             durationSeconds: { type: Number, min: 1, max: 10, default: 3 },
         },
 
+        /*
+         * Per-branch printable table QR card design (QR Print Studio).
+         * Free-form JSON document produced by the admin canvas editor:
+         * { version, templateId, size, orientation, widthMm, heightMm,
+         *   background, border, logoUrl, elements: [...] }
+         * Sanitised in adminTables.service.js before saving.
+         */
+        qrPrintDesign: {
+            type: Schema.Types.Mixed,
+            default: null,
+        },
+
         /* Per-branch customer ordering & payment settings */
         orderSettings: {
             orderingEnabled: { type: Boolean, default: true },

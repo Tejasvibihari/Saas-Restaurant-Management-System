@@ -13,6 +13,7 @@ import {
     getOverview,
     updateGeofence,
     updateOrderSettings,
+    updateQrDesign,
     updateSplash,
     updateTable,
     updateTheme,
@@ -42,6 +43,7 @@ router.patch(
     requireManagerOrOwner,
     updateOrderSettings,
 )
+router.patch('/branches/:branchId/qr-design', requireManagerOrOwner, updateQrDesign)
 router.post('/theme/generate-ai', requireManagerOrOwner, generateThemeAi)
 router.post('/verify-location', verifyGeofence)
 
