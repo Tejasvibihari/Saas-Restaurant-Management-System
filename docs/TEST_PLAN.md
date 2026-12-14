@@ -15,6 +15,7 @@ Status: **Phase 1 draft, waiting for approval.** Nothing outside `docs/` has bee
 | landing | Next.js 16 | Next default 3000 | static, links to admin |
 
 For E2E I will pin ports from the command line (super 5173, admin 5174, customer 5175, landing 3100, server 3019), so the app configs stay untouched.
+**Phase 3 change:** the E2E stack uses super 5183, admin 5184, customer 5185, landing 3100, API 3019 and a control port 3020, so it can run next to your own dev servers on 5173/5174. The specs are JavaScript (`e2e/tests/*.spec.js`), not TypeScript.
 
 ### 1.2 Roles (confirmed in `server/src/middleware/*`)
 
