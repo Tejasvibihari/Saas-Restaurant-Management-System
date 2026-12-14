@@ -105,7 +105,7 @@ export default function ImageUpload({
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp"
               onChange={handleFile}
               className="hidden"
             />

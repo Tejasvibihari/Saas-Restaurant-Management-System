@@ -1,0 +1,131 @@
+name: Deploy
+
+# push to dev  -> tests -> deploy to development (*.eatwana.in, PM2 restaurant-api)
+# push to main -> tests -> deploy to production  (*.billsettle.tech + landing, PM2 billsettle-server / billsettle-landing)
+#
+# Builds happen here; the VPS only receives a bundle and runs /usr/local/bin/billsettle-deploy (root-owned,
+# installed by hand, see deploy/README.md). .env files and uploads stay on the server and are never sent from here.
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy per branch at a time; a newer push waits instead of interrupting a deploy halfway.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.ref_name == 'main' || github.ref_name == 'dev'
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # GitHub environments: add "Required reviewers" to "production" to approve each production deploy.
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      url: ${{ github.ref_name == 'main' && 'https://admin.billsettle.tech' || 'https://admin.eatwana.in' }}
+    env:
+      DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      DOMAIN: ${{ github.ref_name == 'main' && 'billsettle.tech' || 'eatwana.in' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            super/package-lock.json
+            admin/package-lock.json
+            customer/package-lock.json
+
+      - name: Build super, admin and customer for ${{ env.DEPLOY_ENV }}
+        env:
+          VITE_API_URL: https://server.${{ env.DOMAIN }}
+          VITE_ADMIN_URL: https://admin.${{ env.DOMAIN }}
+          VITE_SUPER_ADMIN_URL: https://super.${{ env.DOMAIN }}
+          VITE_CUSTOMER_URL: https://customer.${{ env.DOMAIN }}
+          VITE_CUSTOMER_APP_URL: https://customer.${{ env.DOMAIN }}
+          VITE_SEO_CANONICAL_URL: https://admin.${{ env.DOMAIN }}
+          VITE_ONBOARDING_MOCK: 'false'
+          # Public OAuth client id (it ships inside the admin app). Set it as an environment *variable*, not a secret.
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          for app in super admin customer; do
+            echo "::group::build $app"
+            npm ci --prefix "$app" --no-audit --no-fund
+            npm run build --prefix "$app"
+            test -f "$app/dist/index.html"
+            echo "::endgroup::"
+          done
+          # Guard: a build must never point at the other environment's API.
+          other=$([ "$DEPLOY_ENV" = production ] && echo eatwana.in || echo billsettle.tech)
+          if grep -rl "server\.$other" super/dist admin/dist customer/dist; then
+            echo "::error::build for $DEPLOY_ENV contains server.$other"; exit 1
+          fi
+
+      - name: Make the bundle
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/static
+          for app in super admin customer; do cp -a "$app/dist" "bundle/static/$app"; done
+          git archive --format=tar HEAD server | tar -x -C bundle
+          rm -rf bundle/server/tests bundle/server/.env.example
+          if [ "$DEPLOY_ENV" = production ]; then
+            git archive --format=tar HEAD landing | tar -x -C bundle
+            rm -f bundle/landing/.env.example
+          fi
+          tar -czf "$GITHUB_SHA.tgz" -C bundle .
+          ls -lh "$GITHUB_SHA.tgz"
+
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY" || { echo "::error::secret DEPLOY_SSH_KEY is not set"; exit 1; }
+          test -n "$DEPLOY_KNOWN_HOSTS" || { echo "::error::secret DEPLOY_KNOWN_HOSTS is not set"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName ${{ secrets.DEPLOY_HOST }}
+            Port ${{ secrets.DEPLOY_PORT || '22' }}
+            User deploy
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Upload and install on the VPS
+        run: |
+          set -euo pipefail
+          scp -q "$GITHUB_SHA.tgz" "vps:/home/deploy/incoming/$GITHUB_SHA.tgz"
+          ssh vps "sudo /usr/local/bin/billsettle-deploy $DEPLOY_ENV $GITHUB_SHA"
+
+      - name: Smoke test over HTTPS
+        run: |
+          set -euo pipefail
+          curl -fsS -m 15 "https://server.$DOMAIN/api/v1/health"
+          for app in super admin customer; do
+            curl -fsS -m 15 -o /dev/null -w "$app.$DOMAIN %{http_code}\n" "https://$app.$DOMAIN/"
+          done
+          if [ "$DEPLOY_ENV" = production ]; then
+            curl -fsS -m 15 -o /dev/null -w "$DOMAIN %{http_code}\n" "https://$DOMAIN/"
+          fi
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -rf ~/.ssh

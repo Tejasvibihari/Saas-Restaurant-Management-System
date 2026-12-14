@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Icon from "../../../components/ui/Icon";
+import IssuedPinModal from "../../staff/components/IssuedPinModal";
 import onboardingApi from "../api/onboardingApi";
 import ChoiceCard from "../components/ChoiceCard";
 import { FormError, TextField } from "../components/Field";
@@ -27,6 +28,8 @@ export default function ManagerStep({ flow }) {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  // PIN the server generated for a new manager: shown once before moving on.
+  const [issuedPin, setIssuedPin] = useState(null);
 
   const clear = (key) => setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
 
@@ -37,7 +40,15 @@ export default function ManagerStep({ flow }) {
       const res = await onboardingApi.saveManager(payload);
       flow.applyUser(res.user);
       flow.remember({ manager: payload.managerType === "assigned" ? payload.manager : null });
-      flow.goNext();
+      if (res.generatedPin) {
+        setIssuedPin({
+          name: payload.manager?.name ?? "",
+          phone: payload.manager?.identifier?.type === "phone" ? payload.manager.identifier.value : "",
+          pin: res.generatedPin,
+        });
+      } else {
+        flow.goNext();
+      }
     } catch (err) {
       setFormError(err?.message || "Could not save the branch manager.");
     } finally {
@@ -98,7 +109,7 @@ export default function ManagerStep({ flow }) {
             placeholder="manager@email.com or +91 98765 43210"
             value={identifierInput}
             error={errors.identifier}
-            hint="They'll receive an invitation link to set up their own login."
+            hint="You'll get a login PIN to share with them on the next screen."
             onChange={(e) => {
               setIdentifierInput(e.target.value);
               clear("identifier");
@@ -115,6 +126,18 @@ export default function ManagerStep({ flow }) {
             loadingText={["Sending invitation…"]}
           />
         </form>
+        {issuedPin && (
+          <IssuedPinModal
+            open
+            name={issuedPin.name}
+            phone={issuedPin.phone}
+            pin={issuedPin.pin}
+            onClose={() => {
+              setIssuedPin(null);
+              flow.goNext();
+            }}
+          />
+        )}
       </StepFrame>
     );
   }

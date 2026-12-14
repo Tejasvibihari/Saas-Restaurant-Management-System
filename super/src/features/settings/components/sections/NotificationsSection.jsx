@@ -11,6 +11,9 @@ import {
 } from "../FormFields";
 
 export default function NotificationsSection({ form, changes, className }) {
+  // The saved SMTP password is never sent to the browser; only whether one exists (BUG-014).
+  const passSet = form.get("notifications.smtp.passSet") === true;
+  const clearing = form.get("notifications.smtp.clearPass") === true;
   return (
     <BentoCard
       icon="bell"
@@ -75,7 +78,24 @@ export default function NotificationsSection({ form, changes, className }) {
             path="notifications.smtp.pass"
             label="SMTP Password / App Key"
             type="password"
+            autoComplete="new-password"
+            placeholder={passSet && !clearing ? "Saved: leave blank to keep" : ""}
+            hint={
+              clearing
+                ? "The saved password will be removed when you save."
+                : passSet
+                  ? "Stored encrypted. Type a new one only to replace it."
+                  : "Stored encrypted. It is never shown again after saving."
+            }
           />
+          {passSet && (
+            <SwitchField
+              form={form}
+              path="notifications.smtp.clearPass"
+              label="Remove saved password"
+              hint="Emails then use the server's SMTP_PASS, if one is set."
+            />
+          )}
           <TextField
             form={form}
             path="notifications.fromName"

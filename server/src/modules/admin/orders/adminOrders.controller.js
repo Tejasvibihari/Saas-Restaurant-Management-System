@@ -4,6 +4,13 @@ function getActorBranchId(request) {
     return request.userType !== 'admin' ? request.branchId : null
 }
 
+/** Owner, branch manager, or staff holding billing.collect: the only people who may mark a bill paid. */
+function canCollectPayment(request) {
+    if (request.userType === 'admin' || request.userType === 'branch_manager') return true
+    const perms = Array.isArray(request.permissions) ? request.permissions : []
+    return perms.includes('*') || perms.includes('billing.collect')
+}
+
 function getActorName(request) {
     return request.authUser?.name || request.admin?.restaurantName || 'Staff'
 }
@@ -35,6 +42,10 @@ export async function updateStatus(request, response) {
         request.body ?? {},
         getActorBranchId(request),
         getActorName(request),
+        {
+            canCollectPayment: canCollectPayment(request),
+            canStepBack: request.userType === 'admin' || request.userType === 'branch_manager',
+        },
     )
     response.json({ order })
 }

@@ -48,7 +48,7 @@ function validateImageValue(path, value) {
         throw new HttpError(400, `"${path}" must be a valid image URL or data URL.`)
     }
     const trimmed = value.trim()
-    const isDataUrl = /^data:image\/(png|jpeg|jpg|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,/i.test(
+    const isDataUrl = /^data:image\/(png|jpeg|jpg|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(
         trimmed,
     )
     const isHttpUrl = /^https?:\/\//i.test(trimmed)
@@ -190,7 +190,7 @@ export async function updateAdminSettings(adminId, body) {
     )
 
     if (filesToDelete.length > 0) {
-        await Promise.all(filesToDelete.map((filePath) => deleteLocalUpload(filePath)))
+        await Promise.all(filesToDelete.map((filePath) => deleteLocalUpload(filePath, adminId)))
     }
 
     return updated

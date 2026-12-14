@@ -71,3 +71,7 @@ export async function login(request, response) {
         user: toPublicSuperAdmin(superAdmin),
     })
 }
+/** The signed-in super admin; requireSuperAdmin has already checked the session. */
+export async function me(request, response) {
+    response.json({ user: toPublicSuperAdmin(request.superAdmin) })
+}

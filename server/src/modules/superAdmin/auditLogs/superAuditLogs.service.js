@@ -5,6 +5,7 @@ import SuperAuditLog, {
     AUDIT_SEVERITIES,
     AUDIT_STATUSES,
 } from '../../../models/superAdmin/superAuditLog.model.js'
+import { redactSecrets } from '../../../utils/redactSecrets.js'
 
 function extractRequestMeta(request) {
     if (!request) return { ipAddress: '', userAgent: '' }
@@ -68,7 +69,8 @@ export async function recordSuperAuditLog({
             targetId: targetId ? String(targetId).slice(0, 120) : '',
             targetLabel: String(targetLabel || '').slice(0, 200),
             summary: String(summary || action || 'Action recorded').slice(0, 500),
-            metadata: metadata ?? null,
+            // BUG-014: passwords, tokens, PINs etc. never reach the audit log.
+            metadata: metadata == null ? null : redactSecrets(metadata),
             ipAddress,
             userAgent,
         })
@@ -200,8 +202,13 @@ export async function getAuditLog(id) {
     return log.toClient()
 }
 
-function escapeCsvCell(value) {
-    const str = value == null ? '' : String(value)
+// Spreadsheets run a cell that starts with = + - @ (or a tab / CR before them) as a formula.
+const FORMULA_START = /^[=+\-@\t\r]/
+
+export function escapeCsvCell(value) {
+    let str = value == null ? '' : String(value)
+    // BUG-015: a leading ' makes Excel / Sheets show the text instead of running it.
+    if (FORMULA_START.test(str)) str = `'${str}`
     if (/[",\n\r]/.test(str)) {
         return `"${str.replace(/"/g, '""')}"`
     }

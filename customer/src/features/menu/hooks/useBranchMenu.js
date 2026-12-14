@@ -167,7 +167,7 @@ export default function useBranchMenu() {
     Boolean(data?.branch?.geofenceEnabled);
 
   const placeOrder = useCallback(
-    async ({ items, customerName, customerPhone, customerNote }) => {
+    async ({ items, customerName, customerPhone, customerNote, couponCode }) => {
       let coords = {};
       if (requiresLocation) {
         coords = locationState.coords ?? (await requestLocation());
@@ -180,6 +180,7 @@ export default function useBranchMenu() {
         customerPhone,
         customerNote,
         items,
+        ...(couponCode ? { couponCode } : {}),
         ...coords,
       });
       if (res?.order) setActiveOrder(res.order);

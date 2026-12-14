@@ -9,6 +9,7 @@ import { computeOrderCharges } from '../../services/billing.service.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 import {
+    normalizeCode,
     recordCouponRedemption,
     validateAndComputeCoupon,
 } from '../admin/coupons/adminCoupons.service.js'
@@ -308,6 +309,9 @@ router.post('/', async (request, response) => {
                 : order.couponCode
         let discountAmount = 0
         let appliedCoupon = null
+        // BUG-010: the coupon already on this order was counted when it was first applied.
+        const couponAlreadyOnOrder =
+            Boolean(order.couponCode) && normalizeCode(order.couponCode) === normalizeCode(activeCouponCode)
         if (activeCouponCode) {
             try {
                 const validated = await validateAndComputeCoupon({
@@ -316,6 +320,7 @@ router.post('/', async (request, response) => {
                     code: activeCouponCode,
                     subtotal,
                     customerPhone: customerPhone || order.customerPhone,
+                    alreadyRedeemedOrderId: couponAlreadyOnOrder ? order._id : null,
                 })
                 discountAmount = validated.discountAmount
                 appliedCoupon = validated
@@ -334,7 +339,12 @@ router.post('/', async (request, response) => {
             order.customerNote = String(body.customerNote).trim().slice(0, 300)
         }
         await order.save()
-        if (appliedCoupon && typeof body.couponCode === 'string' && body.couponCode.trim()) {
+        if (
+            appliedCoupon &&
+            !couponAlreadyOnOrder &&
+            typeof body.couponCode === 'string' &&
+            body.couponCode.trim()
+        ) {
             await recordCouponRedemption({
                 couponId: appliedCoupon.coupon._id,
                 orderId: order._id,
@@ -442,6 +452,10 @@ router.post('/:orderId/submit-payment', async (request, response) => {
         sessionClosed: false,
     })
     if (!order) throw new HttpError(404, 'Active order not found.')
+    // BUG-009: a confirmed payment is never sent back to verification.
+    if (order.paymentStatus === 'paid') {
+        throw new HttpError(400, 'This order is already paid.')
+    }
 
     let screenshotUrl = order.paymentScreenshotUrl || ''
     if (
@@ -491,6 +505,9 @@ router.post('/:orderId/cancel', async (request, response) => {
             400,
             'Order is already being prepared and cannot be cancelled here.',
         )
+    }
+    if (['paid', 'verification_pending'].includes(order.paymentStatus)) {
+        throw new HttpError(400, 'A payment has been made for this order. Please ask the staff to cancel it.')
     }
 
     order.status = 'cancelled'

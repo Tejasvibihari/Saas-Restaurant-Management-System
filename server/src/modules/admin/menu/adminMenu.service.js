@@ -682,7 +682,7 @@ export async function updateItem(adminId, itemId, body = {}, actorBranchId = nul
     }
 
     await item.save()
-    if (fileToDelete) await deleteLocalUpload(fileToDelete)
+    if (fileToDelete) await deleteLocalUpload(fileToDelete, adminId)
 
     return item.toClient()
 }
@@ -698,7 +698,7 @@ export async function deleteItem(adminId, itemId, actorBranchId = null) {
         throw new HttpError(404, 'Menu item not found.')
     }
     if (item.imageUrl?.startsWith('/uploads/')) {
-        await deleteLocalUpload(item.imageUrl)
+        await deleteLocalUpload(item.imageUrl, adminId)
     }
 }
 
@@ -727,7 +727,7 @@ export async function bulkDeleteItems(adminId, itemIds, actorBranchId = null) {
         .map((it) => it.imageUrl)
         .filter((url) => typeof url === 'string' && url.startsWith('/uploads/'))
     if (files.length > 0) {
-        await Promise.all(files.map((filePath) => deleteLocalUpload(filePath)))
+        await Promise.all(files.map((filePath) => deleteLocalUpload(filePath, adminId)))
     }
 
     return { deletedCount: items.length }

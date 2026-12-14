@@ -3,6 +3,7 @@ import { NAV_ITEMS } from "./config/navigation";
 import DashboardPage from "./features/admin/pages/DashboardPage";
 import PagePlaceholder from "./features/admin/pages/PagePlaceholder";
 import LoginPage from "./features/auth/pages/LoginPage";
+import RequireSuperAdmin from "./features/auth/components/RequireSuperAdmin";
 import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
 import AppReleasesPage from "./features/appReleases/pages/AppReleasesPage";
 import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
@@ -46,7 +47,7 @@ const adminRoutes = [
 const router = createBrowserRouter([
   { path: "/", element: <Navigate to="/login" replace /> },
   { path: "/login", element: <LoginPage /> },
-  { element: <AdminLayout />, children: adminRoutes },
+  { element: <RequireSuperAdmin />, children: [{ element: <AdminLayout />, children: adminRoutes }] },
   { path: "*", element: <Navigate to="/login" replace /> },
 ]);
 

@@ -421,8 +421,8 @@ export async function updateBranchSplash(adminId, branchId, body = {}, actorBran
     await branch.save()
 
     await Promise.all([
-        logoRes.toDelete ? deleteLocalUpload(logoRes.toDelete) : Promise.resolve(),
-        extraRes.toDelete ? deleteLocalUpload(extraRes.toDelete) : Promise.resolve(),
+        logoRes.toDelete ? deleteLocalUpload(logoRes.toDelete, adminId) : Promise.resolve(),
+        extraRes.toDelete ? deleteLocalUpload(extraRes.toDelete, adminId) : Promise.resolve(),
     ])
 
     return branch.toObject()
@@ -526,7 +526,7 @@ export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBr
         branch.qrPrintDesign = null
         branch.markModified('qrPrintDesign')
         await branch.save()
-        await Promise.all([...collectDesignUploads(previous)].map((u) => deleteLocalUpload(u)))
+        await Promise.all([...collectDesignUploads(previous)].map((u) => deleteLocalUpload(u, adminId)))
         return branch.toObject()
     }
 
@@ -586,7 +586,7 @@ export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBr
     // Remove uploads that are no longer referenced by the design.
     const stillUsed = collectDesignUploads(design)
     const orphaned = [...collectDesignUploads(previous)].filter((u) => !stillUsed.has(u))
-    await Promise.all(orphaned.map((u) => deleteLocalUpload(u)))
+    await Promise.all(orphaned.map((u) => deleteLocalUpload(u, adminId)))
 
     return branch.toObject()
 }
@@ -767,6 +767,12 @@ export async function generateBranchThemeWithAi(body = {}) {
     const description = typeof body.description === 'string' ? body.description.trim() : ''
     const legacyPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
 
+    // BUG-007: judge the user's answers, not the assembled prompt (it always has the brightness line).
+    // branchName and themeMode are filled in by the app, so they do not count as answers.
+    if (!(cuisine || restaurantType || emotion || foodType || description || legacyPrompt)) {
+        throw new HttpError(400, 'Answer at least a few theme questions before generating.')
+    }
+
     const combinedContext = [
         branchName && `Branch/Brand Name: ${branchName}`,
         cuisine && `Cuisine: ${cuisine}`,
@@ -779,10 +785,6 @@ export async function generateBranchThemeWithAi(body = {}) {
     ]
         .filter(Boolean)
         .join('\n')
-
-    if (!combinedContext) {
-        throw new HttpError(400, 'Answer at least a few theme questions before generating.')
-    }
 
     const modeConstraint = isDarkMode
         ? 'STRICT REQUIREMENT: Generate a DARK MODE palette. backgroundColor MUST be a dark color (luminance < 20%, e.g. #0f172a or #14110f), surfaceColor MUST be a slightly lighter dark card color (e.g. #1e293b), and textColor MUST be light (e.g. #f8fafc).'

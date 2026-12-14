@@ -16,7 +16,7 @@ function parseNullableDate(val) {
     return Number.isNaN(d.getTime()) ? null : d
 }
 
-function normalizeCode(raw) {
+export function normalizeCode(raw) {
     return String(raw ?? '')
         .trim()
         .toUpperCase()
@@ -136,7 +136,8 @@ export async function updateCoupon(adminId, couponId, body = {}, actorBranchId =
     const coupon = await Coupon.findOne({ _id: couponId, adminId })
     if (!coupon) throw new HttpError(404, 'Coupon not found.')
 
-    if (actorBranchId && coupon.branchId && String(coupon.branchId) !== String(actorBranchId)) {
+    // BUG-013: a restaurant-wide coupon (branchId null) belongs to the owner, not to a branch manager.
+    if (actorBranchId && String(coupon.branchId ?? '') !== String(actorBranchId)) {
         throw new HttpError(403, 'You can only modify coupons for your assigned branch.')
     }
 
@@ -195,6 +196,10 @@ export async function updateCoupon(adminId, couponId, body = {}, actorBranchId =
     if (body.branchId !== undefined && !actorBranchId) {
         if (body.branchId) {
             assertObjectId(String(body.branchId), 'branchId')
+            // BUG-013: the branch must belong to this restaurant.
+            if (!(await Branch.exists({ _id: body.branchId, adminId }))) {
+                throw new HttpError(404, 'Branch not found.')
+            }
             coupon.branchId = body.branchId
         } else {
             coupon.branchId = null
@@ -210,7 +215,8 @@ export async function deleteCoupon(adminId, couponId, actorBranchId = null) {
     const coupon = await Coupon.findOne({ _id: couponId, adminId })
     if (!coupon) throw new HttpError(404, 'Coupon not found.')
 
-    if (actorBranchId && coupon.branchId && String(coupon.branchId) !== String(actorBranchId)) {
+    // BUG-013: a restaurant-wide coupon (branchId null) belongs to the owner, not to a branch manager.
+    if (actorBranchId && String(coupon.branchId ?? '') !== String(actorBranchId)) {
         throw new HttpError(403, 'You can only delete coupons for your assigned branch.')
     }
 
@@ -223,6 +229,9 @@ export async function validateAndComputeCoupon({
     code,
     subtotal,
     customerPhone = '',
+    // BUG-010: set when re-pricing an order that already used this coupon. That use is already counted,
+    // so it must not count against the usage limit or the per-customer limit a second time.
+    alreadyRedeemedOrderId = null,
 }) {
     const cleanCode = normalizeCode(code)
     if (!cleanCode) {
@@ -255,7 +264,7 @@ export async function validateAndComputeCoupon({
         )
     }
 
-    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+    if (!alreadyRedeemedOrderId && coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
         throw new HttpError(400, `Coupon "${cleanCode}" has reached its usage limit.`)
     }
 
@@ -266,6 +275,7 @@ export async function validateAndComputeCoupon({
             couponCode: cleanCode,
             customerPhone: cleanPhone,
             status: { $ne: 'cancelled' },
+            ...(alreadyRedeemedOrderId ? { _id: { $ne: alreadyRedeemedOrderId } } : {}),
         })
         if (userUsed >= coupon.perUserLimit) {
             throw new HttpError(

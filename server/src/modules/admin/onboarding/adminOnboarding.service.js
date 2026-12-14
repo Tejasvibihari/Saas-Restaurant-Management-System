@@ -8,11 +8,13 @@ import {
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
+import SubscriptionPayment from '../../../models/admin/subscriptionPayment.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
-import { DEFAULT_STAFF_PIN } from '../staff/adminStaff.service.js'
+import { generateStaffPin } from '../staff/staffPin.js'
+import { assertPhoneUnused, normalizePhone } from '../staff/phoneMatch.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -158,6 +160,7 @@ export async function saveManagerStep(admin, body = {}) {
     }
 
     let manager = null
+    let generatedPin = null
 
     if (managerType === 'owner') {
         branch.managerType = 'owner'
@@ -184,7 +187,10 @@ export async function saveManagerStep(admin, body = {}) {
         }
 
         const normalizedValue =
-            idType === 'email' ? idValue.toLowerCase() : idValue.replace(/\s+/g, '')
+            idType === 'email' ? idValue.toLowerCase() : normalizePhone(idValue)
+        if (idType === 'phone') {
+            await assertPhoneUnused(normalizedValue, { ignoreManagerBranchId: branch._id })
+        }
 
         const rawToken = crypto.randomBytes(24).toString('hex')
         const inviteTokenHash = crypto
@@ -196,14 +202,23 @@ export async function saveManagerStep(admin, body = {}) {
         manager = await BranchManager.findOne({
             adminId: admin._id,
             branchId: branch._id,
-        })
+        }).select('+pinHash')
 
-        const pinHash = await bcrypt.hash(DEFAULT_STAFF_PIN, 12)
+        // Keep the PIN only when this is the same person saved again; otherwise issue a random PIN,
+        // returned once so the owner can pass it on (only its hash is stored).
+        const samePerson =
+            manager?.pinHash &&
+            (idType === 'email' ? manager.email : manager.phone) === normalizedValue
+        let pinHash = manager?.pinHash
+        if (!samePerson) {
+            generatedPin = generateStaffPin()
+            pinHash = await bcrypt.hash(generatedPin, 12)
+        }
         if (manager) {
             manager.name = managerName
             manager.email = idType === 'email' ? normalizedValue : undefined
             manager.phone = idType === 'phone' ? normalizedValue : undefined
-            manager.pinHash = manager.pinHash || pinHash
+            manager.pinHash = pinHash
             manager.inviteStatus = 'pending'
             manager.inviteTokenHash = inviteTokenHash
             manager.inviteExpiresAt = inviteExpiresAt
@@ -236,6 +251,7 @@ export async function saveManagerStep(admin, body = {}) {
         user: admin.toPublic(),
         branch,
         manager: manager ? manager.toPublic() : null,
+        ...(generatedPin ? { generatedPin } : {}),
     }
 }
 
@@ -243,6 +259,10 @@ export async function saveMenuStep(admin, body = {}) {
     const choice = body.choice
     if (!VALID_MENU_CHOICES.includes(choice)) {
         throw new HttpError(400, 'Invalid menu setup choice.')
+    }
+    // BUG-012: after onboarding the live menu is managed from the menu pages; this step would replace it.
+    if (admin.onboarding?.isComplete) {
+        throw new HttpError(409, 'Onboarding is already complete. Manage your menu from the Menu page.')
     }
 
     const branch = await getMainBranch(admin._id)
@@ -266,7 +286,8 @@ export async function saveMenuStep(admin, body = {}) {
             })
         }
 
-        await MenuItem.deleteMany({ adminId: admin._id })
+        // Re-sending this step replaces only the main branch's starter items, never other branches.
+        await MenuItem.deleteMany({ adminId: admin._id, branchId: branch?._id ?? null })
         if (docs.length > 0) {
             await MenuItem.insertMany(docs)
         }
@@ -444,6 +465,47 @@ export async function verifyOnboardingRazorpayPayment(admin, body = {}) {
 
         if (expectedSig !== razorpay_signature) {
             throw new HttpError(400, 'Payment signature verification failed.')
+        }
+
+        // The signature only proves this payment belongs to this order. Make sure the order
+        // was created for this account, plan, billing cycle and price.
+        const authHeader = Buffer.from(`${razorpayKeyId}:${razorpayKeySecret}`).toString('base64')
+        const orderRes = await fetch(
+            `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpay_order_id)}`,
+            { headers: { Authorization: `Basic ${authHeader}` } },
+        )
+        const rzOrder = await orderRes.json().catch(() => null)
+        if (!orderRes.ok || !rzOrder?.id) {
+            throw new HttpError(502, 'Could not confirm the payment with Razorpay. Please try again.')
+        }
+        const expectedAmount = Math.max(0, Math.round(price * 100))
+        if (
+            rzOrder.id !== razorpay_order_id ||
+            Number(rzOrder.amount) !== expectedAmount ||
+            (rzOrder.currency || 'INR') !== (plan.pricing?.currency || 'INR') ||
+            String(rzOrder.notes?.adminId ?? '') !== String(admin._id) ||
+            String(rzOrder.notes?.planId ?? '') !== String(plan._id) ||
+            String(rzOrder.notes?.billingCycle ?? '') !== billingCycle
+        ) {
+            throw new HttpError(400, 'This payment does not match the selected plan.')
+        }
+
+        // Each payment can activate a plan only once (unique index on paymentId).
+        try {
+            await SubscriptionPayment.create({
+                paymentId: razorpay_payment_id,
+                orderId: razorpay_order_id,
+                adminId: admin._id,
+                planId: plan._id,
+                billingCycle,
+                amount: expectedAmount,
+                currency: rzOrder.currency || 'INR',
+            })
+        } catch (error) {
+            if (error?.code === 11000) {
+                throw new HttpError(400, 'This payment has already been used.')
+            }
+            throw error
         }
     }
 

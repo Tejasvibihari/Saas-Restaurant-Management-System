@@ -15,6 +15,8 @@ import {
     getBranchStaff,
     updateBranchDetails,
     updateBranchManager,
+    resetBranchManagerPin,
+    resetBranchStaffPin,
     updateBranchStaff,
 } from './adminStaff.controller.js'
 
@@ -23,6 +25,7 @@ const router = express.Router()
 // Branch creation, deletion, and manager assignment are Owner-only
 router.post('/branches', requireAdmin, createBranch)
 router.patch('/branches/:branchId/manager', requireAdmin, updateBranchManager)
+router.post('/branches/:branchId/manager/reset-pin', requireAdmin, resetBranchManagerPin)
 router.delete('/branches/:branchId', requireAdmin, deleteBranch)
 
 router.use(requireSession)
@@ -43,6 +46,7 @@ router.post(
 )
 router.post('/bulk-delete', requirePermission('staff.manage'), bulkDeleteBranchStaff)
 router.patch('/:staffId', requirePermission('staff.manage'), updateBranchStaff)
+router.post('/:staffId/reset-pin', requirePermission('staff.manage'), resetBranchStaffPin)
 router.delete('/:staffId', requirePermission('staff.manage'), deleteBranchStaff)
 
 export default router

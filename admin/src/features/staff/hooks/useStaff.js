@@ -15,6 +15,13 @@ export default function useStaff() {
   const [staffLoading, setStaffLoading] = useState(false);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
+  // A PIN the server generated ({ name, phone, pin }). Shown to the owner once, then cleared.
+  const [issuedPin, setIssuedPin] = useState(null);
+  const noteIssuedPin = (data, person) => {
+    if (data?.generatedPin) {
+      setIssuedPin({ name: person?.name ?? "", phone: person?.phone ?? "", pin: data.generatedPin });
+    }
+  };
 
   const loadStaffForBranch = useCallback(async (branchId) => {
     if (!branchId) {
@@ -79,6 +86,7 @@ export default function useStaff() {
   const createBranch = useCallback(
     async (payload) => {
       const data = await apiClient.post("/api/v1/admin/staff/branches", payload);
+      noteIssuedPin(data, payload?.manager);
       if (data?.branch) {
         setBranches((prev) => [...prev, data.branch]);
         setSelectedBranchId(data.branch._id);
@@ -107,6 +115,7 @@ export default function useStaff() {
       `/api/v1/admin/staff/branches/${branchId}/manager`,
       payload,
     );
+    noteIssuedPin(data, payload?.manager);
     if (data?.branch) {
       setBranches((prev) =>
         prev.map((b) => (String(b._id) === String(branchId) ? data.branch : b)),
@@ -134,6 +143,7 @@ export default function useStaff() {
         `/api/v1/admin/staff/branches/${selectedBranchId}/staff`,
         payload,
       );
+      noteIssuedPin(data, data?.staff ?? payload);
       if (data?.staff) {
         setStaff((prev) => [data.staff, ...prev]);
         setBranches((prev) =>
@@ -201,6 +211,24 @@ export default function useStaff() {
     [selectedBranchId],
   );
 
+  const resetStaffPin = useCallback(async (member) => {
+    setBusyId(member.id);
+    try {
+      const data = await apiClient.post(`/api/v1/admin/staff/${member.id}/reset-pin`, {});
+      noteIssuedPin(data, member);
+    } finally {
+      setBusyId(null);
+    }
+  }, []);
+
+  const resetManagerPin = useCallback(async (branch) => {
+    const data = await apiClient.post(
+      `/api/v1/admin/staff/branches/${branch._id}/manager/reset-pin`,
+      {},
+    );
+    noteIssuedPin(data, data?.manager ?? branch.manager);
+  }, []);
+
   const activeBranch =
     branches.find((b) => String(b._id) === String(selectedBranchId)) ?? null;
 
@@ -224,5 +252,9 @@ export default function useStaff() {
     updateStaff,
     deleteStaff,
     bulkDeleteStaff,
+    resetStaffPin,
+    resetManagerPin,
+    issuedPin,
+    clearIssuedPin: () => setIssuedPin(null),
   };
 }

@@ -107,6 +107,10 @@ export function toDraft(settings) {
     draft[section][field] = toLocalInput(draft[section][field]);
   }
   if (draft.onboarding.defaultPlanId == null) draft.onboarding.defaultPlanId = "";
+  // The server never sends the SMTP password, only passSet (BUG-014). The field starts empty
+  // ("keep the saved one"); clearPass is a form-only switch that is sent as pass: null.
+  draft.notifications ??= {};
+  draft.notifications.smtp = { ...(draft.notifications.smtp ?? {}), pass: "", clearPass: false };
   return draft;
 }
 
@@ -125,6 +129,9 @@ export function diffDraft(baseline, draft) {
   return [...paths].filter((p) => normalize(a[p]) !== normalize(b[p]));
 }
 
+const SMTP_CLEAR_PASS = "notifications.smtp.clearPass";
+const SMTP_PASS_SET = "notifications.smtp.passSet";
+
 /** Convert one draft value into what the API stores. */
 function toServerValue(path, value) {
   if (DATE_PATHS.has(path)) return fromLocalInput(value);
@@ -137,7 +144,12 @@ function toServerValue(path, value) {
 export function buildPatch(draft, paths) {
   let patch = {};
   for (const path of paths) {
+    if (path === SMTP_CLEAR_PASS || path === SMTP_PASS_SET) continue;
     patch = setIn(patch, path, toServerValue(path, getIn(draft, path)));
+  }
+  // "Remove saved password" wins over a typed one.
+  if (getIn(draft, SMTP_CLEAR_PASS) === true) {
+    patch = setIn(patch, "notifications.smtp.pass", null);
   }
   return patch;
 }

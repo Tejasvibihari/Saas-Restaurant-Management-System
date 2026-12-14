@@ -476,7 +476,7 @@ export default function LoginPage() {
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
-                placeholder="801109"
+                placeholder="••••••"
                 value={pin}
                 onChange={(e) =>
                   setPin(e.target.value.replace(/\D/g, "").slice(0, 6))

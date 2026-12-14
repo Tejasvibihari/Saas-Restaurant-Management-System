@@ -93,12 +93,55 @@ export async function listBranchCustomers(
     )
 }
 
+/* ---- Order / payment state machine (BUG-009) ---------------------------------------------
+   Kitchen flow: placed → preparing → ready → served → completed (forward, steps may be skipped).
+   Owner / manager may move ONE step back to undo a mis-click. completed and cancelled are final.
+   Cancelling a paid (or verification-pending) order, and anything that marks a bill paid,
+   needs a payment collector (owner, manager, billing.collect). */
+const ORDER_FLOW = ['placed', 'preparing', 'ready', 'served', 'completed']
+const FINAL_STATUSES = new Set(['completed', 'cancelled'])
+const toSerialized = (order) => ({
+    ...order.toObject(),
+    id: String(order._id),
+    branchId: String(order.branchId),
+    tableId: String(order.tableId),
+})
+
+/** Throws HttpError when `order` may not move to `nextStatus`. Returns false for a no-op (same status). */
+export function assertStatusTransition(order, nextStatus, { canStepBack = false, canCollectPayment = false, markPaid = false } = {}) {
+    const current = order.status
+    if (markPaid && (nextStatus === 'cancelled' || current === 'cancelled')) {
+        throw new HttpError(400, 'A cancelled order cannot be marked as paid.')
+    }
+    if (nextStatus === current) return false
+    if (FINAL_STATUSES.has(current)) {
+        throw new HttpError(400, `This order is already ${current} and can no longer change status.`)
+    }
+    if (nextStatus === 'cancelled') {
+        if (['paid', 'verification_pending'].includes(order.paymentStatus) && !canCollectPayment) {
+            throw new HttpError(403, 'This order has a payment. Only a cashier or manager can cancel it.')
+        }
+        return true
+    }
+    const from = ORDER_FLOW.indexOf(current)
+    const to = ORDER_FLOW.indexOf(nextStatus)
+    if (to > from) return true
+    if (to === from - 1 && nextStatus !== 'completed') {
+        if (!canStepBack) {
+            throw new HttpError(403, 'Only the owner or a branch manager can move an order back a step.')
+        }
+        return true
+    }
+    throw new HttpError(400, `An order cannot move from ${current} back to ${nextStatus}.`)
+}
+
 export async function updateOrderStatus(
     adminId,
     orderId,
     body = {},
     actorBranchId = null,
     actorName = 'Staff',
+    { canCollectPayment = false, canStepBack = false } = {},
 ) {
     assertObjectId(orderId, 'orderId')
     const nextStatus = body.status
@@ -113,11 +156,28 @@ export async function updateOrderStatus(
     })
     if (!order) throw new HttpError(404, 'Order not found.')
 
+    // Marking a bill paid (explicitly, or by closing an unpaid pay-at-desk order) needs billing.collect.
+    if (!canCollectPayment) {
+        if (body.markPaid === true) {
+            throw new HttpError(403, 'Only staff who can collect payments can mark an order as paid.')
+        }
+        if (nextStatus === 'completed' && order.paymentMode === 'pay_at_desk' && order.paymentStatus !== 'paid') {
+            throw new HttpError(403, 'This bill is unpaid. A cashier or manager must collect the payment before the order is completed.')
+        }
+    }
+
+    const markPaid = body.markPaid === true
+    const changes = assertStatusTransition(order, nextStatus, { canStepBack, canCollectPayment, markPaid })
+    // Same status and nothing to pay: nothing to do (no repeat notifications or inventory moves).
+    if (!changes && !(markPaid && order.paymentStatus !== 'paid')) {
+        return toSerialized(order)
+    }
+
     order.status = nextStatus
 
     const branch = await Branch.findById(order.branchId).lean()
 
-    if (body.markPaid === true) {
+    if (markPaid && order.paymentStatus !== 'paid') {
         order.paymentStatus = 'paid'
         order.paidAt = new Date()
         order.confirmedByName = actorName
@@ -170,6 +230,20 @@ export async function verifyOrderPayment(
         ...(actorBranchId ? { branchId: actorBranchId } : {}),
     })
     if (!order) throw new HttpError(404, 'Order not found.')
+    if (!['confirm', 'reject'].includes(action)) {
+        throw new HttpError(400, 'Action must be "confirm" or "reject".')
+    }
+    // BUG-009: a cancelled order is never revived as paid; a payment is confirmed once; only a
+    // submitted payment can be rejected.
+    if (order.status === 'cancelled') {
+        throw new HttpError(400, 'This order was cancelled; its payment cannot be confirmed or rejected.')
+    }
+    if (action === 'confirm' && order.paymentStatus === 'paid') {
+        throw new HttpError(400, 'This order is already paid.')
+    }
+    if (action === 'reject' && order.paymentStatus !== 'verification_pending') {
+        throw new HttpError(400, 'There is no submitted payment to reject.')
+    }
 
     const branch = await Branch.findById(order.branchId).lean()
 

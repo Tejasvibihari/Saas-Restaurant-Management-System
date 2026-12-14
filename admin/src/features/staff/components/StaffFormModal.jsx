@@ -29,7 +29,7 @@ export default function StaffFormModal({
   const [name, setName] = useState(initial?.name ?? "");
   const [email, setEmail] = useState(initial?.email ?? "");
   const [phone, setPhone] = useState(initial?.phone ?? "");
-  const [pin, setPin] = useState(isEdit ? "" : "801109");
+  const [pin, setPin] = useState("");
   const [role, setRole] = useState(initialRole);
   const [employmentType, setEmploymentType] = useState(
     initial?.employmentType ?? "full_time",
@@ -86,7 +86,7 @@ export default function StaffFormModal({
             name: name.trim(),
             email: email.trim(),
             phone: phone.trim(),
-            pin: pin.trim() || "801109",
+            pin: pin.trim() || undefined,
             role,
             employmentType,
             permissions,
@@ -197,7 +197,7 @@ export default function StaffFormModal({
               inputMode="numeric"
               maxLength={6}
               value={pin}
-              placeholder={isEdit ? "Leave blank to keep current PIN" : "801109"}
+              placeholder={isEdit ? "Leave blank to keep current PIN" : "Leave blank to generate a random PIN"}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
               className={cx(inputBase, inputState(false), "h-11 px-3.5 font-mono")}
             />

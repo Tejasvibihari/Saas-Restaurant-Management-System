@@ -43,10 +43,19 @@ export default function OrdersPage() {
     (Array.isArray(user?.permissions) &&
       (user.permissions.includes("*") || user.permissions.includes("billing.collect")));
 
+  // Owner, manager, or staff with billing.collect: the only users the server lets mark a bill paid.
+  const canCollectPayment =
+    user?.userType === "admin" ||
+    user?.userType === "branch_manager" ||
+    (!user?.userType && user?.role === "admin") ||
+    (Array.isArray(user?.permissions) &&
+      (user.permissions.includes("*") || user.permissions.includes("billing.collect")));
+
   const [statusFilter, setStatusFilter] = useState("active");
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [previewScreenshot, setPreviewScreenshot] = useState(null);
   const [invoiceOrder, setInvoiceOrder] = useState(null);
@@ -103,11 +112,13 @@ export default function OrdersPage() {
   }, [loadOrders]);
 
   const handleStatusChange = async (order, nextStatus) => {
+    setActionError("");
     setBusyId(order.id);
     try {
       const data = await apiClient.patch(`/api/v1/admin/orders/${order.id}/status`, {
         status: nextStatus,
-        markPaid: nextStatus === "completed" && order.paymentMode === "pay_at_desk",
+        markPaid:
+          canCollectPayment && nextStatus === "completed" && order.paymentMode === "pay_at_desk",
       });
       if (data?.order) {
         setOrders((prev) =>
@@ -115,6 +126,8 @@ export default function OrdersPage() {
         );
       }
       loadOrders();
+    } catch (err) {
+      setActionError(err?.message || "Couldn't update the order.");
     } finally {
       setBusyId(null);
     }
@@ -142,7 +155,10 @@ export default function OrdersPage() {
     confirm({
       tone: "danger",
       title: `Cancel ${order.orderNumber}?`,
-      message: "This will notify staff and close the customer's table session.",
+      message:
+        order.paymentStatus === "paid" || order.paymentStatus === "verification_pending"
+          ? "A payment has been made for this order. Cancelling cannot be undone, and any refund must be handled separately. Staff are notified and the table session closes."
+          : "Cancelling cannot be undone. Staff are notified and the customer's table session closes.",
       confirmLabel: "Cancel Order",
       onConfirm: () => handleStatusChange(order, "cancelled"),
     });
@@ -236,6 +252,18 @@ export default function OrdersPage() {
           </button>
         ))}
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error"
+        >
+          <span>{actionError}</span>
+          <button type="button" className="text-xs font-semibold" onClick={() => setActionError("")}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <DashboardCard className="flex items-center justify-center py-16">
@@ -424,15 +452,23 @@ export default function OrdersPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   {!order.sessionClosed && (
                     <div className="flex flex-wrap items-center gap-2">
-                      {nextAction && (
-                        <Button
-                          size="sm"
-                          loading={busyId === order.id}
-                          onClick={() => handleStatusChange(order, nextAction.next)}
-                        >
-                          {nextAction.label}
-                        </Button>
-                      )}
+                      {nextAction &&
+                        (nextAction.next === "completed" &&
+                        order.paymentMode === "pay_at_desk" &&
+                        order.paymentStatus !== "paid" &&
+                        !canCollectPayment ? (
+                          <span className="text-xs text-secondary">
+                            Unpaid: a cashier or manager collects payment and closes this order.
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            loading={busyId === order.id}
+                            onClick={() => handleStatusChange(order, nextAction.next)}
+                          >
+                            {nextAction.label}
+                          </Button>
+                        ))}
                       {canApplyDiscount &&
                         order.status !== "cancelled" &&
                         order.status !== "completed" && (
