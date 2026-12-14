@@ -20,6 +20,14 @@ export async function seed(serverDir) {
     })
     const plan = await f.createPlan({ name: 'Starter', slug: 'starter', priceMonthly: 0 })
     const feature = await f.createFeature({ key: 'kitchen_display', name: 'Kitchen display' })
+    // Paid plan for the onboarding payment test (Razorpay is faked by support/server.mjs).
+    const proPlan = await f.createPlan({
+        name: 'Pro',
+        slug: 'pro',
+        description: 'Everything in Starter plus the kitchen display.',
+        pricing: { monthly: 499, yearly: 4990, currency: 'INR' },
+        features: [{ feature: feature._id, enabled: true }],
+    })
 
     // Main restaurant: owner, geo-fenced branch, menu, dine-in + takeaway QR, staff, coupon, inventory.
     const main = await f.createRestaurant({
@@ -74,6 +82,7 @@ export async function seed(serverDir) {
         geo: GEO,
         superAdmin: { id: id(superAdmin), email: 'super@e2e.test' },
         plan: { id: id(plan), name: 'Starter' },
+        proPlan: { id: id(proPlan), name: 'Pro', monthly: 499 },
         feature: { id: id(feature), key: feature.key },
         main: {
             adminId: id(main.admin),
@@ -90,6 +99,6 @@ export async function seed(serverDir) {
             coupon: { id: id(coupon), code: 'WELCOME10' },
             inventory: { id: id(rice), name: 'Basmati Rice' },
         },
-        other: { adminId: id(other.admin), email: 'other@e2e.test', restaurantName: 'Dosa Hut' },
+        other: { adminId: id(other.admin), branchId: id(other.branch), email: 'other@e2e.test', restaurantName: 'Dosa Hut' },
     }
 }

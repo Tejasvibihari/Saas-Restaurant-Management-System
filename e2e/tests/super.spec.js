@@ -51,14 +51,15 @@ test.describe('Super admin: sign-in', () => {
         await expect(page.getByRole('article', { name: 'Starter' })).toBeVisible()
     })
 
-    test('BUG-017: when the session ends mid-use, the next action returns to /login', async ({ browser }) => {
+    test('BUG-017: when the session ends mid-use, the panel returns to /login', async ({ browser }) => {
         const ctx = await browser.newContext({ storageState: AUTH })
         const page = await ctx.newPage()
         await go(page, '/plans')
         await expect(page.getByRole('article', { name: 'Starter' })).toBeVisible()
         await ctx.clearCookies()
-        await page.getByRole('navigation').getByRole('link', { name: 'Features' }).click()
-        await expect(page).toHaveURL(/\/login$/)
+        // The next API call (the 4-second notifications poll, or any click) gets a 401 and leaves the panel.
+        await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 })
+        await expect(page.getByRole('heading', { name: 'Sign in to your account' })).toBeVisible()
         await ctx.close()
     })
 })

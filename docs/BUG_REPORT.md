@@ -341,7 +341,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Tests:**
   - `server/tests/api/superAuth.test.js`, "GET /super-admin/auth/me": 401 with no session, a bad token, or a deleted admin; 200 with no secrets in the response.
   - `e2e/tests/super.spec.js`, "BUG-017: a signed-out visitor is sent to /login, then back to the page they asked for".
-  - `e2e/tests/super.spec.js`, "BUG-017: when the session ends mid-use, the next action returns to /login".
+  - `e2e/tests/super.spec.js`, "BUG-017: when the session ends mid-use, the panel returns to /login".
 
 ## BUG-018: Customer coupon is shown but never charged — ✅ FIXED (branch `fix-security`)
 - **Where:** `customer/src/features/menu/hooks/useBranchMenu.js:169-185`. `CartModal.jsx:119` passes `couponCode` to `onPlaceOrder`, but `placeOrder({ items, customerName, customerPhone, customerNote })` drops it and never puts it in the `POST /api/v1/public/orders` body.

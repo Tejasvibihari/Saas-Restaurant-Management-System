@@ -8,14 +8,17 @@ export const URLS = {
     landing: 'http://localhost:3100',
 }
 
+/** Control API of support/server.mjs (test-only; not part of the app). */
+export const CONTROL = 'http://127.0.0.1:3020'
+
 let seedCache
 export async function getSeed() {
-    seedCache ??= await (await fetch('http://127.0.0.1:3020/seed')).json()
+    seedCache ??= await (await fetch(`${CONTROL}/seed`)).json()
     return seedCache
 }
 
 export async function getOutbox() {
-    return (await fetch('http://127.0.0.1:3020/outbox')).json()
+    return (await fetch(`${CONTROL}/outbox`)).json()
 }
 
 /** `seed` fixture: the fixed E2E data. `consoleErrors`: page errors collected during the test. */

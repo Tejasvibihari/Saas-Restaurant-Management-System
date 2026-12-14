@@ -5,11 +5,13 @@
  * - The database is mongodb-memory-server on 127.0.0.1 (asserted below). The database in server/.env is never used:
  *   every variable the app reads is set here first, and dotenv never overrides a variable that is already set.
  * - No real email is sent: nodemailer is replaced by an in-memory outbox.
- * - Outbound HTTP from the server is blocked (only localhost is allowed).
+ * - Outbound HTTP from the server is blocked (only localhost is allowed). The one exception is a fake Razorpay API
+ *   (api.razorpay.com is answered in-process with test keys; nothing leaves the machine).
  * - Uploaded files go to server/uploads/admin/<adminId>/ as usual; POST /cleanup deletes the folders of every
  *   restaurant in this database (fresh ids, so they can't belong to real data). globalTeardown calls it.
  *
- * Control API on :3020 (used by the specs, never exposed by the app): GET /seed, GET /outbox, POST /cleanup.
+ * Control API on :3020 (used by the specs, never exposed by the app): GET /seed, GET /outbox, POST /cleanup,
+ * POST /razorpay/pay { orderId, forge? } (plays the customer paying in Razorpay Checkout), GET /razorpay/orders.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -63,7 +65,7 @@ Object.assign(process.env, {
     GOOGLE_MOBILE_REDIRECT_URI: `http://localhost:${API_PORT}/api/auth/google/callback`,
     ADMIN_CLIENT_URL: 'http://localhost:5184',
     RAZORPAY_KEY_ID: 'rzp_test_e2e',
-    RAZORPAY_KEY_SECRET: 'rzp_test_e2e_secret',
+    RAZORPAY_KEY_SECRET: crypto.randomBytes(16).toString('hex'),
     RAZORPAY_PAYEE_NAME: 'E2E Payee',
     FOOD_IMAGES_DIR: '',
     SMTP_HOST: 'smtp.e2e.invalid',
@@ -75,11 +77,58 @@ Object.assign(process.env, {
     SMTP_FROM_NAME: 'E2E Mailer',
 })
 
+// ---- fake Razorpay API (orders only: what the onboarding service calls) ----
+const rzOrders = new Map()
+const rzAuth = `Basic ${Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64')}`
+function fakeRazorpay(url, init = {}) {
+    const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    const headers = new Headers(init.headers)
+    if (headers.get('authorization') !== rzAuth) {
+        return json(401, { error: { code: 'BAD_REQUEST_ERROR', description: 'Authentication failed' } })
+    }
+    const method = (init.method ?? 'GET').toUpperCase()
+    if (method === 'POST' && url.pathname === '/v1/orders') {
+        const body = JSON.parse(init.body)
+        const order = {
+            id: `order_E2E${crypto.randomBytes(6).toString('hex')}`,
+            entity: 'order',
+            amount: body.amount,
+            amount_paid: 0,
+            currency: body.currency ?? 'INR',
+            receipt: body.receipt,
+            notes: body.notes ?? {},
+            status: 'created',
+            created_at: Math.floor(Date.now() / 1000),
+        }
+        rzOrders.set(order.id, order)
+        return json(200, order)
+    }
+    const match = url.pathname.match(/^\/v1\/orders\/([^/]+)$/)
+    if (method === 'GET' && match) {
+        const order = rzOrders.get(decodeURIComponent(match[1]))
+        return order ? json(200, order) : json(400, { error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' } })
+    }
+    return json(404, { error: { code: 'BAD_REQUEST_ERROR', description: 'E2E fake Razorpay: unsupported call' } })
+}
+
+/** What Razorpay Checkout hands the browser after a payment: ids + HMAC signature (forge = wrong signature). */
+function payRazorpayOrder(orderId, forge = false) {
+    const order = rzOrders.get(orderId)
+    if (!order) return null
+    const paymentId = `pay_E2E${crypto.randomBytes(6).toString('hex')}`
+    const signature = forge
+        ? crypto.randomBytes(32).toString('hex')
+        : crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(`${orderId}|${paymentId}`).digest('hex')
+    if (!forge) Object.assign(order, { status: 'paid', amount_paid: order.amount })
+    return { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature }
+}
+
 // ---- no outbound HTTP from the server ----
 const realFetch = globalThis.fetch
 globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url)
     if (['localhost', '127.0.0.1'].includes(url.hostname)) return realFetch(input, init)
+    if (url.protocol === 'https:' && url.hostname === 'api.razorpay.com') return fakeRazorpay(url, init)
     throw new Error(`E2E: outbound request blocked: ${url.origin}`)
 }
 
@@ -136,6 +185,14 @@ http.createServer(async (req, res) => {
         if (req.method === 'GET' && req.url === '/outbox') return send(200, outbox)
         if (req.method === 'POST' && req.url === '/cleanup') return send(200, { removed: await cleanupUploads() })
         if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true })
+        if (req.method === 'GET' && req.url === '/razorpay/orders') return send(200, [...rzOrders.values()])
+        if (req.method === 'POST' && req.url === '/razorpay/pay') {
+            let raw = ''
+            for await (const chunk of req) raw += chunk
+            const { orderId, forge } = JSON.parse(raw || '{}')
+            const payment = payRazorpayOrder(orderId, Boolean(forge))
+            return payment ? send(200, payment) : send(404, { message: 'unknown order' })
+        }
         return send(404, { message: 'not found' })
     } catch (error) {
         return send(500, { message: error.message })
