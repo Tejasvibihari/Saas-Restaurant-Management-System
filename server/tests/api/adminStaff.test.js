@@ -54,17 +54,37 @@ describe('POST /admin/staff/branches (owner only)', () => {
         expect(await MenuItem.countDocuments({ adminId: admin._id, branchId: res.body.branch._id })).toBeGreaterThanOrEqual(1)
     })
 
-    // BUG-006: "Create tables now" in the Add Branch form always fails, because table creation
-    // requires a geo-fence and a branch that is being created cannot have one yet.
-    it.fails('BUG-006: a branch can be created together with its tables', async () => {
-        const { token } = await createRestaurant()
+    // BUG-006 (FIXED): tables need a geo-fence, which a new branch cannot have yet. The Add Branch form no
+    // longer offers "Create tables now"; the server refuses it up front, creating nothing.
+    it('BUG-006: asking for tables while creating a branch is refused up front; nothing is created', async () => {
+        const { token, admin } = await createRestaurant()
         const res = await asUser(token).post(`${ST}/branches`).send({
             name: 'With tables',
             contactNumber: '9000011113',
             manager: newManager('9811100009'),
             tables: { enabled: true, count: 3, prefix: 'T', startNumber: 1, createTakeaway: true },
         })
+        expect(res.status).toBe(400)
+        expect(res.body.message).toMatch(/geo-fence/)
+        expect(await Branch.exists({ adminId: admin._id, name: 'With tables' })).toBeFalsy()
+        expect(await BranchManager.exists({ phone: '9811100009' })).toBeFalsy()
+        expect(await Table.countDocuments({ adminId: admin._id })).toBe(0)
+    })
+
+    it('BUG-006: the same branch is created without tables, then tables work once the geo-fence is set', async () => {
+        const { token, admin } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send({
+            name: 'Later tables',
+            contactNumber: '9000011114',
+            manager: newManager('9811100019'),
+            tables: { enabled: false },
+        })
         expect(res.status).toBe(201)
+        const branchId = res.body.branch._id
+        await Branch.updateOne({ _id: branchId }, { geofence: { latitude: 28.61, longitude: 77.21, radiusMeters: 100 } })
+        const tables = await asUser(token).post('/admin/tables/bulk-create').send({ branchId, prefix: 'T', startNumber: 1, count: 2 })
+        expect(tables.status).toBe(201)
+        expect(await Table.countDocuments({ adminId: admin._id, branchId })).toBe(2)
     })
 
     // BUG-004 (FIXED): no shared default PIN. A manager created without a PIN gets a random one,

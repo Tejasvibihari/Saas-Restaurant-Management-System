@@ -128,6 +128,15 @@ export async function createBranch(admin, body = {}) {
         throw new HttpError(400, 'Branch contact number is required.')
     }
 
+    // BUG-006: tables need the branch geo-fence (dine-in ordering is only allowed inside it), and a branch
+    // that is being created has none yet. Refuse up front instead of creating and rolling back.
+    if (body.tables?.enabled) {
+        throw new HttpError(
+            400,
+            'Create the branch first, then set its geo-fence in Tables & QR before adding tables.',
+        )
+    }
+
     const existingCount = await Branch.countDocuments({ adminId })
     const maxBranches = admin.getFeatureLimit?.('max_branches')
     if (typeof maxBranches === 'number' && maxBranches > 0 && existingCount >= maxBranches) {

@@ -9,7 +9,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-003 ✅ FIXED | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
 | BUG-005 ✅ FIXED | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
-| BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
+| BUG-006 ✅ FIXED | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
 | BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
 | BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
 | BUG-009 ✅ FIXED | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
@@ -120,12 +120,18 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - `tests/api/adminOnboarding.test.js`: the manager step refuses a staff number.
   - `tests/api/duplicatePhones.test.js`: the report groups across restaurants, ignores revoked managers and changes nothing.
 
-## BUG-006: "Create tables now" on Add Branch always fails
+## BUG-006: "Create tables now" on Add Branch always fails — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:216-235` calls `bulkCreateTables`, which runs `assertBranchGeofenceConfigured` (`adminTables.service.js:84-99`). A branch that is still being created has no geo-fence, so this always throws 400, and the new branch and manager are rolled back.
 - **Steps:** Admin → Branches & Staff → Add Branch → tick "Create tables now" → Save.
 - **Expected:** branch created with tables (or the option hidden until a geo-fence is set).
 - **Actual:** `400 Please set up the branch geo-fence … before creating tables.`, and no branch is created.
-- **Test:** `tests/api/adminStaff.test.js` (BUG-006).
+- **What the geo-fence protects:** customer dine-in ordering. `POST /public/orders` refuses a dine-in order with 403 unless the branch has a geo-fence and the customer's GPS position is inside its radius (`publicOrders.routes.js`); the public menu reports `geofenceEnabled` to the customer app. Takeaway orders don't need it, but `createTable` requires it for every table, including the takeaway QR. So the check stays.
+- **Fix:**
+  - **Admin UI:** the Add Branch form (`BranchFormModal.jsx`) no longer offers "Create tables now" or the takeaway QR, because a branch being created can never have a geo-fence yet. In their place, a short note says: create the branch, set its geo-fence in **Tables & QR**, then add tables.
+  - **Server:** `createBranch` refuses `tables.enabled` with 400 before creating anything ("set its geo-fence in Tables & QR before adding tables"), instead of creating the branch and manager and rolling them back.
+- **Tests:** `tests/api/adminStaff.test.js`:
+  - The BUG-006 test is now `it`: asking for tables gets 400, and no branch, manager or table is created.
+  - The same branch is created without tables; once its geo-fence is set, `POST /admin/tables/bulk-create` works.
 
 ## BUG-007: AI theme "no answers" check is dead code
 - **Where:** `server/src/modules/admin/tables/adminTables.service.js:770-785`. `combinedContext` always contains the line `Theme Brightness Mode: …`, so `if (!combinedContext)` is never true.
