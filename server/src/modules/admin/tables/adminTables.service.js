@@ -421,8 +421,8 @@ export async function updateBranchSplash(adminId, branchId, body = {}, actorBran
     await branch.save()
 
     await Promise.all([
-        logoRes.toDelete ? deleteLocalUpload(logoRes.toDelete) : Promise.resolve(),
-        extraRes.toDelete ? deleteLocalUpload(extraRes.toDelete) : Promise.resolve(),
+        logoRes.toDelete ? deleteLocalUpload(logoRes.toDelete, adminId) : Promise.resolve(),
+        extraRes.toDelete ? deleteLocalUpload(extraRes.toDelete, adminId) : Promise.resolve(),
     ])
 
     return branch.toObject()
@@ -526,7 +526,7 @@ export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBr
         branch.qrPrintDesign = null
         branch.markModified('qrPrintDesign')
         await branch.save()
-        await Promise.all([...collectDesignUploads(previous)].map((u) => deleteLocalUpload(u)))
+        await Promise.all([...collectDesignUploads(previous)].map((u) => deleteLocalUpload(u, adminId)))
         return branch.toObject()
     }
 
@@ -586,7 +586,7 @@ export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBr
     // Remove uploads that are no longer referenced by the design.
     const stillUsed = collectDesignUploads(design)
     const orphaned = [...collectDesignUploads(previous)].filter((u) => !stillUsed.has(u))
-    await Promise.all(orphaned.map((u) => deleteLocalUpload(u)))
+    await Promise.all(orphaned.map((u) => deleteLocalUpload(u, adminId)))
 
     return branch.toObject()
 }

@@ -120,7 +120,7 @@ export async function deleteAdminAccount(adminId, { confirmText } = {}) {
     let filesDeleted = 0
     for (const publicPath of uploads) {
         try {
-            await deleteLocalUpload(publicPath)
+            await deleteLocalUpload(publicPath, admin._id)
             filesDeleted += 1
         } catch {
             // Missing files are fine; keep going.

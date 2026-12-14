@@ -190,7 +190,7 @@ export async function updateAdminSettings(adminId, body) {
     )
 
     if (filesToDelete.length > 0) {
-        await Promise.all(filesToDelete.map((filePath) => deleteLocalUpload(filePath)))
+        await Promise.all(filesToDelete.map((filePath) => deleteLocalUpload(filePath, adminId)))
     }
 
     return updated

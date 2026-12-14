@@ -143,8 +143,8 @@ describe('PATCH /admin/settings (owner only)', () => {
         expect(b.body.settings.operations.defaultTaxRate).toBe(0)
     })
 
-    // BUG-003: an owner can point a logo at another tenant's upload; changing it later deletes that file.
-    it.fails('BUG-003: an owner cannot delete another restaurant\'s uploaded file through logo replacement', async () => {
+    // BUG-003 (FIXED): pointing a logo at another tenant's upload and clearing it no longer deletes their file.
+    it('BUG-003: an owner cannot delete another restaurant\'s uploaded file through logo replacement', async () => {
         const A = await createRestaurant()
         const B = await createRestaurant()
         const bLogo = (await asUser(B.token).patch(S).send({ appearance: { logoUrl: PNG_DATA_URL } })).body.settings.appearance.logoUrl
@@ -154,6 +154,14 @@ describe('PATCH /admin/settings (owner only)', () => {
         await asUser(A.token).patch(S).send({ appearance: { logoUrl: '' } })
 
         expect(fs.existsSync(uploadPath(bLogo))).toBe(true)
+    })
+
+    it('BUG-003: replacing your own logo still deletes your old file', async () => {
+        const { token } = await createRestaurant()
+        const first = (await asUser(token).patch(S).send({ appearance: { logoUrl: PNG_DATA_URL } })).body.settings.appearance.logoUrl
+        expect(fs.existsSync(uploadPath(first))).toBe(true)
+        await asUser(token).patch(S).send({ appearance: { logoUrl: PNG_DATA_URL } })
+        expect(fs.existsSync(uploadPath(first))).toBe(false)
     })
 })
 

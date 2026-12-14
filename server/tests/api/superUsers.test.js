@@ -192,9 +192,8 @@ describe('DELETE /super-admin/users/:id', () => {
         expect(again.status).toBeLessThan(300)
     })
 
-    // BUG-003 (same root cause): account deletion removes every /uploads path referenced anywhere in the
-    // account, including paths that point into another restaurant's folder.
-    it.fails('BUG-003: deleting restaurant A never deletes restaurant B\'s files', async () => {
+    // BUG-003 (FIXED): account deletion only removes files inside the deleted account's own folder.
+    it('BUG-003: deleting restaurant A never deletes restaurant B\'s files', async () => {
         const { token } = await createSuperAdmin()
         const A = await createRestaurant()
         const B = await createRestaurant()

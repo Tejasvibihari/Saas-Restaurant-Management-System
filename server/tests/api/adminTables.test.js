@@ -256,7 +256,8 @@ describe('splash screen and QR design uploads', () => {
         expect(onDisk(second.body.branch.splashScreen.logoUrl)).toBe(false)
     })
 
-    it.fails('BUG-003 (splash): an owner cannot delete another restaurant\'s file through the splash logo', async () => {
+    // BUG-003 (FIXED)
+    it('BUG-003 (splash): an owner cannot delete another restaurant\'s file through the splash logo', async () => {
         const A = await createRestaurant()
         const B = await createRestaurant()
         const bLogo = (await asUser(B.token).patch(`${T}/branches/${B.branch._id}/splash`).send({ logoUrl: PNG_DATA_URL })).body.branch.splashScreen.logoUrl
@@ -285,6 +286,18 @@ describe('splash screen and QR design uploads', () => {
         const reset = await asUser(token).patch(url).send({ design: null })
         expect(reset.body.branch.qrPrintDesign).toBeNull()
         expect(onDisk(d.logoUrl)).toBe(false)
+    })
+
+    it('BUG-003 (qr-design): another restaurant\'s image used in a QR design is not deleted on reset or replace', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const bDesign = (await asUser(B.token).patch(`${T}/branches/${B.branch._id}/qr-design`).send({ design: { logoUrl: PNG_DATA_URL, elements: [] } })).body.branch.qrPrintDesign
+        const aUrl = `${T}/branches/${A.branch._id}/qr-design`
+        await asUser(A.token).patch(aUrl).send({ design: { logoUrl: bDesign.logoUrl, elements: [{ type: 'image', src: bDesign.logoUrl }] } })
+        await asUser(A.token).patch(aUrl).send({ design: { logoUrl: '', elements: [] } }) // replace: orphan cleanup
+        await asUser(A.token).patch(aUrl).send({ design: { logoUrl: bDesign.logoUrl, elements: [] } })
+        await asUser(A.token).patch(aUrl).send({ design: null }) // reset
+        expect(onDisk(bDesign.logoUrl)).toBe(true)
     })
 })
 

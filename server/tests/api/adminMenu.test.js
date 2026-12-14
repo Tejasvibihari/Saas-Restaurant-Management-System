@@ -166,6 +166,22 @@ describe('items', () => {
         expect(onDisk(upd.body.item.imageUrl)).toBe(false)
     })
 
+    it('BUG-003: replacing, deleting or bulk-deleting an item that points at another tenant\'s image keeps their file', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const bImg = (await asUser(B.token).post(`${M}/items`).send({ name: 'B pic', price: 5, imageUrl: PNG_DATA_URL })).body.item.imageUrl
+        expect(onDisk(bImg)).toBe(true)
+
+        const one = (await asUser(A.token).post(`${M}/items`).send({ name: 'A1', price: 5, imageUrl: bImg })).body.item
+        await asUser(A.token).patch(`${M}/items/${one.id}`).send({ imageUrl: '' })
+        const two = (await asUser(A.token).post(`${M}/items`).send({ name: 'A2', price: 5, imageUrl: bImg })).body.item
+        await asUser(A.token).delete(`${M}/items/${two.id}`)
+        const three = (await asUser(A.token).post(`${M}/items`).send({ name: 'A3', price: 5, imageUrl: bImg })).body.item
+        await asUser(A.token).post(`${M}/items/bulk-delete`).send({ itemIds: [three.id] })
+
+        expect(onDisk(bImg)).toBe(true)
+    })
+
     it('downloads a remote image when possible, keeps the URL when the download fails', async () => {
         const { token } = await createRestaurant()
         routeFetch([['cdn.example/ok.png', () => new Response(PNG_BYTES, { status: 200, headers: { 'content-type': 'image/png' } })], ['cdn.example/broken', () => ({ status: 404 })]])

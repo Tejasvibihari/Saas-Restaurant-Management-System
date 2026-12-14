@@ -6,7 +6,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 |---|---|---|---|
 | BUG-001 | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
 | BUG-002 ✅ FIXED | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
-| BUG-003 | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
+| BUG-003 ✅ FIXED | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
 | BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
 | BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
@@ -50,13 +50,31 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - `tests/api/adminSettings.test.js`: an SVG logo data URL gets 400.
   - `tests/api/app.test.js`: `/uploads` responses carry `nosniff` and the sandbox CSP.
 
-## BUG-003: Cross-tenant file deletion through settings logos
+## BUG-003: Cross-tenant file deletion through settings logos — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/settings/adminSettings.service.js:46-63` (`validateImageValue` accepts any `/uploads/...` path) and `:150-171` (the previous value is passed to `deleteLocalUpload` when it changes).
 - **Steps:** Owner B uploads a logo and gets `/uploads/admin/<B>/logos/x.png`. Owner A sends `PATCH /admin/settings {appearance:{logoUrl:"/uploads/admin/<B>/logos/x.png"}}`, then `PATCH … {appearance:{logoUrl:""}}`.
 - **Expected:** A can only reference their own uploads (or only new data URLs and http URLs), and never deletes files outside `admin/<A>/`.
 - **Actual:** B's file is deleted from disk. The same works for any file under `server/uploads` (menu images, payment screenshots, QR designs).
 - **Same root cause, second path:** when a super admin permanently deletes restaurant A (`DELETE /super-admin/users/:id`), `superAccountDeletion.service.js:94-98` collects every `/uploads/...` string in A's documents and deletes those files, including any that point into B's folder.
-- **Tests:** `tests/api/adminSettings.test.js`, `tests/api/adminTables.test.js` (splash) and `tests/api/superUsers.test.js` (account deletion), all BUG-003.
+- **Fix:** the file deletion itself now checks ownership. `deleteLocalUpload(path, ownerId)` in `server/src/services/upload.service.js` deletes only files inside `uploads/admin/<ownerId>/`. With no valid owner id (24 hex characters) nothing is deleted.
+  - Every caller passes the acting tenant: settings logos, menu item replace, delete and bulk delete, splash images, QR designs (reset and orphan cleanup), and super-admin account deletion (the deleted account's own id).
+  - Stored paths are no longer trusted for deletion, whichever feature they come from.
+- **Trade-offs:**
+  - A tenant can still *reference* another tenant's public upload path; they just can't delete it.
+  - Files in the old shared folders (`uploads/admin/menu`, `uploads/admin/qr-designs`, used only when no admin id was known) are no longer deleted automatically. They are left on disk rather than risk deleting another tenant's file.
+- **Follow-ups (low priority, not built yet):**
+  1. **Validate paths on save.** When a logo, splash image, menu image or QR-design image is saved as an `/uploads/...` path, accept only paths inside the restaurant's own folder `uploads/admin/<adminId>/`. Data URLs and http(s) URLs stay allowed; other tenants' paths get 400.
+  2. **Clean up the old shared folders.** A one-time script, dry run by default, that lists files in `uploads/admin/menu` and `uploads/admin/qr-designs` that no document references any more, and deletes them only with an explicit `--apply`.
+- **Tests:**
+  - These three BUG-003 tests are now `it`:
+    - `tests/api/adminSettings.test.js`: logo.
+    - `tests/api/adminTables.test.js`: splash.
+    - `tests/api/superUsers.test.js`: account deletion.
+  - New tests:
+    - Menu items pointing at another tenant's image: replace, delete and bulk delete all keep the file.
+    - A QR design using another tenant's image: replace and reset keep the file.
+    - Replacing your own logo still deletes your old file.
+    - Unit test of `deleteLocalUpload`: another tenant's folder, the shared folder, traversal, a missing owner and a bad owner id are all ignored, while your own file is deleted.
 
 ## BUG-004: Default staff / manager PIN — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:27-37` (`DEFAULT_STAFF_PIN = '801109'`, used when `pin` is empty). The admin UI `admin/src/features/staff/components/BranchFormModal.jsx:60-86` never sends `manager.pin`.

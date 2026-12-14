@@ -126,17 +126,23 @@ export async function saveRemoteImage(imageUrl, { folder = 'general', prefix = '
 }
 
 /**
- * Deletes a previously uploaded `/uploads/...` file from disk.
- * Ignores external URLs and missing files.
+ * Deletes a previously uploaded `/uploads/...` file from disk, but only a file inside the owner's own
+ * folder `uploads/admin/<ownerId>/` (BUG-003): a stored path can point at anyone's file, so deletion
+ * never trusts it. Without a valid owner id nothing is deleted. Ignores external URLs and missing files.
  */
-export async function deleteLocalUpload(publicPath) {
+export async function deleteLocalUpload(publicPath, ownerId) {
     if (typeof publicPath !== 'string' || !publicPath.startsWith('/uploads/')) {
         return
     }
+    const owner = ownerId == null ? '' : String(ownerId)
+    if (!/^[a-f0-9]{24}$/i.test(owner)) {
+        return
+    }
 
+    const ownerRoot = path.resolve(UPLOADS_ROOT, 'admin', owner)
     const relative = publicPath.slice('/uploads/'.length)
     const targetPath = path.resolve(UPLOADS_ROOT, relative)
-    if (!targetPath.startsWith(UPLOADS_ROOT + path.sep)) {
+    if (!targetPath.startsWith(ownerRoot + path.sep)) {
         return
     }
 

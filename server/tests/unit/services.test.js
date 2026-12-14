@@ -25,6 +25,7 @@ import { createRestaurant } from '../helpers/factories.js'
 import { fetchCalls, routeFetch } from '../helpers/fetch.js'
 import { mailOutbox } from '../helpers/mail.js'
 
+const OWNER = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const onDisk = (p) => path.join(UPLOADS_ROOT, p.replace(/^\/uploads\//, ''))
 const svgDataUrl = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64')}`
 
@@ -171,10 +172,10 @@ describe('notification dispatch', () => {
 
 describe('upload.service', () => {
     it('saves a PNG data URL under the folder and deletes it again', async () => {
-        const url = await saveBase64Image(PNG_DATA_URL, { folder: 'admin/unit-test', prefix: 'logo' })
-        expect(url).toMatch(/^\/uploads\/admin\/unit-test\/logo-[0-9a-f-]{36}\.png$/)
+        const url = await saveBase64Image(PNG_DATA_URL, { folder: `admin/${OWNER}/logos`, prefix: 'logo' })
+        expect(url).toMatch(new RegExp(`^/uploads/admin/${OWNER}/logos/logo-[0-9a-f-]{36}\\.png$`))
         expect(fs.existsSync(onDisk(url))).toBe(true)
-        await deleteLocalUpload(url)
+        await deleteLocalUpload(url, OWNER)
         expect(fs.existsSync(onDisk(url))).toBe(false)
     })
 
@@ -193,7 +194,7 @@ describe('upload.service', () => {
         const url = await saveBase64Image(PNG_DATA_URL, { folder: 'admin/unit-prefix', prefix: '../evil' })
         expect(url).toMatch(/^\/uploads\/admin\/unit-prefix\/evil-/)
         expect(path.resolve(onDisk(url)).startsWith(UPLOADS_ROOT)).toBe(true)
-        await deleteLocalUpload(url)
+        fs.rmSync(onDisk(url))
     })
 
     it('deleteLocalUpload ignores outside paths, traversal and external URLs', async () => {
@@ -204,7 +205,29 @@ describe('upload.service', () => {
         await deleteLocalUpload('https://cdn.test/uploads/a.png')
         await deleteLocalUpload(null)
         await deleteLocalUpload('/uploads/does-not-exist.png')
+        await deleteLocalUpload('/uploads/../package.json', OWNER)
         expect(fs.existsSync(outside)).toBe(true)
+    })
+
+    // BUG-003 (FIXED): deletion only ever touches the owner's own folder.
+    it('BUG-003: deleteLocalUpload deletes only inside uploads/admin/<owner>/', async () => {
+        const other = 'bbbbbbbbbbbbbbbbbbbbbbbb'
+        const mine = await saveBase64Image(PNG_DATA_URL, { folder: `admin/${OWNER}/menu` })
+        const theirs = await saveBase64Image(PNG_DATA_URL, { folder: `admin/${other}/menu` })
+        const shared = await saveBase64Image(PNG_DATA_URL, { folder: 'admin/menu' })
+        try {
+            await deleteLocalUpload(theirs, OWNER) // someone else's folder
+            await deleteLocalUpload(shared, OWNER) // legacy shared folder
+            await deleteLocalUpload(`/uploads/admin/${OWNER}/../${other}/menu/${path.basename(theirs)}`, OWNER) // traversal
+            await deleteLocalUpload(mine) // no owner given
+            await deleteLocalUpload(mine, '../..') // not an id
+            for (const u of [mine, theirs, shared]) expect(fs.existsSync(onDisk(u))).toBe(true)
+
+            await deleteLocalUpload(mine, OWNER)
+            expect(fs.existsSync(onDisk(mine))).toBe(false)
+        } finally {
+            for (const u of [mine, theirs, shared]) fs.rmSync(onDisk(u), { force: true })
+        }
     })
 
     it('saveRemoteImage stores an image response and ignores bad ones', async () => {
@@ -217,7 +240,7 @@ describe('upload.service', () => {
         ])
         const url = await saveRemoteImage('https://img.test/ok.png', { folder: 'admin/unit-remote' })
         expect(fs.existsSync(onDisk(url))).toBe(true)
-        await deleteLocalUpload(url)
+        fs.rmSync(onDisk(url))
         expect(await saveRemoteImage('https://img.test/page')).toBeNull()
         expect(await saveRemoteImage('https://img.test/404')).toBeNull()
         expect(await saveRemoteImage('https://img.test/down')).toBeNull()
@@ -248,7 +271,7 @@ describe('upload.service', () => {
         for (const [type, bytes] of Object.entries(samples)) {
             const url = await saveBase64Image(`data:image/${type};base64,${bytes.toString('base64')}`, { folder: 'admin/unit-raster' })
             expect(fs.existsSync(onDisk(url))).toBe(true)
-            await deleteLocalUpload(url)
+            fs.rmSync(onDisk(url))
         }
     })
 
