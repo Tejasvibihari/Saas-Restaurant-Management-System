@@ -6,11 +6,15 @@ name: Tests
 
 on:
   push:
+    # main and dev are tested by deploy.yml (which calls this file) right before deploying.
+    branches-ignore: [main, dev]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # When called from deploy.yml the caller's concurrency applies; this group only covers direct runs.
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
