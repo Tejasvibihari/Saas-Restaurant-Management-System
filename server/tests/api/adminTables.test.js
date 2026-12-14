@@ -302,12 +302,40 @@ describe('splash screen and QR design uploads', () => {
 })
 
 describe('POST /admin/tables/theme/generate-ai', () => {
-    // BUG-007: the "answer at least a few questions" check can never trigger, because the
-    // theme-mode line is always part of the prompt context.
-    it.fails('BUG-007: 400 with no answers', async () => {
+    // BUG-007 (FIXED): the check now looks at the user's answers, not the assembled prompt.
+    it('BUG-007: 400 with no answers', async () => {
         const { token } = await createRestaurant()
         expect((await asUser(token).post(`${T}/theme/generate-ai`).send({})).status).toBe(400)
     })
+
+    it('BUG-007: branch name, theme mode or blank answers alone are refused, and Gemini is never called', async () => {
+        process.env.GEMINI_API_KEY = 'test-key'
+        try {
+            const { token } = await createRestaurant()
+            for (const body of [
+                { branchName: 'Downtown', themeMode: 'Dark Mode' },
+                { branchName: 'Downtown', cuisine: '   ', emotion: '', description: '  ', themeMode: 'Light Mode' },
+                { cuisine: 42 },
+            ]) {
+                const res = await asUser(token).post(`${T}/theme/generate-ai`).send(body)
+                expect(res.status).toBe(400)
+                expect(res.body.message).toMatch(/Answer at least a few theme questions/)
+            }
+            expect(fetch).not.toHaveBeenCalled()
+        } finally {
+            process.env.GEMINI_API_KEY = ''
+        }
+    })
+
+    it.each([['cuisine', 'Thai'], ['restaurantType', 'Cafe'], ['emotion', 'Cozy'], ['foodType', 'Vegan'], ['description', 'Rooftop bar'], ['prompt', 'Ocean blues']])(
+        'BUG-007: one real answer (%s) is enough',
+        async (key, value) => {
+            const { token } = await createRestaurant()
+            const res = await asUser(token).post(`${T}/theme/generate-ai`).send({ branchName: 'Downtown', [key]: value })
+            expect(res.status).toBe(200)
+            expect(res.body.source).toBe('smart-fallback')
+        },
+    )
 
     it('without a Gemini key returns a keyword-based fallback palette', async () => {
         const { token } = await createRestaurant()

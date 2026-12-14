@@ -767,6 +767,12 @@ export async function generateBranchThemeWithAi(body = {}) {
     const description = typeof body.description === 'string' ? body.description.trim() : ''
     const legacyPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
 
+    // BUG-007: judge the user's answers, not the assembled prompt (it always has the brightness line).
+    // branchName and themeMode are filled in by the app, so they do not count as answers.
+    if (!(cuisine || restaurantType || emotion || foodType || description || legacyPrompt)) {
+        throw new HttpError(400, 'Answer at least a few theme questions before generating.')
+    }
+
     const combinedContext = [
         branchName && `Branch/Brand Name: ${branchName}`,
         cuisine && `Cuisine: ${cuisine}`,
@@ -779,10 +785,6 @@ export async function generateBranchThemeWithAi(body = {}) {
     ]
         .filter(Boolean)
         .join('\n')
-
-    if (!combinedContext) {
-        throw new HttpError(400, 'Answer at least a few theme questions before generating.')
-    }
 
     const modeConstraint = isDarkMode
         ? 'STRICT REQUIREMENT: Generate a DARK MODE palette. backgroundColor MUST be a dark color (luminance < 20%, e.g. #0f172a or #14110f), surfaceColor MUST be a slightly lighter dark card color (e.g. #1e293b), and textColor MUST be light (e.g. #f8fafc).'

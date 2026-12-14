@@ -10,7 +10,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
 | BUG-005 ✅ FIXED | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
 | BUG-006 ✅ FIXED | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
-| BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
+| BUG-007 ✅ FIXED | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
 | BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
 | BUG-009 ✅ FIXED | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
@@ -133,12 +133,16 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - The BUG-006 test is now `it`: asking for tables gets 400, and no branch, manager or table is created.
   - The same branch is created without tables; once its geo-fence is set, `POST /admin/tables/bulk-create` works.
 
-## BUG-007: AI theme "no answers" check is dead code
+## BUG-007: AI theme "no answers" check is dead code — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/tables/adminTables.service.js:770-785`. `combinedContext` always contains the line `Theme Brightness Mode: …`, so `if (!combinedContext)` is never true.
 - **Steps:** `POST /admin/tables/theme/generate-ai` with `{}`.
 - **Expected:** 400 "Answer at least a few theme questions before generating."
 - **Actual:** 200. A theme is generated from nothing, or a Gemini call is spent on an empty brief.
-- **Test:** `tests/api/adminTables.test.js` (BUG-007).
+- **Fix:** `generateBranchThemeWithAi` now checks the user's own answers before building the prompt: `cuisine`, `restaurantType`, `emotion`, `foodType`, `description` or the older `prompt` field. With none of them it returns 400, and no Gemini call is made. `branchName` and `themeMode` don't count as answers: the admin wizard always fills them in, and its own "has the user answered" check ignores them too. The unreachable old check is removed.
+- **Tests:** `tests/api/adminTables.test.js`:
+  - The BUG-007 test is now `it`.
+  - Branch name with theme mode, blank answers, and a non-string answer all get 400, and Gemini is never called.
+  - Any single real answer (each of the six fields) is enough.
 
 ## BUG-008: Kitchen / delivery staff can mark bills as paid — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/orders/adminOrders.routes.js:54-58`. `PATCH /:id/status` is open to `orders.update_status`, `kitchen.kds` or `billing.collect`. `adminOrders.service.js:120-125` then honours `markPaid: true` for anyone who reaches it.
