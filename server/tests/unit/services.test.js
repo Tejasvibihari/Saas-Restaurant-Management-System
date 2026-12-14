@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import nodemailer from 'nodemailer'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import AdminSetting from '../../src/models/admin/adminSetting.model.js'
 import SuperSetting from '../../src/models/superAdmin/superSetting.model.js'
 import { sanitizePermissions, ROLE_DEFAULT_PERMISSIONS, VALID_PERMISSION_KEYS } from '../../src/modules/admin/staff/staffPermissions.js'
@@ -130,6 +130,28 @@ describe('notification dispatch', () => {
         expect(nodemailer.createTransport).toHaveBeenCalledWith(expect.objectContaining({ host: 'mail.plat.test', port: 587, secure: false, auth: { user: 'u', pass: 'p' } }))
         expect(mailOutbox.at(-1)).toMatchObject({ from: '"Plat" <no@plat.test>', replyTo: 'help@plat.test', html: '<b>t</b>' })
         expect(await sendSmtpEmail({ to: '', subject: 's' })).toBe(false)
+    })
+
+    it('BUG-014: sendSmtpEmail decrypts the saved password; a bad one fails without falling back or leaking', async () => {
+        const { encryptSecret } = await import('../../src/utils/secretBox.js')
+        const smtp = { host: 'mail.plat.test', port: 465, secure: true, user: 'u' }
+        nodemailer.createTransport.mockClear()
+        await sendSmtpEmail({ to: 'c@x.test', subject: 's', text: 't', superSettings: { notifications: { smtp: { ...smtp, pass: encryptSecret('real-pass') } } } })
+        expect(nodemailer.createTransport).toHaveBeenLastCalledWith(expect.objectContaining({ auth: { user: 'u', pass: 'real-pass' } }))
+
+        // nothing saved: SMTP_PASS from the environment, as before
+        await sendSmtpEmail({ to: 'c@x.test', subject: 's', text: 't', superSettings: { notifications: { smtp: { ...smtp, pass: '' } } } })
+        expect(nodemailer.createTransport).toHaveBeenLastCalledWith(expect.objectContaining({ auth: { user: 'u', pass: 'not-a-real-password' } }))
+
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const calls = nodemailer.createTransport.mock.calls.length
+        const bad = encryptSecret('real-pass').replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))
+        const err = await sendSmtpEmail({ to: 'c@x.test', subject: 's', text: 't', superSettings: { notifications: { smtp: { ...smtp, pass: bad } } } }).catch((e) => e)
+        expect(err).toBeInstanceOf(Error)
+        expect(err.message).not.toContain('real-pass')
+        expect(nodemailer.createTransport.mock.calls.length).toBe(calls) // never tried SMTP_PASS instead
+        expect(JSON.stringify(errors.mock.calls)).not.toContain('real-pass')
+        errors.mockRestore()
     })
 
     it('sendAuthOtpEmail uses the platform settings', async () => {

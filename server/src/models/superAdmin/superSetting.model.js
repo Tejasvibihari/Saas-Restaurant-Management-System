@@ -10,8 +10,9 @@ import mongoose from "mongoose";
  * Validation (ranges, formats, allowed values) is handled elsewhere, e.g. in
  * the request validators. The "e.g." notes below are hints for that layer.
  *
- * Do NOT store real secrets here (SMTP passwords, payment secret keys, JWT
- * secrets). Keep those in environment variables or a secret manager.
+ * Do NOT store real secrets here (payment secret keys, JWT secrets). Keep those in
+ * environment variables or a secret manager. The one exception, notifications.smtp.pass,
+ * is stored encrypted (utils/secretBox.js) and is removed from every JSON response.
  *
  * Usage
  *   const settings = await SuperSetting.getSettings();
@@ -224,6 +225,11 @@ const superSettingSchema = new Schema(
         toJSON: {
             transform(_doc, ret) {
                 if (ret.ai) delete ret.ai.premiumPinHash;
+                // BUG-014: the SMTP password never leaves the server; clients only learn whether one is saved.
+                if (ret.notifications?.smtp) {
+                    ret.notifications.smtp.passSet = Boolean(ret.notifications.smtp.pass);
+                    ret.notifications.smtp.pass = "";
+                }
                 return ret;
             },
         },

@@ -25,6 +25,7 @@ export const TEST_ENV = {
     CORS_ORIGINS: 'http://localhost:5173,http://localhost:5174,http://localhost:5175',
     SUPER_ADMIN_SIGNUP_PIN: '246810',
     JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-bytes-long!!',
+    SETTINGS_ENCRYPTION_KEY: '0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0',
     GEMINI_API_KEY: '',
     GEMINI_DESCRIPTION_MODEL: '',
     GEMINI_IMAGE_MATCH_MODEL: '',

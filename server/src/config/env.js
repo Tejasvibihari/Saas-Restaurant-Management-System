@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import dotenv from 'dotenv'
+import { isValidEncryptionKey } from '../utils/secretBox.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
 dotenv.config({ path: path.resolve(currentDirectory, '../../.env') })
@@ -38,6 +39,13 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 if (!mongoUri) {
   throw new Error('MONGODB_URI must be set in server/.env')
+}
+
+// BUG-014: secrets stored in the database (the SMTP password) are encrypted with this key.
+if (!isValidEncryptionKey(process.env.SETTINGS_ENCRYPTION_KEY)) {
+  throw new Error(
+    'SETTINGS_ENCRYPTION_KEY must be set in server/.env to 64 hex characters (generate one with: openssl rand -hex 32)',
+  )
 }
 
 export {

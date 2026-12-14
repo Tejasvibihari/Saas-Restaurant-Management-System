@@ -6,6 +6,7 @@ import Plan from '../../src/models/superAdmin/plans.model.js'
 import SuperAuditLog from '../../src/models/superAdmin/superAuditLog.model.js'
 import SuperSetting from '../../src/models/superAdmin/superSetting.model.js'
 import { recordSuperAuditLog } from '../../src/modules/superAdmin/auditLogs/superAuditLogs.service.js'
+import { decryptSecret } from '../../src/utils/secretBox.js'
 import { anon, asSuper, asUser } from '../helpers/api.js'
 import { createFeature, createPlan, createRestaurant, createSuperAdmin } from '../helpers/factories.js'
 
@@ -206,13 +207,56 @@ describe('/super-admin/settings', () => {
         expect(res.body.message).toMatch(msg)
     })
 
-    // BUG-014: the SMTP password is saved in plain text and copied verbatim into the audit log.
-    it.fails('BUG-014: the SMTP password is not copied into the audit log', async () => {
+    // BUG-014 (FIXED): the SMTP password is encrypted at rest, never returned, and never in the audit log.
+    it('BUG-014: the SMTP password is not copied into the audit log', async () => {
         const { token } = await createSuperAdmin()
         await SuperSetting.getSettings()
         await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { pass: 'hunter2-smtp-secret' } } })
         const log = await lastAudit()
         expect(JSON.stringify(log.metadata)).not.toContain('hunter2-smtp-secret')
+    })
+
+    it('BUG-014: the password is stored encrypted and never returned; the response says whether one is saved', async () => {
+        const { token } = await createSuperAdmin()
+        await SuperSetting.getSettings()
+        const res = await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { host: 'mail.x.test', user: 'u', pass: 'hunter2-smtp-secret' } } })
+        expect(res.status).toBe(200)
+        expect(JSON.stringify(res.body)).not.toContain('hunter2')
+        expect(res.body.settings.notifications.smtp).toMatchObject({ host: 'mail.x.test', pass: '', passSet: true })
+        const raw = await SuperSetting.collection.findOne({ key: 'global' })
+        expect(raw.notifications.smtp.pass).toMatch(/^enc:v1:/)
+        expect(decryptSecret(raw.notifications.smtp.pass)).toBe('hunter2-smtp-secret')
+        const got = await asSuper(token).get(`${S}/settings`)
+        expect(JSON.stringify(got.body)).not.toContain('hunter2')
+        expect(got.body.settings.notifications.smtp.passSet).toBe(true)
+        expect(JSON.stringify(await SuperAuditLog.find().lean())).not.toContain('hunter2')
+    })
+
+    it('BUG-014: an empty password keeps the saved one (and the other SMTP fields); null clears it', async () => {
+        const { token } = await createSuperAdmin()
+        await SuperSetting.getSettings()
+        await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { host: 'mail.x.test', user: 'u', pass: 'keep-me' } } })
+        const before = (await SuperSetting.collection.findOne({ key: 'global' })).notifications.smtp.pass
+
+        expect((await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { pass: '' } } })).status).toBe(200)
+        expect((await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { pass: '   ' }, fromName: 'Plat' } })).status).toBe(200)
+        let smtp = (await SuperSetting.collection.findOne({ key: 'global' })).notifications.smtp
+        expect(smtp).toMatchObject({ host: 'mail.x.test', user: 'u', pass: before })
+
+        expect((await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { pass: 42 } } })).status).toBe(400)
+
+        const cleared = await asSuper(token).patch(`${S}/settings`).send({ notifications: { smtp: { pass: null } } })
+        expect(cleared.body.settings.notifications.smtp.passSet).toBe(false)
+        smtp = (await SuperSetting.collection.findOne({ key: 'global' })).notifications.smtp
+        expect(smtp).toMatchObject({ host: 'mail.x.test', user: 'u', pass: '' })
+        expect((await lastAudit()).metadata.payload.notifications.smtp.pass).toBeNull()
+    })
+
+    it('BUG-014: every audit action redacts secret keys (exact names) but keeps look-alike fields', async () => {
+        const { superAdmin } = await createSuperAdmin()
+        await recordSuperAuditLog({ actor: superAdmin, action: 'user.subscription_update', summary: 's', metadata: { planId: 'p1', features: [{ key: 'k', apiKey: 'ak-123' }], token: 'tok-123', pinLength: 6, pincode: '560001' } })
+        const log = await lastAudit()
+        expect(log.metadata).toEqual({ planId: 'p1', features: [{ key: 'k', apiKey: '[REDACTED]' }], token: '[REDACTED]', pinLength: 6, pincode: '560001' })
     })
 
     it('AI PIN: set (6 digits only), status never exposes the hash, clear', async () => {

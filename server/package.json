@@ -13,6 +13,7 @@
     "seed:plans": "node src/seeds/seedPlans.js",
     "clear:admin": "node src/seeds/clearAdminData.js",
     "migrate:staff-pins": "node src/scripts/assignStaffPins.js",
+    "migrate:smtp-secrets": "node src/scripts/secureSmtpSecrets.js",
     "report:duplicate-phones": "node src/scripts/findDuplicatePhones.js",
     "test": "vitest run",
     "test:api": "vitest run tests/api",

@@ -17,7 +17,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
 | BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
 | BUG-013 ✅ FIXED | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
-| BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
+| BUG-014 ✅ FIXED | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
 | BUG-015 ✅ FIXED | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
 
@@ -258,12 +258,32 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - Both BUG-013 tests are now `it`.
   - New tests: a manager can't edit or pause a restaurant-wide coupon but can still change their own branch's coupon; an unknown branch gets 404; an owner can move a coupon to their branch and back.
 
-## BUG-014: SMTP password in plain text and in the audit log
+## BUG-014: SMTP password in plain text and in the audit log — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/models/superAdmin/superSetting.model.js:153-159` (`notifications.smtp.pass` is stored as plain text, despite the warning at the top of the same file) and `server/src/modules/superAdmin/settings/superSettings.controller.js:163` (`metadata: { …, payload: body }`).
 - **Steps:** `PATCH /super-admin/settings {notifications:{smtp:{pass:"secret"}}}` → `GET /super-admin/audit-logs/<id>`.
 - **Expected:** secrets are kept out of the DB or encrypted, and always redacted from audit metadata.
 - **Actual:** the password is visible in the settings response and permanently in the audit log.
-- **Test:** `tests/api/superPlatform.test.js` (BUG-014).
+- **Fix:**
+  - **Key:** new required env var `SETTINGS_ENCRYPTION_KEY`, 64 hex characters (`openssl rand -hex 32`). `config/env.js` refuses to start without a valid one. It is documented in `server/.env.example`. If the key is lost, the SMTP password must be entered again.
+  - **Encryption:** `utils/secretBox.js` uses AES-256-GCM with a random IV, stored as `enc:v1:<iv>:<tag>:<data>`.
+  - **Saving:** `PATCH` and `POST /super-admin/settings` encrypt a new `smtp.pass`. An empty value keeps the saved one; `null` clears it. Saving only an empty pass no longer risks wiping the other SMTP fields.
+  - **Responses:** every settings JSON response has `smtp.pass: ""` plus `smtp.passSet`.
+  - **Sending:** `sendSmtpEmail` decrypts just before connecting. `SMTP_PASS` from the environment is used only when no password is saved; after a decryption failure the send fails, with a log line that has no secret in it.
+  - **Super panel:** the password field reads "Saved: leave blank to keep", with a "Remove saved password" switch (sent as `pass: null`).
+- **Audit-log redaction (every action):** `recordSuperAuditLog` passes metadata through `utils/redactSecrets.js`.
+  - **Matching:** a value is replaced with `[REDACTED]` when its key is *exactly* one of these names (case-insensitive), at any depth, including inside arrays: `pass`, `password`, `currentPassword`, `oldPassword`, `newPassword`, `confirmPassword`, `passwordHash`, `secret`, `clientSecret`, `keySecret`, `apiSecret`, `webhookSecret`, `apiKey`, `token`, `accessToken`, `refreshToken`, `idToken`, `pin`, `newPin`, `pinHash`, `premiumPinHash`, `otp`, `otpHash`.
+  - **Not hidden:** look-alikes such as `pincode`, `isPinned`, `pinLength`, `refreshTokenDays`, `passwordPolicy`, `publicKey` and `devicePushTokens`. Empty values (`""`, `null`) are kept, so a cleared secret is still visible as cleared.
+  - **Effect on existing audit fields:** only `settings.update` → `metadata.payload.notifications.smtp.pass`. All other audit actions log ids, counts, statuses, plan or feature keys, or `updatedFields` (key names as values, which are not redacted), and no settings field other than `smtp.pass` has a listed name. `user.subscription_update` logs the request body (`planId`, `features`) and is unaffected unless a body ever carries one of the listed keys.
+- **Existing data:** `npm run migrate:smtp-secrets` (`server/src/scripts/secureSmtpSecrets.js`) is a dry run by default and prints counts and ids only. With `--apply` it:
+  - encrypts a plain-text password in `super_settings`;
+  - replaces secret values in old `super_audit_logs` metadata with `[REDACTED]`, changing nothing else and deleting nothing.
+  It is safe to run twice. It has **not** been run against any real database.
+- **Tests:**
+  - The BUG-014 test is now `it`.
+  - `tests/api/superPlatform.test.js`: password stored encrypted and never returned; empty keeps it; `null` clears it; invalid type gets 400; redaction across actions.
+  - `tests/unit/secretBox.test.js`: round trip, tamper and wrong key, startup check, the exact key list and look-alike fields.
+  - `tests/unit/services.test.js`: decrypt on send, env fallback only when nothing is saved, no leak on failure.
+  - `tests/api/smtpSecretsMigration.test.js`: dry run, apply, no-op second run, no secret in the output.
 
 ## BUG-015: CSV formula injection in audit export — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/superAdmin/auditLogs/superAuditLogs.service.js:203-209` (`escapeCsvCell` only quotes `"`, `,` and newlines).

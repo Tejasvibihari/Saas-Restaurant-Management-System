@@ -1,5 +1,6 @@
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { recordSuperAuditLog } from '../auditLogs/superAuditLogs.service.js'
+import { encryptSecret } from '../../../utils/secretBox.js'
 import {
     clearPremiumPin,
     getPremiumPinStatus,
@@ -80,6 +81,27 @@ function validateFields(value, prefix) {
     return fieldCount
 }
 
+/**
+ * BUG-014: returns a copy of the body ready to save. A new SMTP password is encrypted; an empty one means
+ * "keep the saved password" and is dropped; null clears it.
+ */
+function prepareSecrets(body) {
+    const pass = body?.notifications?.smtp?.pass
+    if (pass === undefined) return body
+    const smtp = { ...body.notifications.smtp }
+    if (pass === null) smtp.pass = ''
+    else if (typeof pass !== 'string') {
+        throw Object.assign(new Error('Invalid value for setting "notifications.smtp.pass".'), { statusCode: 400 })
+    } else if (pass.trim() === '') delete smtp.pass
+    else smtp.pass = encryptSecret(pass)
+    // An empty object would be saved as a whole value and wipe the other SMTP fields, so drop it.
+    const notifications = { ...body.notifications, smtp }
+    if (Object.keys(smtp).length === 0) delete notifications.smtp
+    const next = { ...body, notifications }
+    if (Object.keys(notifications).length === 0) delete next.notifications
+    return next
+}
+
 function validateSettingsInput(body, allowEmpty = false) {
     if (!isPlainObject(body)) {
         throw Object.assign(new Error('Settings must be provided as an object.'), {
@@ -120,7 +142,7 @@ export async function createSettings(request, response) {
 
     try {
         const settings = await SuperSetting.create({
-            ...body,
+            ...prepareSecrets(body),
             updatedBy: request.superAdmin._id,
         })
         await recordSuperAuditLog({
@@ -149,7 +171,7 @@ export async function updateSettings(request, response) {
     validateSettingsInput(body)
 
     const settings = await SuperSetting.updateSettings(
-        body,
+        prepareSecrets(body),
         request.superAdmin._id,
     )
     await recordSuperAuditLog({
@@ -160,6 +182,7 @@ export async function updateSettings(request, response) {
         targetId: 'global',
         targetLabel: 'Platform Settings',
         summary: `Updated platform settings (${Object.keys(body).join(', ')})`,
+        // The audit service redacts the password (and any other secret key) from this payload.
         metadata: { sections: Object.keys(body), payload: body },
     })
     return response.json({ settings })

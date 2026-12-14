@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer'
 import Admin from '../models/admin/admin.model.js'
 import AdminSetting from '../models/admin/adminSetting.model.js'
 import SuperSetting from '../models/superAdmin/superSetting.model.js'
+import { decryptSecret } from '../utils/secretBox.js'
 
 export function renderUniversalTemplate(template = '', vars = {}) {
     return String(template).replace(/\{\{(\w+)\}\}/g, (_, key) =>
@@ -34,7 +35,17 @@ export async function sendSmtpEmail({ to, subject, text, html, superSettings }) 
         smtp.user ||
         process.env.SMTP_USER ||
         'noreply@localhost'
-    const pass = smtp.pass || process.env.SMTP_PASS || ''
+    // BUG-014: the saved password is encrypted. SMTP_PASS is used only when none is saved, never after a
+    // failed decryption (that would silently send with different credentials).
+    let pass = process.env.SMTP_PASS || ''
+    if (smtp.pass) {
+        try {
+            pass = decryptSecret(smtp.pass)
+        } catch {
+            console.error('[SMTP] The saved SMTP password could not be decrypted. Check SETTINGS_ENCRYPTION_KEY, or save the password again.')
+            throw new Error('The saved SMTP password could not be decrypted.')
+        }
+    }
     const user = smtp.user || process.env.SMTP_USER || (pass ? fromEmail : '')
 
     if (!host || !to) return false

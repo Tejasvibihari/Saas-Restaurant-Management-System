@@ -5,6 +5,7 @@ import SuperAuditLog, {
     AUDIT_SEVERITIES,
     AUDIT_STATUSES,
 } from '../../../models/superAdmin/superAuditLog.model.js'
+import { redactSecrets } from '../../../utils/redactSecrets.js'
 
 function extractRequestMeta(request) {
     if (!request) return { ipAddress: '', userAgent: '' }
@@ -68,7 +69,8 @@ export async function recordSuperAuditLog({
             targetId: targetId ? String(targetId).slice(0, 120) : '',
             targetLabel: String(targetLabel || '').slice(0, 200),
             summary: String(summary || action || 'Action recorded').slice(0, 500),
-            metadata: metadata ?? null,
+            // BUG-014: passwords, tokens, PINs etc. never reach the audit log.
+            metadata: metadata == null ? null : redactSecrets(metadata),
             ipAddress,
             userAgent,
         })
