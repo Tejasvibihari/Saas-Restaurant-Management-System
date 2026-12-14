@@ -4,7 +4,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 
 | ID | Severity | Area | Summary |
 |---|---|---|---|
-| BUG-001 | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
+| BUG-001 ✅ FIXED | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
 | BUG-002 ✅ FIXED | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
 | BUG-003 ✅ FIXED | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
@@ -23,12 +23,24 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 
 ---
 
-## BUG-001: Customer app cannot reach the API in local dev
+## BUG-001: Customer app cannot reach the API in local dev — ✅ FIXED (branch `fix-security`)
 - **Where:** `customer/vite.config.js:10-22` (proxy `target: "http://localhost:3000"`). There is no `customer/.env`. `server/.env` sets `PORT=3009`, and `admin/.env` and `super/.env` point at 3009.
 - **Steps:** start the server (`npm run dev` in `server/`, port 3009), then start the customer app (`npm run dev` in `customer/`) and open `http://localhost:5175/?branch=<id>&token=<qr>`.
 - **Expected:** menu loads from the API on 3009.
 - **Actual:** `/api/v1/public/menu/branch` is proxied to `localhost:3000`. That gives a connection error, or, if the landing Next.js app is running on its default port 3000, a Next.js 404 page.
 - **Workaround used in E2E:** start the customer app with `VITE_API_URL` pointing at the test server. No app change.
+- **Fix:** `customer/vite.config.js` now picks the dev proxy target for `/api`, `/uploads` and `/food` in this order:
+  1. `VITE_API_PROXY_TARGET`, from `customer/.env` or the shell;
+  2. `PORT` from `server/.env`. Vite's `loadEnv` reads only that one key, and it is never sent to the browser;
+  3. `http://localhost:3000`, the server's default.
+  With the current setup the proxy goes to 3009 with no extra file. The new variable is documented in `customer/.env.example`.
+- **Checked:**
+  - The config resolves to `http://localhost:3009` with the current `server/.env`, and the override works.
+  - A live `vite` dev server forwarded `/api/v1/public/ping` to a stub backend set through `VITE_API_PROXY_TARGET`.
+  - The customer build passes.
+- **Note:**
+  - `customer/.env` is not gitignored (unlike `admin/.env`), so a local `.env` there could be committed by accident. Adding `.env` to `customer/.gitignore` is worth doing.
+  - `admin` and `super` also proxy to 3000 by default; they only work because their `.env` sets `VITE_API_URL` directly.
 
 ## BUG-002: SVG uploads allowed (stored XSS on the API origin) — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/services/upload.service.js:10-18` (`'image/svg+xml': 'svg'` in `MIME_TO_EXT`). Files are served by `express.static` in `server/index.js` (`/uploads`). `server/src/modules/admin/settings/adminSettings.service.js:48` also allows `svg+xml`.
