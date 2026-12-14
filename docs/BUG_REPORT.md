@@ -22,6 +22,8 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
 | BUG-017 ✅ FIXED | Low | super panel (auth UX) | Signed-out users see the super-admin panel shell instead of being sent to /login (data stays protected by the API) |
 | BUG-019 | Medium | super auth (session) | Super-admin "Sign out" doesn't end the session: the logout route it calls doesn't exist |
+| BUG-020 | Low | admin menu (permissions / perf) | The Menu page always requests the branch list: 403s for kitchen staff, and the menu loads twice per visit |
+| BUG-021 | Low | customer (perf) | Unmemoized cart selector re-renders the whole menu page on every store update while the cart is empty |
 | BUG-018 ✅ FIXED | Medium | customer (coupons) | The cart shows the coupon discount, but the placed order is charged in full: `couponCode` is never sent |
 
 ---
@@ -358,6 +360,26 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** the page goes to `/login`, but the `httpOnly` cookie is never cleared and stays valid for its full 24 hours. Anyone using the same browser afterwards (a shared office PC, for example) is signed in as the super admin.
 - **Fix idea (not applied):** add `router.post('/logout', logout)` that clears `superAdminToken` with the same cookie options, as the admin app's logout does.
 - **Test:** `server/tests/api/superAuth.test.js`, `it.fails('BUG-019: logout clears the session cookie')`.
+
+## BUG-020: Menu page requests data some roles may not read, and loads twice — OPEN (found in Phase 4)
+- **Where:** `admin/src/features/menu/hooks/useMenu.js:13-46`. `loadAll` always calls `GET /api/v1/admin/staff/branches`, which needs `staff.view` or `staff.manage` (`server/src/modules/admin/staff/adminStaff.routes.js:36`). It then calls `setActiveBranchId`, which is one of its own `useCallback` dependencies, so the effect runs `loadAll` a second time.
+- **Steps:** sign in as kitchen staff (PIN), open Menu, and watch the network panel. Then sign in as owner, open Menu, and count requests.
+- **Expected:** no request the role isn't allowed to make, and one load of categories and items per visit.
+- **Actual:**
+  - Kitchen staff: `403 GET /admin/staff/branches` (three times in dev) plus console errors. The page still works because the error is swallowed by `.catch(() => null)`.
+  - Every role: categories and items are fetched twice per visit, the second time with `?branchId=…` (three times in dev, where StrictMode adds one).
+- **Fix idea (not applied):**
+  - Request branches only when the user can see staff, or when there is more than one branch (the selector only shows then).
+  - Keep the resolved branch id in a ref, or stop listing `activeBranchId` as a dependency of `loadAll`.
+- **Test:** `e2e/tests/admin.spec.js`, "BUG-020: kitchen staff can open every permitted page without failed API calls". It is marked as expected to fail only while exactly this 403 is the problem.
+
+## BUG-021: Customer menu page re-renders on every store change — OPEN (found in Phase 4)
+- **Where:** `customer/src/features/menu/pages/BranchMenuPage.jsx:67-69`: `useSelector((state) => state.cart.itemsByToken[qrParams.token] ?? [])` returns a new `[]` each time while the cart is empty.
+- **Steps:** open any QR menu link and watch the console.
+- **Expected:** no warnings; the page re-renders only when its own data changes.
+- **Actual:** React-Redux warns "Selector unknown returned a different result when called with the same parameters". With an empty cart, the menu page (the largest component in the app) re-renders on every Redux update. It is worse on low-end phones with long menus.
+- **Fix idea (not applied):** use a shared `const EMPTY_CART = []` constant as the fallback, or a memoized selector.
+- **Test:** `e2e/tests/customer.spec.js`, "BUG-021: the menu page logs no React/Redux warnings". It is marked as expected to fail only while that warning is present.
 
 ## Not an app bug: intermittent test-worker crash on Windows
 On the development machine (Windows 11, Node 24.15, Vitest 5.1.2 / Vite 8 / rolldown 1.4), roughly half of full runs lose 1 to 4 test files: "Worker exited unexpectedly with exit code 3221226505 (0xC0000409)". It hits a different file each time and never at a failing assertion. These were tried without success:

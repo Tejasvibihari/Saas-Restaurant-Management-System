@@ -70,6 +70,18 @@ test.describe('Customer app', () => {
         await expect(page.getByText(/please pay ₹225 at/i)).toBeVisible()
     })
 
+    // BUG-021: the cart selector returns a new [] for an empty cart, so the whole menu page re-renders on every store change.
+    test('BUG-021: the menu page logs no React/Redux warnings', async ({ page, seed }) => {
+        const warnings = []
+        page.on('console', (m) => m.type() === 'warning' && warnings.push(m.text()))
+        await page.goto(menuUrl(seed, seed.main.takeaway, 'takeaway'))
+        await expect(page.getByRole('heading', { name: 'Paneer Tikka', level: 3 })).toBeVisible()
+        await page.waitForTimeout(500)
+        const selectorWarnings = warnings.filter((w) => /Selector .* returned a different result/.test(w))
+        test.fail(selectorWarnings.length > 0, 'BUG-021: unmemoized cart selector in BranchMenuPage.jsx')
+        expect(selectorWarnings).toEqual([])
+    })
+
     test('an unknown coupon shows an error and no discount', async ({ page, seed }) => {
         await page.goto(menuUrl(seed, seed.main.takeaway, 'takeaway'))
         await addDish(page, 'Butter Naan')

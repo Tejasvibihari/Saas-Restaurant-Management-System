@@ -1,4 +1,4 @@
-import { URLS, expect, test } from '../support/fixtures.js'
+import { URLS, expect, sweepNav, test } from '../support/fixtures.js'
 
 const AUTH = '.auth/super.json'
 const go = (page, path) => page.goto(`${URLS.super}${path}`)
@@ -66,6 +66,13 @@ test.describe('Super admin: sign-in', () => {
 
 test.describe('Super admin: platform', () => {
     test.use({ storageState: AUTH })
+
+    test('every page in the navigation loads without errors or failed API calls', async ({ page }) => {
+        test.setTimeout(90_000)
+        const { visited, problems } = await sweepNav(page, URLS.super, '/dashboard')
+        expect(visited).toEqual(expect.arrayContaining(['/dashboard', '/restaurants', '/plans', '/users', '/support', '/audit-logs', '/settings']))
+        expect(problems).toEqual([])
+    })
 
     test('dashboard shows platform metrics and navigation', async ({ page, consoleErrors }) => {
         await go(page, '/dashboard')

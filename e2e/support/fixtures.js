@@ -33,4 +33,30 @@ export const test = base.extend({
     },
 })
 
+/**
+ * Opens every link in the app's main navigation and returns what went wrong on the way:
+ * console errors, page errors and API responses >= 400. Cancelled requests (React StrictMode
+ * unmounting in dev) are not failures and are ignored.
+ */
+export async function sweepNav(page, baseUrl, startPath = '/') {
+    const problems = []
+    let where = ''
+    page.on('console', (m) => m.type() === 'error' && problems.push(`${where}: console: ${m.text()}`))
+    page.on('pageerror', (e) => problems.push(`${where}: pageerror: ${e.message}`))
+    page.on('response', (r) => r.status() >= 400 && problems.push(`${where}: HTTP ${r.status()} ${r.request().method()} ${r.url()}`))
+    await page.goto(baseUrl + startPath)
+    const hrefs = await page.getByRole('navigation').first().getByRole('link')
+        .evaluateAll((links) => links.map((a) => a.getAttribute('href')).filter((h) => h && h.startsWith('/')))
+    expect(hrefs.length).toBeGreaterThan(3)
+    const visited = []
+    for (const href of [...new Set(hrefs)]) {
+        where = href
+        await page.goto(baseUrl + href)
+        await page.waitForLoadState('networkidle')
+        await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+        visited.push(href)
+    }
+    return { visited, problems }
+}
+
 export { expect }

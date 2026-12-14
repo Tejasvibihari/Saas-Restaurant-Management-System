@@ -1,4 +1,4 @@
-import { URLS, expect, test } from '../support/fixtures.js'
+import { URLS, expect, sweepNav, test } from '../support/fixtures.js'
 
 const OWNER = '.auth/owner.json'
 const go = (page, path) => page.goto(`${URLS.admin}${path}`)
@@ -71,6 +71,19 @@ test.describe('Admin: sign-in', () => {
         await expect(main(page).getByRole('button', { name: '+ Add Staff' })).toHaveCount(0)
     })
 
+    // BUG-020: the Menu page asks for the branch list (staff.view permission) for every role, so kitchen staff get 403s.
+    test('BUG-020: kitchen staff can open every permitted page without failed API calls', async ({ page, seed }) => {
+        await staffLogin(page, seed.main.kitchen.phone, seed.staffPin)
+        await expect(page).not.toHaveURL(/\/login/)
+        const { visited, problems } = await sweepNav(page, URLS.admin)
+        expect(visited).toContain('/menu')
+        // Expected to fail only while the exact BUG-020 symptom is present; any other problem fails for real,
+        // and once the bug is fixed (no problems) the test passes normally.
+        const isBug020 = (p) => /^\/menu: (HTTP 403 GET .*\/admin\/staff\/branches$|console: .*status of 403)/.test(p)
+        test.fail(problems.length > 0 && problems.every(isBug020), 'BUG-020: Menu page calls GET /admin/staff/branches (403 for kitchen staff)')
+        expect(problems).toEqual([])
+    })
+
     test('staff: wrong PIN is refused', async ({ page, seed }) => {
         await staffLogin(page, seed.main.cashier.phone, '000000')
         await expect(page.getByText(/invalid|incorrect|wrong/i).first()).toBeVisible()
@@ -80,6 +93,13 @@ test.describe('Admin: sign-in', () => {
 
 test.describe('Admin: owner', () => {
     test.use({ storageState: OWNER })
+
+    test('owner: every page in the navigation loads without errors or failed API calls', async ({ page }) => {
+        test.setTimeout(90_000)
+        const { visited, problems } = await sweepNav(page, URLS.admin)
+        expect(visited).toEqual(expect.arrayContaining(['/', '/orders', '/menu', '/tables', '/staff', '/coupons', '/reports', '/settings']))
+        expect(problems).toEqual([])
+    })
 
     test('dashboard and navigation', async ({ page, consoleErrors }) => {
         await go(page, '/')
