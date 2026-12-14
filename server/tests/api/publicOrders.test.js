@@ -239,13 +239,45 @@ describe('coupons on public orders', () => {
         expect(await Order.countDocuments()).toBe(0)
     })
 
-    // BUG-010: re-sending the coupon code when adding items to an open order records the redemption again.
-    it.fails('BUG-010: adding items to an order with the same coupon does not count the coupon twice', async () => {
+    // BUG-010 (FIXED): a coupon already on the order is not counted again when items are added.
+    it('BUG-010: adding items to an order with the same coupon does not count the coupon twice', async () => {
         const s = await shop()
         const c = await createCoupon(s.admin, { code: 'TWICE' })
         await takeawayOrder(s, { couponCode: 'TWICE' })
         await anon.post(P).send({ token: s.takeaway.qrToken, sessionId: SESSION, couponCode: 'TWICE', items: [{ menuItemId: String(s.dish._id) }] })
         expect((await Coupon.findById(c._id)).usedCount).toBe(1)
+    })
+
+    it('BUG-010: with perUserLimit 1 and usageLimit 1, adding items keeps the discount and is not refused', async () => {
+        const s = await shop()
+        const c = await createCoupon(s.admin, { code: 'ONCE', discountType: 'flat', discountValue: 20, perUserLimit: 1, usageLimit: 1 })
+        const first = (await takeawayOrder(s, { couponCode: 'ONCE', customerPhone: '9800000001' })).body.order
+        expect((await Order.findById(first.id)).discountAmount).toBe(20)
+        const add = { token: s.takeaway.qrToken, sessionId: SESSION, items: [{ menuItemId: String(s.dish._id) }] }
+        const resent = await anon.post(P).send({ ...add, couponCode: 'once' })
+        expect(resent.status).toBe(200)
+        const silent = await anon.post(P).send(add) // the customer app does not resend the code
+        expect(silent.status).toBe(200)
+        const order = await Order.findById(first.id)
+        expect(order.items).toHaveLength(3)
+        expect(order.couponCode).toBe('ONCE')
+        expect(order.discountAmount).toBe(20)
+        const coupon = await Coupon.findById(c._id)
+        expect(coupon.usedCount).toBe(1)
+        expect(coupon.recentRedemptions).toHaveLength(1)
+    })
+
+    it('BUG-010: adding a coupon for the first time while adding items still counts it once', async () => {
+        const s = await shop()
+        const c = await createCoupon(s.admin, { code: 'LATER' })
+        await takeawayOrder(s)
+        const res = await anon.post(P).send({ token: s.takeaway.qrToken, sessionId: SESSION, couponCode: 'LATER', items: [{ menuItemId: String(s.dish._id) }] })
+        expect(res.status).toBe(200)
+        expect((await Coupon.findById(c._id)).usedCount).toBe(1)
+        // a used-up coupon cannot be added to another order
+        await Coupon.updateOne({ _id: c._id }, { usageLimit: 1 })
+        const other = await anon.post(P).send({ token: s.takeaway.qrToken, sessionId: 'other-device', couponCode: 'LATER', items: [{ menuItemId: String(s.dish._id) }] })
+        expect(other.status).toBe(400)
     })
 })
 

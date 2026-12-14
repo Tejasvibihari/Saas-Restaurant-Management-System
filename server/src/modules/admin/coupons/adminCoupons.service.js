@@ -16,7 +16,7 @@ function parseNullableDate(val) {
     return Number.isNaN(d.getTime()) ? null : d
 }
 
-function normalizeCode(raw) {
+export function normalizeCode(raw) {
     return String(raw ?? '')
         .trim()
         .toUpperCase()
@@ -229,6 +229,9 @@ export async function validateAndComputeCoupon({
     code,
     subtotal,
     customerPhone = '',
+    // BUG-010: set when re-pricing an order that already used this coupon. That use is already counted,
+    // so it must not count against the usage limit or the per-customer limit a second time.
+    alreadyRedeemedOrderId = null,
 }) {
     const cleanCode = normalizeCode(code)
     if (!cleanCode) {
@@ -261,7 +264,7 @@ export async function validateAndComputeCoupon({
         )
     }
 
-    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+    if (!alreadyRedeemedOrderId && coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
         throw new HttpError(400, `Coupon "${cleanCode}" has reached its usage limit.`)
     }
 
@@ -272,6 +275,7 @@ export async function validateAndComputeCoupon({
             couponCode: cleanCode,
             customerPhone: cleanPhone,
             status: { $ne: 'cancelled' },
+            ...(alreadyRedeemedOrderId ? { _id: { $ne: alreadyRedeemedOrderId } } : {}),
         })
         if (userUsed >= coupon.perUserLimit) {
             throw new HttpError(

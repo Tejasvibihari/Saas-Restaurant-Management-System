@@ -13,7 +13,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-007 ✅ FIXED | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
 | BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
 | BUG-009 ✅ FIXED | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
-| BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
+| BUG-010 ✅ FIXED | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
 | BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
 | BUG-013 ✅ FIXED | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
@@ -188,12 +188,19 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   1. **Adding items to a paid order.** The customer (`POST /public/orders`, append path) and staff (POS append) can add items to an order already marked `paid`. The total grows while the order still shows paid, so the extra amount is never collected. Options: refuse appends to paid orders and start a new order, or move the order back to a "balance due" payment state.
   2. **Refund tracking for cancelled paid orders.** A collector can now cancel a paid order, but nothing records whether or how the money was refunded. Revenue reports exclude cancelled orders, so the payment simply disappears. Suggested: `refundStatus` / `refundedAmount` / `refundedBy` / `refundedAt` on the order, a "Mark refunded" action, and a refunds line in reports.
 
-## BUG-010: Coupon counted twice when adding to an open order
+## BUG-010: Coupon counted twice when adding to an open order — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/public/publicOrders.routes.js:385-400`. On the "append to open order" path `recordCouponRedemption` runs again whenever `couponCode` is sent.
 - **Steps:** place an order with `couponCode: "X"`, then add items from the same device session, sending `couponCode: "X"` again.
 - **Expected:** `usedCount` 1.
 - **Actual:** `usedCount` 2. This exhausts `usageLimit` early, and with `perUserLimit: 1` the second request is rejected. The customer web app only sends the coupon on the first order, so this is reachable through the API only.
-- **Test:** `tests/api/publicOrders.test.js` (BUG-010).
+- **Also found while fixing:** when the customer app adds items without resending the code (its normal path), re-checking the coupon could fail on the order's *own* earlier use. That happens once the usage limit or per-customer limit is reached by this very order. The error was swallowed, so the order quietly lost its discount.
+- **Fix:**
+  - **Append path (`publicOrders.routes.js`):** when the coupon is already on the order (compared with the same `normalizeCode` the coupon service uses), the redemption is not recorded again.
+  - **Coupon check:** `validateAndComputeCoupon` takes `alreadyRedeemedOrderId`. With it, the order's own earlier use is not counted against `usageLimit` or `perUserLimit`, so the discount is kept and a resend isn't refused.
+  - **Unchanged:** a coupon added to an open order for the first time is still validated and counted once.
+- **Tests:** `tests/api/publicOrders.test.js`:
+  - The BUG-010 test is now `it`.
+  - New tests: with `perUserLimit: 1` and `usageLimit: 1`, adding items (with and without resending the code) keeps the discount and records one redemption; a coupon added later is counted once, and a used-up coupon is still refused on another order.
 
 ## BUG-011: Razorpay subscription verification can be cheated — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/onboarding/adminOnboarding.service.js:422-447`. Only `HMAC(order_id|payment_id)` is checked. The `planId` and `billingCycle` come from the request body and are never compared with the Razorpay order (amount and notes), and nothing records that a payment id was already used.

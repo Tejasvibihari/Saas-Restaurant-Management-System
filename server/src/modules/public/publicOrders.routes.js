@@ -9,6 +9,7 @@ import { computeOrderCharges } from '../../services/billing.service.js'
 import { saveBase64Image } from '../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../utils/http.js'
 import {
+    normalizeCode,
     recordCouponRedemption,
     validateAndComputeCoupon,
 } from '../admin/coupons/adminCoupons.service.js'
@@ -308,6 +309,9 @@ router.post('/', async (request, response) => {
                 : order.couponCode
         let discountAmount = 0
         let appliedCoupon = null
+        // BUG-010: the coupon already on this order was counted when it was first applied.
+        const couponAlreadyOnOrder =
+            Boolean(order.couponCode) && normalizeCode(order.couponCode) === normalizeCode(activeCouponCode)
         if (activeCouponCode) {
             try {
                 const validated = await validateAndComputeCoupon({
@@ -316,6 +320,7 @@ router.post('/', async (request, response) => {
                     code: activeCouponCode,
                     subtotal,
                     customerPhone: customerPhone || order.customerPhone,
+                    alreadyRedeemedOrderId: couponAlreadyOnOrder ? order._id : null,
                 })
                 discountAmount = validated.discountAmount
                 appliedCoupon = validated
@@ -334,7 +339,12 @@ router.post('/', async (request, response) => {
             order.customerNote = String(body.customerNote).trim().slice(0, 300)
         }
         await order.save()
-        if (appliedCoupon && typeof body.couponCode === 'string' && body.couponCode.trim()) {
+        if (
+            appliedCoupon &&
+            !couponAlreadyOnOrder &&
+            typeof body.couponCode === 'string' &&
+            body.couponCode.trim()
+        ) {
             await recordCouponRedemption({
                 couponId: appliedCoupon.coupon._id,
                 orderId: order._id,
