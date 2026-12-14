@@ -22,6 +22,7 @@ export const TEST_ENV = {
     MONGODB_URI: uri,
     CORS_ORIGINS: 'http://localhost:5173,http://localhost:5174,http://localhost:5175',
     SUPER_ADMIN_SIGNUP_PIN: '246810',
+    DEFAULT_STAFF_PIN: '470213',
     JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-bytes-long!!',
     GEMINI_API_KEY: '',
     GEMINI_DESCRIPTION_MODEL: '',

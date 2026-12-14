@@ -4,6 +4,7 @@ import {
     razorpayKeyId,
     razorpayKeySecret,
     razorpayPayeeName,
+    defaultStaffPin,
 } from '../../../config/env.js'
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
@@ -13,7 +14,6 @@ import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
-import { DEFAULT_STAFF_PIN } from '../staff/adminStaff.service.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -199,7 +199,7 @@ export async function saveManagerStep(admin, body = {}) {
             branchId: branch._id,
         })
 
-        const pinHash = await bcrypt.hash(DEFAULT_STAFF_PIN, 12)
+        const pinHash = await bcrypt.hash(defaultStaffPin, 12)
         if (manager) {
             manager.name = managerName
             manager.email = idType === 'email' ? normalizedValue : undefined

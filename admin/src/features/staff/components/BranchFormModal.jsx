@@ -235,7 +235,7 @@ export default function BranchFormModal({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-primary">
-                  Mobile number * (Default PIN: 801109)
+                  Mobile number * (signs in with the default staff PIN)
                 </label>
                 <input
                   type="text"

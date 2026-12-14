@@ -1,3 +1,4 @@
+import { defaultStaffPin } from '../../../config/env.js'
 import crypto from 'node:crypto'
 import bcrypt from 'bcrypt'
 import Branch from '../../../models/admin/branch.model.js'
@@ -24,11 +25,10 @@ import { bulkCreateTables, createTable } from '../tables/adminTables.service.js'
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
 const PIN_PATTERN = /^\d{6}$/
-export const DEFAULT_STAFF_PIN = '801109'
 
 function parsePin(rawPin) {
     if (rawPin === undefined || rawPin === null || rawPin === '') {
-        return DEFAULT_STAFF_PIN
+        return defaultStaffPin
     }
     const pin = String(rawPin).trim()
     if (!PIN_PATTERN.test(pin)) {

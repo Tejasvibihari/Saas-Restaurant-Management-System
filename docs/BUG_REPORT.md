@@ -7,7 +7,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-001 | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
 | BUG-002 | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
 | BUG-003 | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
-| BUG-004 | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
+| BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
 | BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
 | BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
 | BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
@@ -45,12 +45,18 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Same root cause, second path:** when a super admin permanently deletes restaurant A (`DELETE /super-admin/users/:id`), `superAccountDeletion.service.js:94-98` collects every `/uploads/...` string in A's documents and deletes those files, including any that point into B's folder.
 - **Tests:** `tests/api/adminSettings.test.js`, `tests/api/adminTables.test.js` (splash) and `tests/api/superUsers.test.js` (account deletion), all BUG-003.
 
-## BUG-004: Default staff / manager PIN
+## BUG-004: Default staff / manager PIN — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:27-37` (`DEFAULT_STAFF_PIN = '801109'`, used when `pin` is empty). The admin UI `admin/src/features/staff/components/BranchFormModal.jsx:60-86` never sends `manager.pin`.
 - **Steps:** Owner adds a branch with a manager phone (no PIN field in the form) → `POST /admin/auth/staff-login {phone, pin:"801109"}`.
 - **Expected:** a random PIN shown once to the owner, or creation refused without a PIN.
 - **Actual:** login succeeds with the same well-known PIN for every such account, which gives full branch-manager access.
-- **Test:** `tests/api/adminStaff.test.js` (two BUG-004 tests: staff and manager).
+- **Fix:** the built-in PIN is gone.
+  - **Server:** the default now comes from the required env var `DEFAULT_STAFF_PIN` (`server/src/config/env.js`); the server refuses to start if it is missing or not exactly 6 digits. `adminStaff.service.js` (`parsePin`) and `adminOnboarding.service.js` (manager step) import it from config. `server/.env.example` documents the variable.
+  - **Admin UI:** `StaffFormModal.jsx` no longer pre-fills or sends `801109`; a blank PIN is left out so the server applies its default. The labels and placeholders in `BranchFormModal.jsx`, `BranchManagerModal.jsx` and `LoginPage.jsx` no longer show it.
+- **Remaining risk:** every owner on the same deployment shares one default PIN. Requiring owners to set a PIN, or generating a random one shown once, would close this fully.
+- **Tests:**
+  - `tests/api/adminStaff.test.js`: two BUG-004 tests (staff and manager), now `it`. The old PIN is refused with 401; the configured PIN works.
+  - `tests/unit/config.test.js`: the server refuses to start when the PIN is missing, too short, too long or not digits.
 
 ## BUG-005: Duplicate mobile numbers in different formats
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:40-61` (only whitespace is stripped) and `:479-485` (exact-string duplicate check). Login (`adminAuth.service.js:443-466`) matches on the last 10 digits and takes the first match.

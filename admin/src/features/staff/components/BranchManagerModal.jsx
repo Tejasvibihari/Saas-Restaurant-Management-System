@@ -131,7 +131,7 @@ export default function BranchManagerModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-primary">
-                Mobile number * (Default PIN: 801109)
+                Mobile number *
               </label>
               <input
                 type="text"
@@ -155,14 +155,14 @@ export default function BranchManagerModal({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-primary">
-                6-digit Login PIN Override (default: 801109)
+                6-digit Login PIN (optional)
               </label>
               <input
                 type="password"
                 inputMode="numeric"
                 maxLength={6}
                 value={pin}
-                placeholder="Leave blank for 801109"
+                placeholder="Leave blank for the default PIN"
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className={cx(inputBase, inputState(false), "h-10 px-3 font-mono text-xs tracking-[0.2em]")}
               />

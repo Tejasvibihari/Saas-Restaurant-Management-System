@@ -66,11 +66,12 @@ describe('POST /admin/staff/branches (owner only)', () => {
         expect(res.status).toBe(201)
     })
 
-    it.fails('BUG-004: a manager created without a PIN cannot be logged into with the default PIN', async () => {
+    // BUG-004 (FIXED): the default PIN now comes from DEFAULT_STAFF_PIN; the old built-in PIN no longer works.
+    it('BUG-004: a manager created without a PIN gets the configured default PIN, not a built-in one', async () => {
         const { token } = await createRestaurant()
         await asUser(token).post(`${ST}/branches`).send({ name: 'NoPin', contactNumber: '9', manager: { name: 'M', phone: '9811100015' } })
-        const res = await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: '801109' })
-        expect(res.status).not.toBe(200)
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: '801109' })).status).toBe(401)
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: process.env.DEFAULT_STAFF_PIN })).status).toBe(200)
     })
 
     it('400 when the owner already manages a branch and asks to manage another', async () => {
@@ -357,13 +358,12 @@ describe('branch staff CRUD', () => {
         expect((await asUser(token).delete(`${ST}/${staff._id}`)).status).toBe(403)
     })
 
-    // BUG-004: staff created without a PIN get a hard-coded default PIN, so anyone who knows a staff
-    // member's phone number can sign in as them.
-    it.fails('BUG-004: staff created without a PIN cannot be logged into with a well-known default PIN', async () => {
+    // BUG-004 (FIXED): no built-in default PIN; staff created without one get DEFAULT_STAFF_PIN.
+    it('BUG-004: staff created without a PIN cannot be logged into with the old built-in PIN', async () => {
         const { token, branch } = await createRestaurant()
         await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'NoPin', phone: '9822200011' })
-        const res = await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: '801109' })
-        expect(res.status).not.toBe(200)
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: '801109' })).status).toBe(401)
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: process.env.DEFAULT_STAFF_PIN })).status).toBe(200)
     })
 
     // BUG-005: the duplicate-phone check compares raw strings, so "+91XXXXXXXXXX" and "XXXXXXXXXX" become two
