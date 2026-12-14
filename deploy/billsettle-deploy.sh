@@ -91,12 +91,19 @@ restore_api() {
   rsync -a --delete "${API_KEEP[@]}" "$old/" "$API_DIR/"
   (cd "$API_DIR" && npm ci --omit=dev --no-audit --no-fund) || true
   pm2 reload "$API_PM2" || pm2 restart "$API_PM2" || true
+  if wait_healthy "http://127.0.0.1:$API_PORT/api/v1/health" 45; then
+    log "API: previous version is back and healthy"
+  else
+    log "!!! API IS DOWN: the previous version did not come back healthy either. Act now:"
+    log "!!!   pm2 logs $API_PM2 --lines 50 --nostream   |   billsettle-rollback $ENVIRONMENT"
+  fi
 }
 
 log "API: installing new code into $API_DIR"
 rsync -a --delete "${API_KEEP[@]}" "$WORK/server/" "$API_DIR/"
-if ! (cd "$API_DIR" && npm ci --omit=dev --no-audit --no-fund); then
-  restore_api; die "npm ci failed for the API (rolled back)"
+# npm on the VPS skips install scripts it hasn't approved (allow-scripts), so prove bcrypt's prebuilt binary loads.
+if ! (cd "$API_DIR" && npm ci --omit=dev --no-audit --no-fund && node -e "require('bcrypt')"); then
+  restore_api; die "npm ci failed, or bcrypt does not load, for the API (rolled back)"
 fi
 pm2 reload "$API_PM2"
 if ! wait_healthy "http://127.0.0.1:$API_PORT/api/v1/health" 45; then
@@ -139,6 +146,11 @@ if [[ -n $LANDING_PM2 ]]; then
     rm -rf "$LANDING_DIR"
     mv "$BACKUP/landing" "$LANDING_DIR"
     pm2 reload "$LANDING_PM2" || true
+    if wait_healthy "http://127.0.0.1:$LANDING_PORT/" 60; then
+      log "landing: previous version is back and healthy"
+    else
+      log "!!! LANDING IS DOWN: the previous version did not come back healthy either. Check: pm2 logs $LANDING_PM2"
+    fi
     die "landing did not become healthy (rolled back)"
   fi
   log "landing: healthy"
