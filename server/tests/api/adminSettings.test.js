@@ -113,6 +113,14 @@ describe('PATCH /admin/settings (owner only)', () => {
         expect(res.body.settings.appearance.horizontalLogoUrl).toBe('https://cdn.example/logo.png')
     })
 
+    it('BUG-002: 400 for an SVG logo data URL; nothing is stored', async () => {
+        const { token } = await createRestaurant()
+        const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64')
+        const res = await asUser(token).patch(S).send({ appearance: { logoUrl: `data:image/svg+xml;base64,${svg}` } })
+        expect(res.status).toBe(400)
+        expect((await asUser(token).get(S)).body.settings.appearance.logoUrl || '').not.toMatch(/svg/)
+    })
+
     it('400 for an unsupported image type inside a data URL', async () => {
         const { token } = await createRestaurant()
         const res = await asUser(token).patch(S).send({ appearance: { logoUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' } })

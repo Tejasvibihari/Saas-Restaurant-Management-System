@@ -224,9 +224,41 @@ describe('upload.service', () => {
         expect(await saveRemoteImage(42)).toBeNull()
     })
 
-    // BUG-002: SVG (which can carry <script>) is an allowed upload type and is served from the app's own origin.
-    it.fails('BUG-002: SVG data URLs are rejected', async () => {
+    // BUG-002 (FIXED): only raster images are stored, and the bytes must match the declared type.
+    it('BUG-002: SVG data URLs are rejected', async () => {
         await expect(saveBase64Image(svgDataUrl, { folder: 'admin/unit-svg' })).rejects.toMatchObject({ statusCode: 400 })
+    })
+
+    it('BUG-002: markup disguised as png/jpeg/webp/ico is rejected', async () => {
+        const svg = svgDataUrl.split(',')[1]
+        const folder = `admin/unit-disguised-${Date.now()}`
+        for (const type of ['png', 'jpeg', 'webp', 'x-icon']) {
+            await expect(saveBase64Image(`data:image/${type};base64,${svg}`, { folder })).rejects.toMatchObject({ statusCode: 400 })
+        }
+        expect(fs.existsSync(path.join(UPLOADS_ROOT, folder))).toBe(false) // nothing written
+    })
+
+    it('BUG-002: real jpeg, webp and ico headers are accepted', async () => {
+        const samples = {
+            jpeg: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]),
+            webp: Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x1a, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(4)]),
+            'x-icon': Buffer.from([0, 0, 1, 0, 1, 0, 16, 16]),
+        }
+        for (const [type, bytes] of Object.entries(samples)) {
+            const url = await saveBase64Image(`data:image/${type};base64,${bytes.toString('base64')}`, { folder: 'admin/unit-raster' })
+            expect(fs.existsSync(onDisk(url))).toBe(true)
+            await deleteLocalUpload(url)
+        }
+    })
+
+    it('BUG-002: saveRemoteImage does not store SVG or markup served as an image', async () => {
+        const svg = Buffer.from(svgDataUrl.split(',')[1], 'base64')
+        routeFetch([
+            ['img.test/a.svg', () => new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } })],
+            ['img.test/fake.png', () => new Response(svg, { headers: { 'Content-Type': 'image/png' } })],
+        ])
+        expect(await saveRemoteImage('https://img.test/a.svg')).toBeNull()
+        expect(await saveRemoteImage('https://img.test/fake.png')).toBeNull()
     })
 
     // BUG-016: the server fetches any http(s) URL it is given, including internal/cloud-metadata addresses (SSRF).

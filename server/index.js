@@ -16,7 +16,17 @@ app.use(corsMiddleware)
 app.use(bodyParser.json({ limit: '15mb' }))
 app.use(bodyParser.urlencoded({ extended: false, limit: '15mb' }))
 
-app.use('/uploads', express.static(UPLOADS_ROOT))
+// Uploaded files are never run as pages: no content sniffing, and a sandbox CSP that blocks scripts
+// (this also covers any SVG stored before SVG uploads were refused).
+app.use(
+    '/uploads',
+    (request, response, next) => {
+        response.setHeader('X-Content-Type-Options', 'nosniff')
+        response.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+        next()
+    },
+    express.static(UPLOADS_ROOT),
+)
 app.use('/food', express.static(ADMIN_FOOD_DIR))
 app.get('/api/auth/google/callback', googleCallback)
 app.use('/api/v1', routes)

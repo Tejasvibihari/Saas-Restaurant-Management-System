@@ -1,6 +1,9 @@
 // App-level behaviour: error handler, CORS, body limits, static uploads, public menu, auth misconfiguration.
 import { describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import app from '../../index.js'
+import { UPLOADS_ROOT } from '../../src/services/upload.service.js'
 import Admin from '../../src/models/admin/admin.model.js'
 import Branch from '../../src/models/admin/branch.model.js'
 import SuperSetting from '../../src/models/superAdmin/superSetting.model.js'
@@ -96,6 +99,21 @@ describe('static uploads', () => {
         expect((await api().get('/uploads/../package.json')).status).toBe(404)
         expect((await api().get('/uploads/..%2f..%2fpackage.json')).status).toBe(404)
         expect((await api().get('/uploads/..%5c..%5cpackage.json')).status).toBe(404)
+    })
+
+    it('BUG-002: uploads are served with nosniff and a sandbox CSP (covers SVGs stored before the fix)', async () => {
+        const dir = path.join(UPLOADS_ROOT, 'legacy-test')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(path.join(dir, 'old.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+        try {
+            const res = await api().get('/uploads/legacy-test/old.svg')
+            expect(res.status).toBe(200)
+            expect(res.headers['x-content-type-options']).toBe('nosniff')
+            expect(res.headers['content-security-policy']).toMatch(/sandbox/)
+            expect(res.headers['content-security-policy']).toMatch(/default-src 'none'/)
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true })
+        }
     })
 
     it('unknown API routes → 404', async () => {

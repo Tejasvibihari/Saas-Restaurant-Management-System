@@ -5,7 +5,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | ID | Severity | Area | Summary |
 |---|---|---|---|
 | BUG-001 | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
-| BUG-002 | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
+| BUG-002 ✅ FIXED | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
 | BUG-003 | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
 | BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
@@ -30,12 +30,25 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** `/api/v1/public/menu/branch` is proxied to `localhost:3000`. That gives a connection error, or, if the landing Next.js app is running on its default port 3000, a Next.js 404 page.
 - **Workaround used in E2E:** start the customer app with `VITE_API_URL` pointing at the test server. No app change.
 
-## BUG-002: SVG uploads allowed (stored XSS on the API origin)
+## BUG-002: SVG uploads allowed (stored XSS on the API origin) — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/services/upload.service.js:10-18` (`'image/svg+xml': 'svg'` in `MIME_TO_EXT`). Files are served by `express.static` in `server/index.js` (`/uploads`). `server/src/modules/admin/settings/adminSettings.service.js:48` also allows `svg+xml`.
 - **Reachable anonymously:** `POST /api/v1/public/orders/:orderId/submit-payment` with `screenshotDataUrl: data:image/svg+xml;base64,…` (`publicOrders.routes.js:451`).
 - **Expected:** only raster images (png, jpg, webp) are stored, or SVGs are sanitised or served with `Content-Disposition: attachment` and a restrictive CSP.
 - **Actual:** an SVG with an embedded `<script>` is stored and served as `image/svg+xml` from the API origin. Opening it runs the script with the API's origin, which can make credentialed requests using the `adminToken` cookie.
-- **Tests:** `tests/api/publicOrders.test.js` (anonymous SVG screenshot) and `tests/unit/services.test.js` (`saveBase64Image`), both BUG-002.
+- **Fix:**
+  - **Only raster images are stored.** `upload.service.js` no longer accepts `image/svg+xml`, and the settings validator (`adminSettings.service.js`) no longer allows SVG data URLs.
+  - **File bytes are checked.** The first bytes must match the declared PNG, JPEG, WebP or ICO type, for both uploads and remote images (`isImageContent`). Markup labelled as `image/png` is refused.
+  - **Old SVG files are neutralised.** `server/index.js` serves `/uploads` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; …; sandbox`, so scripts in SVGs stored before the fix do not run when opened.
+  - **Admin and super panels:** the image pickers no longer offer SVG, and the QR print studio converts an SVG logo to a raster image before using it.
+- **Tests:**
+  - `tests/api/publicOrders.test.js`: the anonymous SVG screenshot test, now `it`.
+  - `tests/unit/services.test.js`:
+    - The SVG data URL test, now `it`.
+    - Markup disguised as png/jpeg/webp/ico is refused and nothing is written to disk.
+    - Real jpeg, webp and ico files are accepted.
+    - A remote SVG, or markup served as `image/png`, is not stored.
+  - `tests/api/adminSettings.test.js`: an SVG logo data URL gets 400.
+  - `tests/api/app.test.js`: `/uploads` responses carry `nosniff` and the sandbox CSP.
 
 ## BUG-003: Cross-tenant file deletion through settings logos
 - **Where:** `server/src/modules/admin/settings/adminSettings.service.js:46-63` (`validateImageValue` accepts any `/uploads/...` path) and `:150-171` (the previous value is passed to `deleteLocalUpload` when it changes).

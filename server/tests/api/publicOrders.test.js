@@ -287,8 +287,8 @@ describe('POST /public/orders/:id/submit-payment', () => {
         expect((await anon.post(url).send({ token: s.takeaway.qrToken, sessionId: SESSION })).status).toBe(404)
     })
 
-    // BUG-002: SVG screenshots (which can carry scripts) are accepted from anonymous customers.
-    it.fails('BUG-002: an SVG "screenshot" is rejected', async () => {
+    // BUG-002 (FIXED): SVG screenshots (which can carry scripts) are refused.
+    it('BUG-002: an SVG "screenshot" is rejected', async () => {
         const s = await shop()
         const order = (await takeawayOrder(s)).body.order
         const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.domain)</script></svg>').toString('base64')
