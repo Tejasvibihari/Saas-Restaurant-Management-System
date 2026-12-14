@@ -16,10 +16,11 @@ import {
     sendSmtpEmail,
     sendWhatsAppAlert,
 } from '../../src/services/notificationDispatch.service.js'
-import { deleteLocalUpload, saveBase64Image, saveRemoteImage, UPLOADS_ROOT } from '../../src/services/upload.service.js'
+import { deleteLocalUpload, remoteTransport, saveBase64Image, saveRemoteImage, UPLOADS_ROOT } from '../../src/services/upload.service.js'
 import { assertKnownFields, assertObjectId, escapeRegExp, HttpError, isObjectId, isPlainObject, parseBooleanQuery, parseStringQuery } from '../../src/utils/http.js'
 import { compareVersions, parseVersion } from '../../src/utils/semver.js'
 import { PNG_DATA_URL } from '../helpers/api.js'
+import { useRealTransport } from '../helpers/remote.js'
 import { createRestaurant } from '../helpers/factories.js'
 import { fetchCalls, routeFetch } from '../helpers/fetch.js'
 import { mailOutbox } from '../helpers/mail.js'
@@ -261,12 +262,11 @@ describe('upload.service', () => {
         expect(await saveRemoteImage('https://img.test/fake.png')).toBeNull()
     })
 
-    // BUG-016: the server fetches any http(s) URL it is given, including internal/cloud-metadata addresses (SSRF).
-    it.fails('BUG-016: saveRemoteImage refuses private / link-local addresses', async () => {
-        routeFetch([[/./, () => new Response('', { status: 404 })]])
-        for (const u of ['http://169.254.169.254/latest/meta-data/', 'http://127.0.0.1:27017/', 'http://10.0.0.5/admin', 'http://localhost:3009/api/v1/health']) {
-            await saveRemoteImage(u)
-        }
+    // BUG-016 (FIXED): the guard itself (IP pinning, redirects, size, timeout) is tested in tests/unit/publicUrl.test.js.
+    it('BUG-016: saveRemoteImage downloads only through the guarded transport, capped at 5 MB and 10 s', async () => {
+        useRealTransport()
+        expect(await saveRemoteImage('http://169.254.169.254/latest/meta-data/')).toBeNull()
+        expect(remoteTransport.get).toHaveBeenCalledWith('http://169.254.169.254/latest/meta-data/', { maxBytes: 5 * 1024 * 1024, timeoutMs: 10_000 })
         expect(fetch).not.toHaveBeenCalled()
     })
 })

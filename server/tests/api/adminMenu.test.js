@@ -16,6 +16,8 @@ import {
     createStaff,
 } from '../helpers/factories.js'
 import { routeFetch } from '../helpers/fetch.js'
+import { routeDns } from '../helpers/dns.js'
+import { useRealTransport } from '../helpers/remote.js'
 
 const M = '/admin/menu'
 const fakeId = () => String(new mongoose.Types.ObjectId())
@@ -171,6 +173,18 @@ describe('items', () => {
         expect(ok.body.item.imageUrl).toMatch(/^\/uploads\//)
         const bad = await asUser(token).post(`${M}/items`).send({ name: 'Remote2', price: 5, imageUrl: 'https://cdn.example/broken.png' })
         expect(bad.body.item.imageUrl).toBe('https://cdn.example/broken.png')
+    })
+
+    it('BUG-016: an internal imageUrl is never fetched by the server', async () => {
+        const { token } = await createRestaurant()
+        useRealTransport()
+        routeDns({ 'metadata.evil.test': '169.254.169.254' })
+        for (const imageUrl of ['http://169.254.169.254/latest/meta-data/', 'http://127.0.0.1:27017/', 'http://metadata.evil.test/x.png']) {
+            const res = await asUser(token).post(`${M}/items`).send({ name: `Ssrf ${imageUrl.length}`, price: 5, imageUrl })
+            expect(res.status).toBe(201)
+            expect(res.body.item.imageUrl).not.toMatch(/^\/uploads\//)
+        }
+        expect(fetch).not.toHaveBeenCalled()
     })
 
     it('list filters: search, categoryId, foodType, isCombo; 400 on bad filters', async () => {

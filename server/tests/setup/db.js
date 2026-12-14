@@ -3,6 +3,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import { mongoUri } from '../../src/config/env.js'
 import { assertSafeTestDatabase } from './guard.js'
 import { mailOutbox } from '../helpers/mail.js'
+import dns from 'node:dns'
+import { stubLookup } from '../helpers/dns.js'
+import { fetchBackedTransport } from '../helpers/remote.js'
+import { remoteTransport } from '../../src/services/upload.service.js'
+
+vi.spyOn(remoteTransport, 'get')
 
 // Check what the app itself will use, after config/env.js has run dotenv.
 assertSafeTestDatabase(mongoUri)
@@ -23,6 +29,8 @@ beforeEach(async () => {
     fetch.mockImplementation(async (url) => {
         throw new Error(`Unexpected outbound fetch in test: ${String(url)}`)
     })
+    dns.promises.lookup.mockImplementation(stubLookup())
+    remoteTransport.get.mockImplementation(fetchBackedTransport)
 })
 
 afterEach(async () => {

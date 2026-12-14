@@ -10,6 +10,8 @@
 import crypto from 'node:crypto'
 import { inject, vi } from 'vitest'
 import { assertSafeTestDatabase } from './guard.js'
+import dns from 'node:dns'
+import { stubLookup } from '../helpers/dns.js'
 
 const baseUri = inject('mongoUri')
 const dbName = `rms_${process.env.VITEST_POOL_ID ?? '0'}_${crypto.randomBytes(4).toString('hex')}_test`
@@ -57,6 +59,9 @@ const fetchMock = vi.fn(async (url) => {
     throw new Error(`Unexpected outbound fetch in test: ${String(url)}`)
 })
 vi.stubGlobal('fetch', fetchMock)
+
+// ---- DNS: no real lookups (see tests/helpers/dns.js). ----
+vi.spyOn(dns.promises, 'lookup').mockImplementation(stubLookup())
 
 // ---- Email: capture instead of sending. ----
 vi.mock('nodemailer', async () => {

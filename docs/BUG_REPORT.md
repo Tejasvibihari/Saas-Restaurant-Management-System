@@ -19,7 +19,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-013 | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
 | BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
 | BUG-015 | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
-| BUG-016 | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
+| BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
 
 ---
 
@@ -172,12 +172,28 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** the cell is exported as a live formula.
 - **Test:** `tests/api/superPlatform.test.js` (BUG-015).
 
-## BUG-016: SSRF through remote menu images
+## BUG-016: SSRF through remote menu images — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/services/upload.service.js:65-80` (`saveRemoteImage` fetches any `http(s)://` URL). It is reached from menu item create/update with an `imageUrl` and from AI menu import (owner and manager).
 - **Steps:** `POST /admin/menu/items {name:"x", price:1, imageUrl:"http://169.254.169.254/latest/meta-data/"}`.
 - **Expected:** private, loopback and link-local addresses are refused, and redirects to them are not followed.
 - **Actual:** the server makes the request from inside its network. The response is kept only if it has an image content type, so this is mostly blind SSRF (port scanning, internal GET side effects).
-- **Test:** `tests/unit/services.test.js` (BUG-016).
+- **Fix:** remote images are downloaded with `httpGetPublic` (`server/src/utils/publicUrl.js`), built on Node's `http`/`https` with no new dependency, instead of `fetch`.
+  - **Public addresses only.** A host is refused if any address it resolves to is loopback, 0/8, 10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16 (cloud metadata), multicast or reserved; IPv6 `::1`, `::`, `fc00::/7`, `fe80::/10` or `ff00::/8`; or IPv4 inside IPv6 (`::ffff:` and NAT64 forms). Also refused: `localhost`, URLs with a username or password, and anything other than http(s).
+  - **Pinned IP, no rebinding.** The DNS lookup happens once, inside the socket's own `lookup` hook. Every address is checked there and the connection uses exactly those addresses, so no second lookup can swap in an internal one. Literal IPs are checked before connecting.
+  - **Redirects:** followed by hand, at most 3, and each hop is checked and pinned the same way. A public URL that redirects to `127.0.0.1` or `169.254.169.254` is refused without contacting the target.
+  - **Limits:** 5 MB, checked against `Content-Length` and the streamed bytes; 10 s total deadline across all hops.
+  - **Refused URLs:** never fetched. The menu item keeps the URL as typed, which only the customer's own browser loads.
+- **Tests:**
+  - `tests/unit/publicUrl.test.js` (new), against real local HTTP servers: a "public" one on 127.0.0.2 and an "internal" sentinel on 127.0.0.1 that must never be hit. It covers:
+    - Downloads work by IP and by hostname.
+    - Blocked targets in every form (loopback, IPv6, hex and decimal IPs, mixed DNS answers, metadata, credentials, ftp).
+    - Redirects to 127.0.0.1, 169.254.169.254 or an internal hostname are refused, and the target is never contacted.
+    - A public redirect is followed; a redirect loop stops after 3.
+    - DNS rebinding: exactly one lookup per connection, and the socket uses the address that passed.
+    - Size cap, both declared and streamed; the timeout; and an `isPublicAddress` table.
+  - `tests/unit/services.test.js`: the BUG-016 test is now `it`. `saveRemoteImage` uses the guarded transport with 5 MB / 10 s.
+  - `tests/api/adminMenu.test.js`: an internal `imageUrl` on a menu item is never fetched.
+  - Tests never do real DNS (`tests/helpers/dns.js`). Other remote-image tests route the transport through the stubbed `fetch` (`tests/helpers/remote.js`).
 
 ---
 

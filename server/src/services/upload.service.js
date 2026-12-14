@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HttpError } from '../utils/http.js'
+import { httpGetPublic } from '../utils/publicUrl.js'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 export const UPLOADS_ROOT = path.resolve(currentDir, '../../uploads')
@@ -73,6 +74,12 @@ export async function saveBase64Image(dataUrl, { folder = 'general', prefix = 'i
     return `/uploads/${urlFolder}${filename}`
 }
 
+const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024
+const REMOTE_IMAGE_TIMEOUT_MS = 10_000
+
+// The download transport, as an object so tests can stand in for the network.
+export const remoteTransport = { get: httpGetPublic }
+
 /**
  * Downloads a remote http(s) image and saves it locally into `server/uploads/<folder>/`.
  * Returns `/uploads/...` on success, or `null` if the remote fetch fails.
@@ -83,22 +90,20 @@ export async function saveRemoteImage(imageUrl, { folder = 'general', prefix = '
     }
 
     try {
-        const res = await fetch(imageUrl.trim(), {
-            signal: AbortSignal.timeout(8000),
-            headers: { 'User-Agent': 'Mozilla/5.0' },
+        // SSRF guard (BUG-016): public addresses only, IP pinned at connect time, every redirect hop
+        // checked, at most 5 MB and 10 s.
+        const res = await remoteTransport.get(imageUrl.trim(), {
+            maxBytes: MAX_REMOTE_IMAGE_BYTES,
+            timeoutMs: REMOTE_IMAGE_TIMEOUT_MS,
         })
-        if (!res.ok) return null
+        if (!res || res.status < 200 || res.status >= 300) return null
 
-        const contentType = (res.headers.get('content-type') || '')
-            .split(';')[0]
-            .trim()
-            .toLowerCase()
+        const contentType = (res.contentType || '').split(';')[0].trim().toLowerCase()
         const ext = MIME_TO_EXT[contentType]
         if (!ext) return null
 
-        const arrayBuf = await res.arrayBuffer()
-        const buffer = Buffer.from(arrayBuf)
-        if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+        const buffer = res.body
+        if (!buffer || buffer.length === 0 || buffer.length > MAX_REMOTE_IMAGE_BYTES) {
             return null
         }
         if (!isImageContent(buffer, ext)) return null
