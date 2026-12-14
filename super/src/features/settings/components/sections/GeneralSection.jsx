@@ -98,6 +98,25 @@ export default function GeneralSection({ form, changes, className }) {
       />
 
       <div className="space-y-3">
+        <SubHeading>QR code credit</SubHeading>
+        <SwitchField
+          form={form}
+          path="general.qrCreditEnabled"
+          label="Show credit on restaurant QR codes"
+          hint="Printed small at the bottom of every QR card restaurants design, print or download."
+        />
+        {form.get("general.qrCreditEnabled") !== false && (
+          <TextField
+            form={form}
+            path="general.qrCreditText"
+            label="Credit text"
+            hint="Up to 60 characters, e.g. by Root Technology."
+            placeholder="by Root Technology"
+          />
+        )}
+      </div>
+
+      <div className="space-y-3">
         <SubHeading>Regional defaults</SubHeading>
         <FieldGrid>
           <TextField

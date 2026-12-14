@@ -12,6 +12,8 @@ import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
 import useTables from "../../tables/hooks/useTables";
 import ThermalInvoiceModal from "../components/ThermalInvoiceModal";
+import { markOrderPrinted, printKot, readLedger } from "../../printing/kotPrint";
+import { KOT_MODES, useKotSettings } from "../../printing/kotSettings";
 
 const STATUS_TABS = [
   { id: "active", label: "Active Orders" },
@@ -48,6 +50,19 @@ export default function OrdersPage() {
   const [busyId, setBusyId] = useState(null);
   const [previewScreenshot, setPreviewScreenshot] = useState(null);
   const [invoiceOrder, setInvoiceOrder] = useState(null);
+  const kot = useKotSettings();
+  const [kotPrintingId, setKotPrintingId] = useState(null);
+
+  const handlePrintKot = async (order) => {
+    setKotPrintingId(order.id);
+    try {
+      const printedBefore = Boolean(readLedger()[String(order.id)]);
+      await printKot(order, order.items, { kind: printedBefore ? "reprint" : "new" });
+      markOrderPrinted(order);
+    } finally {
+      setKotPrintingId(null);
+    }
+  };
   const [discountOrder, setDiscountOrder] = useState(null);
   const [discountType, setDiscountType] = useState("percentage");
   const [discountValue, setDiscountValue] = useState("");
@@ -439,6 +454,17 @@ export default function OrdersPage() {
                         </Button>
                       )}
                     </div>
+                  )}
+
+                  {kot.mode !== KOT_MODES.off && order.status !== "cancelled" && (order.items?.length ?? 0) > 0 && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={kotPrintingId === order.id}
+                      onClick={() => handlePrintKot(order)}
+                    >
+                      {kot.mode === KOT_MODES.auto ? "Reprint KOT" : "Print KOT"}
+                    </Button>
                   )}
 
                   {(order.paymentStatus === "paid" || order.invoice?.invoiceNumber) && (

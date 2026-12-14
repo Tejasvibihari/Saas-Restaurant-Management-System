@@ -69,6 +69,9 @@ const superSettingSchema = new Schema(
             dateFormat: { type: String, default: "DD/MM/YYYY" }, // DD/MM/YYYY | MM/DD/YYYY | YYYY-MM-DD
             timeFormat: { type: String, default: "12h" }, // 12h | 24h
             deliveryEnabled: { type: Boolean, default: false },
+            /** Small credit printed on every restaurant QR card (designed, printed or downloaded). */
+            qrCreditEnabled: { type: Boolean, default: true },
+            qrCreditText: { type: String, trim: true, maxlength: 60, default: "by Root Technology" },
         },
 
         /* 2. SECURITY: rules for signing in to the admin panel */
@@ -257,7 +260,7 @@ superSettingSchema.statics.getSettings = function getSettings() {
     return this.findOneAndUpdate(
         { key: SINGLETON_KEY },
         { $setOnInsert: { key: SINGLETON_KEY } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
     );
 };
 
@@ -282,7 +285,7 @@ superSettingSchema.statics.updateSettings = function updateSettings(patch, admin
             $setOnInsert: { key: SINGLETON_KEY },
         },
         {
-            new: true,
+            returnDocument: 'after',
             upsert: true,
             setDefaultsOnInsert: true,
             runValidators: true,

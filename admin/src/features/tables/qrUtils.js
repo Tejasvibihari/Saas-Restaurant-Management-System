@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import QRCode from "qrcode";
+import { drawQrCredit } from "./print/qrCredit";
 
 const CUSTOMER_BASE = (
   import.meta.env.VITE_CUSTOMER_URL ||
@@ -105,6 +106,8 @@ export async function renderQrCardBlob(table, branchName, restaurantName) {
   ctx.fillStyle = "#165823";
   ctx.font = "600 20px Inter, system-ui, sans-serif";
   ctx.fillText("Scan to view menu & order", 300, 712);
+
+  drawQrCredit(ctx, canvas.width, canvas.height, { fontPx: 14, bottomPx: 8 });
 
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), "image/png");

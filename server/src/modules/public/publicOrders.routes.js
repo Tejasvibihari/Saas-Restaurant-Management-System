@@ -448,7 +448,10 @@ router.post('/:orderId/submit-payment', async (request, response) => {
         typeof body.screenshotDataUrl === 'string' &&
         body.screenshotDataUrl.startsWith('data:image/')
     ) {
-        screenshotUrl = await saveBase64Image(body.screenshotDataUrl, 'admin/payments')
+        screenshotUrl = await saveBase64Image(body.screenshotDataUrl, {
+            folder: `admin/${order.adminId}/payments`,
+            prefix: 'payment',
+        })
     }
 
     order.paymentApp = String(body.paymentApp ?? 'upi').trim().slice(0, 40)

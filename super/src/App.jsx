@@ -8,6 +8,7 @@ import AppReleasesPage from "./features/appReleases/pages/AppReleasesPage";
 import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
 import RestaurantOverviewPage from "./features/restaurants/pages/RestaurantOverviewPage";
+import RestaurantSetupPage from "./features/restaurants/pages/RestaurantSetupPage";
 import RestaurantsPage from "./features/restaurants/pages/RestaurantsPage";
 import SettingPage from "./features/settings/pages/SettingPage";
 import SubscriptionsPage from "./features/subscriptions/pages/SubscriptionsPage";
@@ -39,6 +40,7 @@ const adminRoutes = [
     element: PAGE_ELEMENTS[item.to] ?? <PagePlaceholder item={item} />,
   })),
   { path: "/restaurants/:id", element: <RestaurantOverviewPage /> },
+  { path: "/restaurants/:id/setup", element: <RestaurantSetupPage /> },
 ];
 
 const router = createBrowserRouter([

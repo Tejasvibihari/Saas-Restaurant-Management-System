@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import { resolveMediaUrl } from "../../../lib/apiClient";
 import { buildTableMenuUrl } from "../qrUtils";
 import { drawDesignIcon } from "./qrDesignIcons";
+import { drawQrCredit } from "./qrCredit";
 import {
   FONT_OPTIONS,
   GOOGLE_FONTS_HREF,
@@ -641,6 +642,14 @@ export async function renderDesignToCanvas(canvas, design, opts = {}) {
   }
 
   drawBorder(ctx, design, W, H, pxPerMm);
+  // Platform credit (super admin setting), ~2.2 mm text just above the bottom edge.
+  const borderMm = (Number(design.border?.width) || 0) > 0
+    ? (Number(design.border?.inset) || 0) + Number(design.border.width) * (design.border?.style === "double" ? 3.5 : 1)
+    : 0;
+  drawQrCredit(ctx, W, H, {
+    fontPx: 2.2 * pxPerMm,
+    bottomPx: (1.6 + borderMm) * pxPerMm + corner * 0.3,
+  });
   ctx.restore();
   return true;
 }

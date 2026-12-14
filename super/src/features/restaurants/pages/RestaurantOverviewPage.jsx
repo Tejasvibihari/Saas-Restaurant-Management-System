@@ -1,4 +1,5 @@
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import Avatar from "../../../components/ui/Avatar";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
@@ -15,6 +16,8 @@ import {
 } from "../../admin/components/DashboardWidgets";
 import { formatCurrency, formatNumber, formatRelative } from "../../admin/dashboardFormat";
 import BranchCard from "../components/BranchCard";
+import DeleteAccountModal from "../components/DeleteAccountModal";
+import useToast from "../../../hooks/useToast";
 import useRestaurantOverview from "../hooks/useRestaurantOverview";
 import {
   ACCOUNT_STATUS_VARIANT,
@@ -84,6 +87,9 @@ function InfoRow({ label, children }) {
 export default function RestaurantOverviewPage() {
   const { id } = useParams();
   const { days, setDays, data, status, refreshing, error, reload } = useRestaurantOverview(id, 30);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [deleting, setDeleting] = useState(false);
 
   const controls = (
     <div className="flex flex-wrap items-center gap-3">
@@ -200,6 +206,42 @@ export default function RestaurantOverviewPage() {
         </div>
         {controls}
       </header>
+
+      {/* Super admin actions */}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <Link
+          to={`/restaurants/${id}/setup`}
+          className="inline-flex h-9 items-center gap-2 rounded-full bg-primary px-4 text-[13px] font-semibold text-app transition-all hover:-translate-y-px hover:bg-primary/90"
+        >
+          <Icon name="features" className="size-4" /> Set up menu
+        </Link>
+        <Link
+          to={`/restaurants/${id}/setup?tab=tables`}
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-subtle bg-card-2 px-4 text-[13px] font-semibold text-primary transition-all hover:-translate-y-px hover:bg-elevated"
+        >
+          <Icon name="dashboard" className="size-4" /> Set up tables
+        </Link>
+        <Button
+          variant="danger"
+          size="sm"
+          className="ml-auto"
+          leftIcon={<Icon name="trash" className="size-4" />}
+          onClick={() => setDeleting(true)}
+        >
+          Delete account
+        </Button>
+      </div>
+
+      {deleting && (
+        <DeleteAccountModal
+          admin={{ id, name: owner.name, email: owner.email, phone: owner.phone, restaurantName: restaurant.name }}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            toast.success(`${displayName} and all its data were permanently deleted.`);
+            navigate("/restaurants", { replace: true });
+          }}
+        />
+      )}
 
       {error && (
         <p role="alert" className="mb-4 rounded-xl border border-error/30 bg-error/10 px-4 py-2.5 text-[13px] text-error">

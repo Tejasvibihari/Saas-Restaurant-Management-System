@@ -107,6 +107,12 @@ export const NAV_GROUPS = [
         description: "Contact Super Admin via WhatsApp, phone, email, or live chat.",
       },
       {
+        to: "/printer",
+        label: "KOT Printer",
+        icon: "printer",
+        description: "Print kitchen order tickets automatically, on click, or not at all on this device.",
+      },
+      {
         to: "/settings",
         label: "Settings",
         icon: "settings",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import apiClient from "../../../lib/apiClient";
+import { setQrCredit } from "../print/qrCredit";
 
 export default function useTables() {
   const [branches, setBranches] = useState([]);
@@ -23,6 +24,7 @@ export default function useTables() {
         setSelectedBranchId(data.branch._id);
       }
       setTables(Array.isArray(data?.tables) ? data.tables : []);
+      setQrCredit(data?.qrCredit);
       setStatus("ready");
     } catch (err) {
       setError(err?.message || "Couldn't load tables.");

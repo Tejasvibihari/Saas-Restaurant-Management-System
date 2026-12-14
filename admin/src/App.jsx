@@ -15,6 +15,7 @@ import MenuPage from "./features/menu/pages/MenuPage";
 import OnboardingPage from "./features/onboarding/pages/OnboardingPage";
 import CustomersPage from "./features/orders/pages/CustomersPage";
 import OrdersPage from "./features/orders/pages/OrdersPage";
+import PrinterSetupPage from "./features/printing/pages/PrinterSetupPage";
 import TakeOrderPage from "./features/orders/pages/TakeOrderPage";
 import ReportsPage from "./features/reports/pages/ReportsPage";
 import SettingsPage from "./features/settings/pages/SettingsPage";
@@ -42,6 +43,7 @@ const PAGE_ELEMENTS = {
   "/reports": <ReportsPage />,
   "/support": <SupportPage />,
   "/settings": <SettingsPage />,
+  "/printer": <PrinterSetupPage />,
 };
 
 const adminRoutes = NAV_ITEMS.map((item) => ({

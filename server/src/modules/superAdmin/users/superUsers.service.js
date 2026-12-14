@@ -304,7 +304,7 @@ export async function updateUserStatus(id, status) {
     const admin = await Admin.findByIdAndUpdate(
         id,
         { $set: { status } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
     )
     if (!admin) {
         throw new HttpError(404, 'User not found.')

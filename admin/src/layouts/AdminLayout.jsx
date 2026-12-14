@@ -5,6 +5,8 @@ import TopNav from "../components/layout/TopNav";
 import { APP_NAME } from "../config/brand";
 import { findNavItem } from "../config/navigation";
 import useAuth from "../features/auth/hooks/useAuth";
+import { canAccessPath } from "../features/auth/permissions";
+import KotAutoPrinter from "../features/printing/KotAutoPrinter";
 import {
   APPEARANCE_EVENT,
   applyAppearance,
@@ -124,6 +126,7 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-app text-primary lg:flex">
+      {user && canAccessPath(user, "/orders") && <KotAutoPrinter />}
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={toggleCollapsed}

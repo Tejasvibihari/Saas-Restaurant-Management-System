@@ -143,6 +143,9 @@ async function resolveSession(request, response) {
 
 /** Allows any authenticated Owner, Branch Manager, or Branch Staff. */
 export async function requireSession(request, response, next) {
+    // Super admin acting as this owner (set only by the super-admin bridge
+    // after requireSuperAdmin; see superActAs.routes.js).
+    if (request.superActing) return next()
     const session = await resolveSession(request, response)
     if (!session) return undefined
 
@@ -156,6 +159,7 @@ export async function requireSession(request, response, next) {
 
 /** Strictly requires the Restaurant Owner (Admin) account. */
 export async function requireAdmin(request, response, next) {
+    if (request.superActing) return next()
     const session = await resolveSession(request, response)
     if (!session) return undefined
 

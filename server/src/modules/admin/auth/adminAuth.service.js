@@ -578,7 +578,7 @@ async function issueEmailOtp({ purpose, email, subject, heading }) {
                 expiresAt,
             },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
     )
 
     let sent = false
@@ -797,7 +797,7 @@ export async function requestStaffPinReset({ phone } = {}) {
                     expiresAt,
                 },
             },
-            { upsert: true, new: true },
+            { upsert: true, returnDocument: 'after' },
         )
 
         await sendAuthOtpEmail({
@@ -890,7 +890,7 @@ export async function requestSignupOtp({ name, identifier }) {
                 expiresAt,
             },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
     )
 
     if (process.env.NODE_ENV !== 'production') {

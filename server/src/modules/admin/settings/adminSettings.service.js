@@ -129,7 +129,7 @@ export async function getAdminSettings(adminId) {
     return AdminSetting.findOneAndUpdate(
         { adminId },
         { $setOnInsert: { adminId } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
     )
 }
 
@@ -182,7 +182,7 @@ export async function updateAdminSettings(adminId, body) {
             $setOnInsert: { adminId },
         },
         {
-            new: true,
+            returnDocument: 'after',
             upsert: true,
             setDefaultsOnInsert: true,
             runValidators: true,

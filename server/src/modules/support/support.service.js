@@ -399,7 +399,7 @@ export async function updateSuperSupportThreadStatus(threadId, status) {
     const thread = await SupportThread.findByIdAndUpdate(
         threadId,
         { $set: { status } },
-        { new: true },
+        { returnDocument: 'after' },
     )
     if (!thread) throw new HttpError(404, 'Support conversation not found.')
     return toClientThread(thread)

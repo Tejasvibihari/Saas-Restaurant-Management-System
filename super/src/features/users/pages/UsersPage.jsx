@@ -6,6 +6,7 @@ import NoticeCard from "../../../components/ui/NoticeCard";
 import PageHeader from "../../../components/ui/PageHeader";
 import Spinner from "../../../components/ui/Spinner";
 import useConfirm from "../../../hooks/useConfirm";
+import DeleteAccountModal from "../../restaurants/components/DeleteAccountModal";
 import UserDetailModal from "../components/UserDetailModal";
 import UserFilters from "../components/UserFilters";
 import UserPagination from "../components/UserPagination";
@@ -32,6 +33,7 @@ export default function UsersPage() {
   } = useUsers();
 
   const [selectedUser, setSelectedUser] = useState(null);
+  const [deletingUser, setDeletingUser] = useState(null);
 
   const handleViewUser = async (user) => {
     setSelectedUser(user);
@@ -145,7 +147,26 @@ export default function UsersPage() {
           const updated = await updateUserBranch(userId, branchId, payload);
           if (updated) setSelectedUser(updated);
         }}
+        onDeleteAccount={(u) => setDeletingUser(u)}
       />
+
+      {deletingUser && (
+        <DeleteAccountModal
+          admin={{
+            id: deletingUser.id,
+            name: deletingUser.name,
+            email: deletingUser.email,
+            phone: deletingUser.phone,
+            restaurantName: deletingUser.restaurant?.name,
+          }}
+          onClose={() => setDeletingUser(null)}
+          onDeleted={() => {
+            setDeletingUser(null);
+            setSelectedUser(null);
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

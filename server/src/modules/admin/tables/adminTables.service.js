@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import Branch from '../../../models/admin/branch.model.js'
+import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import Table, { TABLE_NUMBER_PATTERN } from '../../../models/admin/table.model.js'
 import { deleteLocalUpload, saveBase64Image } from '../../../services/upload.service.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
@@ -48,6 +49,17 @@ async function resolveAdminBranch(adminId, branchId, actorBranchId = null) {
     return branch
 }
 
+/** Platform credit printed on QR cards; controlled from super admin settings. */
+export async function getQrCredit() {
+    try {
+        const settings = await SuperSetting.getSettings()
+        const text = String(settings?.general?.qrCreditText ?? '').trim()
+        return { enabled: settings?.general?.qrCreditEnabled !== false && Boolean(text), text }
+    } catch {
+        return { enabled: false, text: '' }
+    }
+}
+
 export async function getTablesOverview(adminId, branchId, actorBranchId = null) {
     const activeBranch = await resolveAdminBranch(adminId, branchId, actorBranchId)
     const branches = actorBranchId
@@ -65,6 +77,7 @@ export async function getTablesOverview(adminId, branchId, actorBranchId = null)
         branches: branches.length > 0 ? branches : [activeBranch.toObject()],
         branch: activeBranch.toObject(),
         tables: tables.map((t) => t.toClient()),
+        qrCredit: await getQrCredit(),
     }
 }
 
@@ -327,7 +340,7 @@ export async function updateBranchTheme(adminId, branchId, body = {}, actorBranc
     return branch.toObject()
 }
 
-async function resolveSplashImage(nextUrl, previousUrl) {
+async function resolveSplashImage(nextUrl, previousUrl, adminId) {
     if (nextUrl === undefined) return { url: previousUrl ?? '', toDelete: null }
     if (!nextUrl) {
         return {
@@ -337,7 +350,10 @@ async function resolveSplashImage(nextUrl, previousUrl) {
     }
     const trimmed = String(nextUrl).trim()
     if (trimmed.startsWith('data:image/')) {
-        const saved = await saveBase64Image(trimmed, 'admin/branches')
+        const saved = await saveBase64Image(trimmed, {
+            folder: `admin/${adminId}/branches`,
+            prefix: 'splash',
+        })
         return {
             url: saved,
             toDelete:
@@ -360,8 +376,8 @@ export async function updateBranchSplash(adminId, branchId, body = {}, actorBran
     const current = branch.splashScreen ?? {}
 
     const [logoRes, extraRes] = await Promise.all([
-        resolveSplashImage(body.logoUrl, current.logoUrl),
-        resolveSplashImage(body.extraImageUrl, current.extraImageUrl),
+        resolveSplashImage(body.logoUrl, current.logoUrl, adminId),
+        resolveSplashImage(body.extraImageUrl, current.extraImageUrl, adminId),
     ])
 
     branch.splashScreen = {
@@ -465,7 +481,13 @@ function collectDesignUploads(design) {
     const urls = new Set()
     if (!design || typeof design !== 'object') return urls
     const add = (u) => {
-        if (typeof u === 'string' && u.startsWith(`/uploads/${QR_DESIGN_UPLOAD_FOLDER}/`)) urls.add(u)
+        if (
+            typeof u === 'string' &&
+            (u.startsWith(`/uploads/${QR_DESIGN_UPLOAD_FOLDER}/`) ||
+                /^\/uploads\/admin\/[a-f\d]{24}\/qr-designs\//i.test(u))
+        ) {
+            urls.add(u)
+        }
     }
     add(design.logoUrl)
     add(design.background?.imageUrl)
@@ -475,7 +497,7 @@ function collectDesignUploads(design) {
     return urls
 }
 
-async function persistDesignImage(value) {
+async function persistDesignImage(value, adminId) {
     if (typeof value !== 'string') return ''
     const trimmed = value.trim()
     if (!trimmed) return ''
@@ -487,7 +509,10 @@ async function persistDesignImage(value) {
         if (trimmed.length * 0.75 > QR_DESIGN_MAX_IMAGE_BYTES) {
             throw new HttpError(400, 'Each QR design image must be 5 MB or smaller.')
         }
-        return saveBase64Image(trimmed, { folder: QR_DESIGN_UPLOAD_FOLDER, prefix: 'qr' })
+        return saveBase64Image(trimmed, {
+            folder: adminId ? `admin/${adminId}/qr-designs` : QR_DESIGN_UPLOAD_FOLDER,
+            prefix: 'qr',
+        })
     }
     return trimmed.slice(0, 600)
 }
@@ -541,9 +566,9 @@ export async function updateBranchQrDesign(adminId, branchId, body = {}, actorBr
     const design = cleanDesignValue(stripped)
 
     const [logoUrl, bgUrl, ...elementUrls] = await Promise.all([
-        persistDesignImage(logoSource),
-        persistDesignImage(bgSource),
-        ...elementSources.map((src) => (src === undefined ? Promise.resolve(undefined) : persistDesignImage(src))),
+        persistDesignImage(logoSource, adminId),
+        persistDesignImage(bgSource, adminId),
+        ...elementSources.map((src) => (src === undefined ? Promise.resolve(undefined) : persistDesignImage(src, adminId))),
     ])
 
     design.logoUrl = logoUrl

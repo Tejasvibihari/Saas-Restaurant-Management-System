@@ -229,6 +229,7 @@ const email = optional(isEmail, "Enter a valid email address.");
 
 const RULES = {
   "general.platformName": required("Platform name"),
+  "general.qrCreditText": (v) => (String(v ?? "").trim().length > 60 ? "Keep the credit to 60 characters or fewer." : null),
   "general.logoUrl": url,
   "general.faviconUrl": url,
   "general.websiteUrl": url,

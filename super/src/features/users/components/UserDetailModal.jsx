@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import Avatar from "../../../components/ui/Avatar";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
@@ -47,6 +48,7 @@ export default function UserDetailModal({
   onClose,
   onSaveProfile,
   onSaveBranch,
+  onDeleteAccount,
 }) {
   const titleId = useId();
   const [activeTab, setActiveTab] = useState("profile");
@@ -689,7 +691,25 @@ export default function UserDetailModal({
         </div>
       )}
 
-      <div className="flex items-center justify-end border-t border-subtle px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {onDeleteAccount && (
+            <Button
+              variant="danger"
+              size="sm"
+              leftIcon={<Icon name="trash" className="size-4" />}
+              onClick={() => onDeleteAccount(user)}
+            >
+              Delete account
+            </Button>
+          )}
+          <Link
+            to={`/restaurants/${user?.id}/setup`}
+            className="inline-flex h-9 items-center rounded-full border border-subtle bg-card-2 px-4 text-[13px] font-semibold text-primary hover:bg-elevated"
+          >
+            Set up menu &amp; tables
+          </Link>
+        </div>
         <Button variant="secondary" size="sm" onClick={onClose}>
           Close
         </Button>

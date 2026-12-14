@@ -24,11 +24,42 @@ function round3(n) {
     return Math.round((Number(n) || 0) * 1000) / 1000
 }
 
+/**
+ * Browsers (Chrome/ICU) often report legacy IANA aliases such as
+ * "Asia/Calcutta". Node's Intl accepts them but MongoDB's bundled tz
+ * database may not ("unrecognized time zone identifier"), which breaks
+ * $dateToString. Map them to canonical names before use.
+ */
+const TZ_ALIASES = {
+    'Asia/Calcutta': 'Asia/Kolkata',
+    'Asia/Katmandu': 'Asia/Kathmandu',
+    'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+    'Asia/Rangoon': 'Asia/Yangon',
+    'Asia/Dacca': 'Asia/Dhaka',
+    'Asia/Thimbu': 'Asia/Thimphu',
+    'Asia/Ulan_Bator': 'Asia/Ulaanbaatar',
+    'Asia/Macao': 'Asia/Macau',
+    'Asia/Chongqing': 'Asia/Shanghai',
+    'Asia/Chungking': 'Asia/Shanghai',
+    'Asia/Harbin': 'Asia/Shanghai',
+    'Asia/Istanbul': 'Europe/Istanbul',
+    'Asia/Tel_Aviv': 'Asia/Jerusalem',
+    'Europe/Kyiv': 'Europe/Kiev',
+    'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+    'America/Indianapolis': 'America/Indiana/Indianapolis',
+    'Atlantic/Faeroe': 'Atlantic/Faroe',
+    'Pacific/Truk': 'Pacific/Chuuk',
+    'Pacific/Ponape': 'Pacific/Pohnpei',
+    'Calcutta': 'Asia/Kolkata',
+    'IST': 'Asia/Kolkata',
+}
+
 function safeTimeZone(raw) {
     if (typeof raw !== 'string' || !raw.trim()) return DEFAULT_TZ
+    const name = TZ_ALIASES[raw.trim()] || raw.trim()
     try {
-        new Intl.DateTimeFormat('en-US', { timeZone: raw.trim() })
-        return raw.trim()
+        new Intl.DateTimeFormat('en-US', { timeZone: name })
+        return name
     } catch {
         return DEFAULT_TZ
     }
