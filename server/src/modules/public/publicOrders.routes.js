@@ -442,6 +442,10 @@ router.post('/:orderId/submit-payment', async (request, response) => {
         sessionClosed: false,
     })
     if (!order) throw new HttpError(404, 'Active order not found.')
+    // BUG-009: a confirmed payment is never sent back to verification.
+    if (order.paymentStatus === 'paid') {
+        throw new HttpError(400, 'This order is already paid.')
+    }
 
     let screenshotUrl = order.paymentScreenshotUrl || ''
     if (
@@ -491,6 +495,9 @@ router.post('/:orderId/cancel', async (request, response) => {
             400,
             'Order is already being prepared and cannot be cancelled here.',
         )
+    }
+    if (['paid', 'verification_pending'].includes(order.paymentStatus)) {
+        throw new HttpError(400, 'A payment has been made for this order. Please ask the staff to cancel it.')
     }
 
     order.status = 'cancelled'

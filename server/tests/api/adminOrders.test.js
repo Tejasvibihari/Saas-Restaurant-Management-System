@@ -259,12 +259,77 @@ describe('PATCH /admin/orders/:id/status', () => {
         expect((await asUser(cashier).patch(`${O}/${desk._id}/status`).send({ status: 'completed', markPaid: true })).body.order.paymentStatus).toBe('paid')
     })
 
-    // BUG-009: there is no status state machine; finished orders can be reopened.
-    it.fails('BUG-009: a completed order cannot be moved back to "placed"', async () => {
+    // BUG-009 (FIXED): order status state machine.
+    it('BUG-009: a completed order cannot be moved back to "placed"', async () => {
         const s = await shop()
         const o = await createOrder(s.admin, s.branch, s.table, { status: 'completed', sessionClosed: true, paymentStatus: 'paid' })
         const res = await asUser(s.token).patch(`${O}/${o._id}/status`).send({ status: 'placed' })
         expect(res.status).toBe(400)
+    })
+
+    it('BUG-009: completed and cancelled are final, even one step back by the owner', async () => {
+        const s = await shop()
+        const done = await createOrder(s.admin, s.branch, s.table, { status: 'completed', sessionClosed: true, paymentStatus: 'paid' })
+        const gone = await createOrder(s.admin, s.branch, s.table, { status: 'cancelled', sessionClosed: true })
+        for (const status of ['served', 'placed', 'cancelled']) {
+            expect((await asUser(s.token).patch(`${O}/${done._id}/status`).send({ status })).status).toBe(400)
+        }
+        for (const status of ['placed', 'served', 'completed']) {
+            expect((await asUser(s.token).patch(`${O}/${gone._id}/status`).send({ status })).status).toBe(400)
+        }
+        expect(await Order.findById(done._id)).toMatchObject({ status: 'completed' })
+        expect(await Order.findById(gone._id)).toMatchObject({ status: 'cancelled' })
+    })
+
+    it('BUG-009: forward moves may skip steps; repeating the same status is a no-op', async () => {
+        const s = await shop()
+        const { token: kitchen } = await createStaff(s.admin, s.branch, { role: 'kitchen' })
+        const o = await createOrder(s.admin, s.branch, s.table)
+        expect((await asUser(kitchen).patch(`${O}/${o._id}/status`).send({ status: 'ready' })).body.order.status).toBe('ready')
+        const again = await asUser(kitchen).patch(`${O}/${o._id}/status`).send({ status: 'ready' })
+        expect(again.status).toBe(200)
+        expect(again.body.order.status).toBe('ready')
+    })
+
+    it('BUG-009: owner and manager may move ONE step back; staff may not; never two steps', async () => {
+        const s = await shop()
+        const { token: manager } = await createManager(s.admin, s.branch)
+        const { token: kitchen } = await createStaff(s.admin, s.branch, { role: 'kitchen' })
+        const o = await createOrder(s.admin, s.branch, s.table, { status: 'served' })
+        const to = (token, status) => asUser(token).patch(`${O}/${o._id}/status`).send({ status })
+
+        expect((await to(kitchen, 'ready')).status).toBe(403)
+        expect((await to(s.token, 'preparing')).status).toBe(400) // two steps back
+        expect((await to(s.token, 'ready')).body.order.status).toBe('ready')
+        expect((await to(manager, 'preparing')).body.order.status).toBe('preparing')
+        expect((await to(manager, 'placed')).body.order.status).toBe('placed')
+        expect((await Order.findById(o._id)).status).toBe('placed')
+    })
+
+    it('BUG-009: cancelling a paid or payment-pending order needs a collector; markPaid on a cancel is refused', async () => {
+        const s = await shop()
+        const { token: waiter } = await createStaff(s.admin, s.branch, { role: 'waiter' })
+        const { token: cashier } = await createStaff(s.admin, s.branch, { role: 'cashier' })
+        for (const paymentStatus of ['paid', 'verification_pending']) {
+            const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi', paymentStatus })
+            expect((await asUser(waiter).patch(`${O}/${o._id}/status`).send({ status: 'cancelled' })).status).toBe(403)
+            expect((await asUser(cashier).patch(`${O}/${o._id}/status`).send({ status: 'cancelled' })).body.order.status).toBe('cancelled')
+        }
+        const unpaid = await createOrder(s.admin, s.branch, s.table)
+        expect((await asUser(waiter).patch(`${O}/${unpaid._id}/status`).send({ status: 'cancelled' })).status).toBe(200)
+
+        const other = await createOrder(s.admin, s.branch, s.table)
+        expect((await asUser(s.token).patch(`${O}/${other._id}/status`).send({ status: 'cancelled', markPaid: true })).status).toBe(400)
+        expect((await Order.findById(other._id)).paymentStatus).toBe('unpaid')
+    })
+
+    it('BUG-009: markPaid on an already-paid order keeps the first invoice', async () => {
+        const s = await shop()
+        const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi' })
+        const first = (await asUser(s.token).patch(`${O}/${o._id}/status`).send({ status: 'served', markPaid: true })).body.order
+        const again = (await asUser(s.token).patch(`${O}/${o._id}/status`).send({ status: 'served', markPaid: true })).body.order
+        expect(again.invoice.invoiceNumber).toBe(first.invoice.invoiceNumber)
+        expect(again.paidAt).toBe(first.paidAt)
     })
 })
 
@@ -277,12 +342,12 @@ describe('PATCH /admin/orders/:id/verify-payment', () => {
         expect(res.body.order.invoice.invoiceNumber).toBeTruthy()
         expect(await Notification.countDocuments({ eventType: 'payment_confirmed' })).toBe(1)
 
-        const o2 = await createOrder(s.admin, s.branch, s.table)
+        const o2 = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi', paymentStatus: 'verification_pending' })
         expect((await asUser(s.token).patch(`${O}/${o2._id}/verify-payment`).send({ action: 'reject' })).body.order.paymentStatus).toBe('rejected')
         expect((await asUser(s.token).patch(`${O}/${o2._id}/verify-payment`).send({ action: 'maybe' })).status).toBe(400)
     })
 
-    it('needs billing.collect or orders.update_status; other tenant → 404', async () => {
+    it('needs a collector (billing.collect / manager / owner); other tenant → 404', async () => {
         const A = await shop()
         const B = await shop()
         const bo = await createOrder(B.admin, B.branch, B.table)
@@ -292,11 +357,46 @@ describe('PATCH /admin/orders/:id/verify-payment', () => {
         expect((await asUser(token).patch(`${O}/${ao._id}/verify-payment`).send({ action: 'confirm' })).status).toBe(403)
     })
 
-    it.fails('BUG-009: confirming payment on a cancelled order is refused', async () => {
+    it('BUG-009: waiter and kitchen (orders.update_status) cannot confirm or reject; cashier and manager can', async () => {
+        const s = await shop()
+        const { token: manager } = await createManager(s.admin, s.branch)
+        const { token: cashier } = await createStaff(s.admin, s.branch, { role: 'cashier' })
+        const pending = () => createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi', paymentStatus: 'verification_pending' })
+        for (const role of ['waiter', 'kitchen']) {
+            const { token } = await createStaff(s.admin, s.branch, { role })
+            const o = await pending()
+            expect((await asUser(token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'confirm' })).status).toBe(403)
+            expect((await asUser(token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'reject' })).status).toBe(403)
+            expect((await Order.findById(o._id)).paymentStatus).toBe('verification_pending')
+        }
+        expect((await asUser(cashier).patch(`${O}/${(await pending())._id}/verify-payment`).send({ action: 'reject' })).body.order.paymentStatus).toBe('rejected')
+        expect((await asUser(manager).patch(`${O}/${(await pending())._id}/verify-payment`).send({ action: 'confirm' })).body.order.paymentStatus).toBe('paid')
+    })
+
+    it('BUG-009: confirming payment on a cancelled order is refused', async () => {
         const s = await shop()
         const o = await createOrder(s.admin, s.branch, s.table, { status: 'cancelled', sessionClosed: true })
         const res = await asUser(s.token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'confirm' })
         expect(res.status).toBe(400)
+        expect(await Order.findById(o._id)).toMatchObject({ status: 'cancelled', paymentStatus: 'unpaid' })
+        expect((await asUser(s.token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'reject' })).status).toBe(400)
+    })
+
+    it('BUG-009: confirm twice is refused (one invoice); reject only a submitted payment', async () => {
+        const s = await shop()
+        const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi', paymentStatus: 'verification_pending' })
+        const first = await asUser(s.token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'confirm' })
+        expect(first.status).toBe(200)
+        expect((await asUser(s.token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'confirm' })).status).toBe(400)
+        expect((await asUser(s.token).patch(`${O}/${o._id}/verify-payment`).send({ action: 'reject' })).status).toBe(400)
+        expect((await Order.findById(o._id)).invoice.invoiceNumber).toBe(first.body.order.invoice.invoiceNumber)
+
+        for (const paymentStatus of ['unpaid', 'rejected']) {
+            const x = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi', paymentStatus })
+            expect((await asUser(s.token).patch(`${O}/${x._id}/verify-payment`).send({ action: 'reject' })).status).toBe(400)
+            // staff may still confirm a payment they received directly
+            expect((await asUser(s.token).patch(`${O}/${x._id}/verify-payment`).send({ action: 'confirm' })).body.order.paymentStatus).toBe('paid')
+        }
     })
 })
 

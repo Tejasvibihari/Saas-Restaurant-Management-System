@@ -59,7 +59,8 @@ router.patch(
 )
 router.patch(
     '/:id/verify-payment',
-    requirePermission('billing.collect', 'orders.update_status'),
+    // Confirming or rejecting a payment is for collectors only: owner, manager, billing.collect.
+    requirePermission('billing.collect'),
     verifyPayment,
 )
 router.patch('/:id/discount', requireManagerOrCashier, applyDiscount)

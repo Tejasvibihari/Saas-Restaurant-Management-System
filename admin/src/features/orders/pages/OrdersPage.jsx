@@ -155,7 +155,10 @@ export default function OrdersPage() {
     confirm({
       tone: "danger",
       title: `Cancel ${order.orderNumber}?`,
-      message: "This will notify staff and close the customer's table session.",
+      message:
+        order.paymentStatus === "paid" || order.paymentStatus === "verification_pending"
+          ? "A payment has been made for this order. Cancelling cannot be undone, and any refund must be handled separately. Staff are notified and the table session closes."
+          : "Cancelling cannot be undone. Staff are notified and the customer's table session closes.",
       confirmLabel: "Cancel Order",
       onConfirm: () => handleStatusChange(order, "cancelled"),
     });

@@ -296,13 +296,25 @@ describe('POST /public/orders/:id/submit-payment', () => {
         expect(res.status).toBe(400)
     })
 
-    // BUG-009 (part): a customer can push an order that staff already marked paid back to "verification_pending".
-    it.fails('BUG-009: submit-payment does not downgrade an order that is already paid', async () => {
+    // BUG-009 (FIXED): a paid order is never sent back to verification.
+    it('BUG-009: submit-payment does not downgrade an order that is already paid', async () => {
         const s = await shop()
         const order = (await takeawayOrder(s)).body.order
         await Order.updateOne({ _id: order.id }, { paymentStatus: 'paid' })
-        await anon.post(`${P}/${order.id}/submit-payment`).send({ token: s.takeaway.qrToken, sessionId: SESSION })
+        const res = await anon.post(`${P}/${order.id}/submit-payment`).send({ token: s.takeaway.qrToken, sessionId: SESSION })
+        expect(res.status).toBe(400)
         expect((await Order.findById(order.id)).paymentStatus).toBe('paid')
+    })
+
+    it('BUG-009: a rejected or pending payment can be re-submitted', async () => {
+        const s = await shop()
+        const order = (await takeawayOrder(s)).body.order
+        for (const paymentStatus of ['rejected', 'verification_pending']) {
+            await Order.updateOne({ _id: order.id }, { paymentStatus })
+            const res = await anon.post(`${P}/${order.id}/submit-payment`).send({ token: s.takeaway.qrToken, sessionId: SESSION, paymentReference: 'UTR9' })
+            expect(res.status).toBe(200)
+            expect((await Order.findById(order.id)).paymentStatus).toBe('verification_pending')
+        }
     })
 })
 
@@ -322,5 +334,17 @@ describe('POST /public/orders/:id/cancel', () => {
         expect((await anon.post(`${P}/${order.id}/cancel`).send({ token: s.takeaway.qrToken, sessionId: 'other-device' })).status).toBe(404)
         await Order.updateOne({ _id: order.id }, { status: 'preparing' })
         expect((await anon.post(`${P}/${order.id}/cancel`).send({ token: s.takeaway.qrToken, sessionId: SESSION })).status).toBe(400)
+    })
+
+    it('BUG-009: a customer cannot cancel an order that is paid or awaiting payment verification', async () => {
+        const s = await shop()
+        const order = (await takeawayOrder(s)).body.order
+        for (const paymentStatus of ['paid', 'verification_pending']) {
+            await Order.updateOne({ _id: order.id }, { paymentStatus })
+            expect((await anon.post(`${P}/${order.id}/cancel`).send({ token: s.takeaway.qrToken, sessionId: SESSION })).status).toBe(400)
+        }
+        expect((await Order.findById(order.id)).status).toBe('placed')
+        await Order.updateOne({ _id: order.id }, { paymentStatus: 'rejected' })
+        expect((await anon.post(`${P}/${order.id}/cancel`).send({ token: s.takeaway.qrToken, sessionId: SESSION })).status).toBe(200)
     })
 })

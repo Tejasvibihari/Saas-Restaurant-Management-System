@@ -42,7 +42,10 @@ export async function updateStatus(request, response) {
         request.body ?? {},
         getActorBranchId(request),
         getActorName(request),
-        { canCollectPayment: canCollectPayment(request) },
+        {
+            canCollectPayment: canCollectPayment(request),
+            canStepBack: request.userType === 'admin' || request.userType === 'branch_manager',
+        },
     )
     response.json({ order })
 }

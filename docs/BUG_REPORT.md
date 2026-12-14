@@ -12,7 +12,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
 | BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
 | BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
-| BUG-009 | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
+| BUG-009 ✅ FIXED | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
 | BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
@@ -137,14 +137,33 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - A waiter cannot complete an unpaid pay-at-desk order, but can once it is paid.
   - Cashier, staff given `billing.collect`, manager and owner can all mark paid.
 
-## BUG-009: No order / payment state machine
+## BUG-009: No order / payment state machine — ✅ FIXED (branch `fix-security`)
 - **Where:** `adminOrders.service.js:96-118` (`updateOrderStatus` accepts any status from any status), `:159-200` (`verifyOrderPayment` confirms cancelled orders and sets them to `completed`), `publicOrders.routes.js:440-462` (`submit-payment` sets `verification_pending` regardless of the current payment status).
 - **Steps / Actual:**
   1. A `completed`/`paid` order → `PATCH …/status {status:"placed"}` → 200, the order is back in the kitchen queue.
   2. A `cancelled` order → `PATCH …/verify-payment {action:"confirm"}` → 200, `completed` + `paid`, which inflates revenue.
   3. Staff mark an order `paid`; the customer calls `POST /public/orders/:id/submit-payment` → the payment status goes back to `verification_pending`.
 - **Expected:** invalid transitions are refused with 400.
-- **Tests:** `tests/api/adminOrders.test.js` (2× BUG-009) and `tests/api/publicOrders.test.js` (BUG-009).
+- **Fix:** a state machine in `adminOrders.service.js` (`assertStatusTransition`) plus checks on the payment routes.
+  - **Order status (`PATCH /admin/orders/:id/status`):**
+    - Forward along placed → preparing → ready → served → completed: anyone with status rights. Steps may be skipped.
+    - **One** step back: owner or branch manager only. Staff get 403; two or more steps get 400.
+    - `completed` and `cancelled` are final (400), even for the owner.
+    - Cancelling an order that is paid or awaiting verification needs a collector (owner, manager or `billing.collect`).
+    - Repeating the current status is a no-op, with no repeat notifications or inventory moves.
+  - **Payments:**
+    - `verify-payment` (confirm *and* reject) is for collectors only. Before this, `orders.update_status` was enough, so a waiter could confirm a payment.
+    - Confirm is refused on a cancelled order and on an already-paid order (one invoice only).
+    - Reject is refused unless a payment is awaiting verification.
+    - `markPaid` is refused on a cancel or a cancelled order. Repeating `markPaid` keeps the first invoice and `paidAt`.
+  - **Customer routes:** `submit-payment` is refused once the order is paid; a rejected or pending payment can be re-submitted. The customer cannot cancel an order that is paid or awaiting verification.
+  - **Admin UI:** the existing "Cancel order?" confirmation now says cancelling cannot be undone, and warns that any refund must be handled separately when the order already has a payment.
+- **Tests:**
+  - The three BUG-009 tests are now `it`.
+  - New tests: final states, skipping forward, same-status no-op, one step back (owner and manager yes, kitchen 403, two steps 400), cancelling paid or pending orders, `markPaid` on a cancel, a repeated `markPaid` keeping the invoice, confirm and reject roles, confirm twice, reject without a submission, and customer re-submit and cancel rules.
+- **Follow-ups (not built yet):**
+  1. **Adding items to a paid order.** The customer (`POST /public/orders`, append path) and staff (POS append) can add items to an order already marked `paid`. The total grows while the order still shows paid, so the extra amount is never collected. Options: refuse appends to paid orders and start a new order, or move the order back to a "balance due" payment state.
+  2. **Refund tracking for cancelled paid orders.** A collector can now cancel a paid order, but nothing records whether or how the money was refunded. Revenue reports exclude cancelled orders, so the payment simply disappears. Suggested: `refundStatus` / `refundedAmount` / `refundedBy` / `refundedAt` on the order, a "Mark refunded" action, and a refunds line in reports.
 
 ## BUG-010: Coupon counted twice when adding to an open order
 - **Where:** `server/src/modules/public/publicOrders.routes.js:385-400`. On the "append to open order" path `recordCouponRedemption` runs again whenever `couponCode` is sent.
