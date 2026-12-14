@@ -4,7 +4,6 @@ import {
     razorpayKeyId,
     razorpayKeySecret,
     razorpayPayeeName,
-    defaultStaffPin,
 } from '../../../config/env.js'
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
@@ -14,6 +13,7 @@ import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
+import { generateStaffPin } from '../staff/staffPin.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -159,6 +159,7 @@ export async function saveManagerStep(admin, body = {}) {
     }
 
     let manager = null
+    let generatedPin = null
 
     if (managerType === 'owner') {
         branch.managerType = 'owner'
@@ -197,14 +198,23 @@ export async function saveManagerStep(admin, body = {}) {
         manager = await BranchManager.findOne({
             adminId: admin._id,
             branchId: branch._id,
-        })
+        }).select('+pinHash')
 
-        const pinHash = await bcrypt.hash(defaultStaffPin, 12)
+        // Keep the PIN only when this is the same person saved again; otherwise issue a random PIN,
+        // returned once so the owner can pass it on (only its hash is stored).
+        const samePerson =
+            manager?.pinHash &&
+            (idType === 'email' ? manager.email : manager.phone) === normalizedValue
+        let pinHash = manager?.pinHash
+        if (!samePerson) {
+            generatedPin = generateStaffPin()
+            pinHash = await bcrypt.hash(generatedPin, 12)
+        }
         if (manager) {
             manager.name = managerName
             manager.email = idType === 'email' ? normalizedValue : undefined
             manager.phone = idType === 'phone' ? normalizedValue : undefined
-            manager.pinHash = manager.pinHash || pinHash
+            manager.pinHash = pinHash
             manager.inviteStatus = 'pending'
             manager.inviteTokenHash = inviteTokenHash
             manager.inviteExpiresAt = inviteExpiresAt
@@ -237,6 +247,7 @@ export async function saveManagerStep(admin, body = {}) {
         user: admin.toPublic(),
         branch,
         manager: manager ? manager.toPublic() : null,
+        ...(generatedPin ? { generatedPin } : {}),
     }
 }
 

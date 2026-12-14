@@ -20,6 +20,7 @@ import {
 const ST = '/admin/staff'
 const newManager = (phone = '9811100001', over = {}) => ({ name: 'Mgr', phone, email: `${phone}@example.test`, pin: '135790', ...over })
 const fakeId = () => String(new mongoose.Types.ObjectId())
+const staffLogin = async (phone, pin) => (await anon.post('/admin/auth/staff-login').send({ phone, pin })).status
 
 async function withLimit(admin, key, limit) {
     await Admin.updateOne(
@@ -66,12 +67,24 @@ describe('POST /admin/staff/branches (owner only)', () => {
         expect(res.status).toBe(201)
     })
 
-    // BUG-004 (FIXED): the default PIN now comes from DEFAULT_STAFF_PIN; the old built-in PIN no longer works.
-    it('BUG-004: a manager created without a PIN gets the configured default PIN, not a built-in one', async () => {
+    // BUG-004 (FIXED): no shared default PIN. A manager created without a PIN gets a random one,
+    // returned once in the create response and never again.
+    it('BUG-004: a manager created without a PIN gets a random PIN, returned once', async () => {
         const { token } = await createRestaurant()
-        await asUser(token).post(`${ST}/branches`).send({ name: 'NoPin', contactNumber: '9', manager: { name: 'M', phone: '9811100015' } })
-        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: '801109' })).status).toBe(401)
-        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: process.env.DEFAULT_STAFF_PIN })).status).toBe(200)
+        const res = await asUser(token).post(`${ST}/branches`).send({ name: 'NoPin', contactNumber: '9', manager: { name: 'M', phone: '9811100015' } })
+        expect(res.status).toBe(201)
+        expect(res.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(await staffLogin('9811100015', res.body.generatedPin)).toBe(200)
+        expect(await staffLogin('9811100015', '801109')).toBe(401)
+        expect(JSON.stringify((await asUser(token).get(`${ST}/branches`)).body)).not.toMatch(/generatedPin|pinHash/)
+    })
+
+    it('a manager created with a chosen PIN: no PIN in the response', async () => {
+        const { token } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send({ name: 'Chosen', contactNumber: '9', manager: newManager('9811100016') })
+        expect(res.status).toBe(201)
+        expect(res.body.generatedPin).toBeUndefined()
+        expect(await staffLogin('9811100016', '135790')).toBe(200)
     })
 
     it('400 when the owner already manages a branch and asks to manage another', async () => {
@@ -358,12 +371,27 @@ describe('branch staff CRUD', () => {
         expect((await asUser(token).delete(`${ST}/${staff._id}`)).status).toBe(403)
     })
 
-    // BUG-004 (FIXED): no built-in default PIN; staff created without one get DEFAULT_STAFF_PIN.
-    it('BUG-004: staff created without a PIN cannot be logged into with the old built-in PIN', async () => {
+    // BUG-004 (FIXED): no shared default PIN. Staff created without one get their own random PIN,
+    // returned once in the create response.
+    it('BUG-004: staff created without a PIN get their own random PIN, returned once', async () => {
         const { token, branch } = await createRestaurant()
-        await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'NoPin', phone: '9822200011' })
-        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: '801109' })).status).toBe(401)
-        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: process.env.DEFAULT_STAFF_PIN })).status).toBe(200)
+        const a = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'NoPin', phone: '9822200011' })
+        const b = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'NoPin2', phone: '9822200012' })
+        expect(a.status).toBe(201)
+        expect(a.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(b.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(a.body.generatedPin).not.toBe(b.body.generatedPin)
+        expect(await staffLogin('9822200011', a.body.generatedPin)).toBe(200)
+        expect(await staffLogin('9822200011', '801109')).toBe(401)
+        expect(JSON.stringify((await asUser(token).get(`${ST}/branches/${branch._id}/staff`)).body)).not.toMatch(/generatedPin|pinHash/)
+    })
+
+    it('staff created with a chosen PIN: no PIN in the response', async () => {
+        const { token, branch } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'Chosen', phone: '9822200013', pin: '864201' })
+        expect(res.status).toBe(201)
+        expect(res.body.generatedPin).toBeUndefined()
+        expect(await staffLogin('9822200013', '864201')).toBe(200)
     })
 
     // BUG-005: the duplicate-phone check compares raw strings, so "+91XXXXXXXXXX" and "XXXXXXXXXX" become two
@@ -374,5 +402,90 @@ describe('branch staff CRUD', () => {
         await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'A', phone: '9822200012', pin: '111111' })
         const res = await asUser(B.token).post(`${ST}/branches/${B.branch._id}/staff`).send({ name: 'B', phone: '+919822200012', pin: '222222' })
         expect(res.status).toBe(409)
+    })
+})
+
+describe('PIN reset (owner action, BUG-004 follow-up)', () => {
+    it('POST /:staffId/reset-pin issues a new random PIN once; the old PIN stops working', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        const { staff } = await createStaff(admin, branch, { phone: '9833300001' })
+        const res = await asUser(token).post(`${ST}/${staff._id}/reset-pin`).send({})
+        expect(res.status).toBe(200)
+        expect(res.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(res.body.staff.id).toBe(String(staff._id))
+        expect(JSON.stringify(res.body.staff)).not.toMatch(/pinHash/)
+        expect(await staffLogin('9833300001', PIN)).toBe(401)
+        expect(await staffLogin('9833300001', res.body.generatedPin)).toBe(200)
+    })
+
+    it('reset-pin with a chosen PIN uses it and returns no PIN; a bad PIN is 400', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        const { staff } = await createStaff(admin, branch, { phone: '9833300002' })
+        const res = await asUser(token).post(`${ST}/${staff._id}/reset-pin`).send({ pin: '246802' })
+        expect(res.status).toBe(200)
+        expect(res.body.generatedPin).toBeUndefined()
+        expect(await staffLogin('9833300002', '246802')).toBe(200)
+        expect((await asUser(token).post(`${ST}/${staff._id}/reset-pin`).send({ pin: '12' })).status).toBe(400)
+        expect((await asUser(token).post(`${ST}/x/reset-pin`).send({})).status).toBe(400)
+    })
+
+    it('reset-pin: other restaurant 404, other branch manager 404, no staff.manage 403, anonymous 401', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const { staff } = await createStaff(A.admin, A.branch, { phone: '9833300003' })
+        expect((await asUser(B.token).post(`${ST}/${staff._id}/reset-pin`).send({})).status).toBe(404)
+        const otherBranch = await createBranch(A.admin, { managerType: 'assigned' })
+        const { token: otherMgr } = await createManager(A.admin, otherBranch)
+        expect((await asUser(otherMgr).post(`${ST}/${staff._id}/reset-pin`).send({})).status).toBe(404)
+        const { token: waiter } = await createStaff(A.admin, A.branch, { role: 'waiter' })
+        expect((await asUser(waiter).post(`${ST}/${staff._id}/reset-pin`).send({})).status).toBe(403)
+        expect((await anon.post(`${ST}/${staff._id}/reset-pin`).send({})).status).toBe(401)
+        expect(await staffLogin('9833300003', PIN)).toBe(200) // unchanged by the refused calls
+    })
+
+    it('the branch manager can reset PINs of staff in their own branch', async () => {
+        const { admin, branch } = await createRestaurant({ branch: { managerType: 'assigned' } })
+        const { token: mgr } = await createManager(admin, branch)
+        const { staff } = await createStaff(admin, branch, { phone: '9833300004' })
+        const res = await asUser(mgr).post(`${ST}/${staff._id}/reset-pin`).send({})
+        expect(res.status).toBe(200)
+        expect(await staffLogin('9833300004', res.body.generatedPin)).toBe(200)
+    })
+
+    it('POST /branches/:id/manager/reset-pin issues the manager a new PIN once (owner only)', async () => {
+        const A = await createRestaurant({ branch: { managerType: 'assigned' } })
+        const B = await createRestaurant()
+        const { token: mgr } = await createManager(A.admin, A.branch, { phone: '9833300005' })
+        const url = `${ST}/branches/${A.branch._id}/manager/reset-pin`
+        expect((await asUser(mgr).post(url).send({})).status).toBe(403)
+        expect((await asUser(B.token).post(url).send({})).status).toBe(404)
+        expect(await staffLogin('9833300005', PIN)).toBe(200)
+
+        const res = await asUser(A.token).post(url).send({})
+        expect(res.status).toBe(200)
+        expect(res.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(await staffLogin('9833300005', PIN)).toBe(401)
+        expect(await staffLogin('9833300005', res.body.generatedPin)).toBe(200)
+        // owner-managed branch has no manager to reset
+        expect((await asUser(B.token).post(`${ST}/branches/${B.branch._id}/manager/reset-pin`).send({})).status).toBe(404)
+    })
+
+    it('changing the manager: same person keeps their PIN; a new person gets a new random PIN', async () => {
+        const { token, admin } = await createRestaurant()
+        const b2 = await createBranch(admin, { managerType: 'assigned' })
+        const url = `${ST}/branches/${b2._id}/manager`
+        const first = await asUser(token).patch(url).send({ manager: { name: 'Asha', phone: '9833300006' } })
+        expect(first.body.generatedPin).toMatch(/^\d{6}$/)
+
+        const rename = await asUser(token).patch(url).send({ manager: { name: 'Asha K', phone: '9833300006' } })
+        expect(rename.status).toBe(200)
+        expect(rename.body.generatedPin).toBeUndefined()
+        expect(await staffLogin('9833300006', first.body.generatedPin)).toBe(200)
+
+        const swap = await asUser(token).patch(url).send({ manager: { name: 'Ravi', phone: '9833300007' } })
+        expect(swap.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(await staffLogin('9833300007', swap.body.generatedPin)).toBe(200)
+        const stored = await BranchManager.findOne({ phone: '9833300007' }).select('+pinHash')
+        expect(stored.pinHash).toBeTruthy()
     })
 })

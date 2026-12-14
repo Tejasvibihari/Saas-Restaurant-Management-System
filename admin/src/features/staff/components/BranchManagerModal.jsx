@@ -162,7 +162,7 @@ export default function BranchManagerModal({
                 inputMode="numeric"
                 maxLength={6}
                 value={pin}
-                placeholder="Leave blank for the default PIN"
+                placeholder="Blank: keep current PIN, or generate one"
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 className={cx(inputBase, inputState(false), "h-10 px-3 font-mono text-xs tracking-[0.2em]")}
               />

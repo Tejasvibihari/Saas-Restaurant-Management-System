@@ -197,7 +197,7 @@ export default function StaffFormModal({
               inputMode="numeric"
               maxLength={6}
               value={pin}
-              placeholder={isEdit ? "Leave blank to keep current PIN" : "Leave blank for the default PIN"}
+              placeholder={isEdit ? "Leave blank to keep current PIN" : "Leave blank to generate a random PIN"}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
               className={cx(inputBase, inputState(false), "h-11 px-3.5 font-mono")}
             />

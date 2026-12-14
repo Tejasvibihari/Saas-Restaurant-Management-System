@@ -12,6 +12,7 @@
     "seed:features": "node src/seeds/seedFeatures.js",
     "seed:plans": "node src/seeds/seedPlans.js",
     "clear:admin": "node src/seeds/clearAdminData.js",
+    "migrate:staff-pins": "node src/scripts/assignStaffPins.js",
     "test": "vitest run",
     "test:api": "vitest run tests/api",
     "test:unit": "vitest run tests/unit",

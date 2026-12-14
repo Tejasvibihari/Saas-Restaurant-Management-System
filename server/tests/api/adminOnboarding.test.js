@@ -94,6 +94,26 @@ describe('onboarding wizard steps', () => {
         expect(res.body.branch.name).toBe('HQ')
     })
 
+    it('BUG-004: manager step issues a random PIN once; saving the same person keeps it, a new person gets a new one', async () => {
+        const { token } = await newOwner()
+        await asUser(token).patch(`${OB}/branch`).send({ contactNumber: '9', address: 'x' })
+        const save = (phone) => asUser(token).patch(`${OB}/manager`).send({ managerType: 'assigned', manager: { name: 'Meera', identifier: { type: 'phone', value: phone } } })
+        const login = async (phone, pin) => (await anon.post('/admin/auth/staff-login').send({ phone, pin })).status
+
+        const first = await save('9811133331')
+        expect(first.status).toBe(200)
+        expect(first.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(await login('9811133331', '801109')).toBe(401)
+        expect(await login('9811133331', first.body.generatedPin)).toBe(200)
+
+        const again = await save('9811133331')
+        expect(again.body.generatedPin).toBeUndefined()
+
+        const other = await save('9811133332')
+        expect(other.body.generatedPin).toMatch(/^\d{6}$/)
+        expect(await login('9811133332', other.body.generatedPin)).toBe(200)
+    })
+
     it('manager step: owner-managed; 400 for bad type, missing branch, missing contact', async () => {
         const { token } = await newOwner()
         expect((await asUser(token).patch(`${OB}/manager`).send({ managerType: 'owner' })).status).toBe(400) // no branch yet

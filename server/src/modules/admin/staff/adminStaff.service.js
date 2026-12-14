@@ -1,4 +1,3 @@
-import { defaultStaffPin } from '../../../config/env.js'
 import crypto from 'node:crypto'
 import bcrypt from 'bcrypt'
 import Branch from '../../../models/admin/branch.model.js'
@@ -21,21 +20,10 @@ import {
 } from './staffPermissions.js'
 import { copyMenuFromMainBranch } from '../menu/adminMenu.service.js'
 import { bulkCreateTables, createTable } from '../tables/adminTables.service.js'
+import { isBlankPin, resolveStaffPin } from './staffPin.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
-const PIN_PATTERN = /^\d{6}$/
-
-function parsePin(rawPin) {
-    if (rawPin === undefined || rawPin === null || rawPin === '') {
-        return defaultStaffPin
-    }
-    const pin = String(rawPin).trim()
-    if (!PIN_PATTERN.test(pin)) {
-        throw new HttpError(400, 'Login PIN must be exactly 6 digits.')
-    }
-    return pin
-}
 
 function parseContact(contact = {}, { requirePhone = false } = {}) {
     const rawEmail = typeof contact.email === 'string' ? contact.email.trim().toLowerCase() : ''
@@ -196,6 +184,7 @@ export async function createBranch(admin, body = {}) {
     })
 
     let createdManagerId = null
+    let generatedPin = null
     try {
         if (requestedType === 'assigned') {
             const rawToken = crypto.randomBytes(24).toString('hex')
@@ -204,7 +193,9 @@ export async function createBranch(admin, body = {}) {
                 .update(rawToken)
                 .digest('hex')
 
-            const pinHash = await bcrypt.hash(parsePin(body.manager?.pin), 12)
+            const { pin, generated } = resolveStaffPin(body.manager?.pin)
+            const pinHash = await bcrypt.hash(pin, 12)
+            if (generated) generatedPin = pin
             const manager = await BranchManager.create({
                 adminId,
                 branchId: branch._id,
@@ -253,7 +244,9 @@ export async function createBranch(admin, body = {}) {
     }
 
     const list = await listBranchesWithSummary(adminId)
-    return list.find((b) => String(b._id) === String(branch._id))
+    const summary = list.find((b) => String(b._id) === String(branch._id))
+    // A generated PIN is returned this once so the owner can pass it on; only its hash is stored.
+    return { branch: summary, generatedPin }
 }
 
 export async function updateBranchDetails(adminId, branchId, body = {}) {
@@ -312,6 +305,7 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
     if (!branch) throw new HttpError(404, 'Branch not found.')
 
     const nextType = body.managerType === 'owner' ? 'owner' : 'assigned'
+    let generatedPin = null
 
     if (nextType === 'owner') {
         const ownerManagesOther = await Branch.exists({
@@ -348,14 +342,26 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
             .createHash('sha256')
             .update(rawToken)
             .digest('hex')
-        const pinHash = await bcrypt.hash(parsePin(mgr.pin), 12)
+        let manager = await BranchManager.findOne({ adminId, branchId: branch._id }).select('+pinHash')
+        // Editing the same person without a new PIN keeps their PIN. A different person, or a manager
+        // with no PIN yet, gets the owner's PIN or a random one, never the previous manager's.
+        const samePerson =
+            manager &&
+            manager.inviteStatus !== 'revoked' &&
+            (manager.email ?? null) === (contact.email ?? null) &&
+            (manager.phone ?? null) === (contact.phone ?? null)
+        let pinHash = null
+        if (!(samePerson && manager.pinHash && isBlankPin(mgr.pin))) {
+            const { pin, generated } = resolveStaffPin(mgr.pin)
+            pinHash = await bcrypt.hash(pin, 12)
+            if (generated) generatedPin = pin
+        }
 
-        let manager = await BranchManager.findOne({ adminId, branchId: branch._id })
         if (manager) {
             manager.name = managerName
             manager.email = contact.email ?? undefined
             manager.phone = contact.phone ?? undefined
-            manager.pinHash = pinHash
+            if (pinHash) manager.pinHash = pinHash
             manager.inviteStatus = 'accepted'
             manager.inviteTokenHash = inviteTokenHash
             manager.inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -381,7 +387,24 @@ export async function updateBranchManager(adminId, branchId, body = {}) {
     }
 
     const list = await listBranchesWithSummary(adminId)
-    return list.find((b) => String(b._id) === String(branch._id))
+    return { branch: list.find((b) => String(b._id) === String(branch._id)), generatedPin }
+}
+
+/** Owner action: give the branch manager a new PIN (the owner's choice, or a random one returned once). */
+export async function resetBranchManagerPin(adminId, branchId, body = {}) {
+    assertObjectId(branchId, 'branchId')
+    const branch = await Branch.findOne({ _id: branchId, adminId })
+    if (!branch) throw new HttpError(404, 'Branch not found.')
+    const manager =
+        branch.managerType === 'assigned' && branch.managerId
+            ? await BranchManager.findOne({ _id: branch.managerId, adminId, inviteStatus: { $ne: 'revoked' } })
+            : null
+    if (!manager) throw new HttpError(404, 'This branch has no assigned manager.')
+
+    const { pin, generated } = resolveStaffPin(body.pin)
+    manager.pinHash = await bcrypt.hash(pin, 12)
+    await manager.save()
+    return { manager: manager.toPublic(), generatedPin: generated ? pin : null }
 }
 
 export async function deleteBranch(adminId, branchId) {
@@ -486,7 +509,8 @@ export async function createBranchStaff(admin, branchId, body = {}) {
 
     const role = STAFF_ROLES.includes(body.role) ? body.role : 'waiter'
     const permissions = sanitizePermissions(role, body.permissions)
-    const pinHash = await bcrypt.hash(parsePin(body.pin), 12)
+    const { pin, generated } = resolveStaffPin(body.pin)
+    const pinHash = await bcrypt.hash(pin, 12)
 
     const staff = await BranchStaff.create({
         adminId,
@@ -505,7 +529,8 @@ export async function createBranchStaff(admin, branchId, body = {}) {
         status: 'active',
     })
 
-    return staff.toPublic()
+    // A generated PIN is returned this once so the owner can pass it on; only its hash is stored.
+    return { staff: staff.toPublic(), generatedPin: generated ? pin : null }
 }
 
 export async function updateBranchStaff(
@@ -555,12 +580,28 @@ export async function updateBranchStaff(
         staff.status = body.status
     }
 
-    if (body.pin !== undefined && body.pin !== '') {
-        staff.pinHash = await bcrypt.hash(parsePin(body.pin), 12)
+    if (!isBlankPin(body.pin)) {
+        staff.pinHash = await bcrypt.hash(resolveStaffPin(body.pin).pin, 12)
     }
 
     await staff.save()
     return staff.toPublic()
+}
+
+/** Owner/manager action: give a staff member a new PIN (the chosen one, or a random one returned once). */
+export async function resetBranchStaffPin(adminId, staffId, body = {}, actorBranchId = null) {
+    assertObjectId(staffId, 'staffId')
+    const staff = await BranchStaff.findOne({
+        _id: staffId,
+        adminId,
+        ...(actorBranchId ? { branchId: actorBranchId } : {}),
+    })
+    if (!staff) throw new HttpError(404, 'Staff member not found.')
+
+    const { pin, generated } = resolveStaffPin(body.pin)
+    staff.pinHash = await bcrypt.hash(pin, 12)
+    await staff.save()
+    return { staff: staff.toPublic(), generatedPin: generated ? pin : null }
 }
 
 export async function deleteBranchStaff(adminId, staffId, actorBranchId = null) {

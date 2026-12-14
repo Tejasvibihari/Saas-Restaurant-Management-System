@@ -12,6 +12,11 @@ function assertActorBranchAccess(request, branchId) {
     }
 }
 
+/** Adds `generatedPin` only when the server made one up; it is shown to the owner this once. */
+function withGeneratedPin(payload, generatedPin) {
+    return generatedPin ? { ...payload, generatedPin } : payload
+}
+
 export async function getBranches(request, response) {
     const [branches, metadata] = await Promise.all([
         staffService.listBranchesWithSummary(
@@ -27,8 +32,8 @@ export async function getBranches(request, response) {
 }
 
 export async function createBranch(request, response) {
-    const branch = await staffService.createBranch(request.admin, request.body ?? {})
-    response.status(201).json({ branch })
+    const { branch, generatedPin } = await staffService.createBranch(request.admin, request.body ?? {})
+    response.status(201).json(withGeneratedPin({ branch }, generatedPin))
 }
 
 export async function updateBranchDetails(request, response) {
@@ -42,12 +47,21 @@ export async function updateBranchDetails(request, response) {
 }
 
 export async function updateBranchManager(request, response) {
-    const branch = await staffService.updateBranchManager(
+    const { branch, generatedPin } = await staffService.updateBranchManager(
         request.admin._id,
         request.params.branchId,
         request.body ?? {},
     )
-    response.json({ branch })
+    response.json(withGeneratedPin({ branch }, generatedPin))
+}
+
+export async function resetBranchManagerPin(request, response) {
+    const { manager, generatedPin } = await staffService.resetBranchManagerPin(
+        request.admin._id,
+        request.params.branchId,
+        request.body ?? {},
+    )
+    response.json(withGeneratedPin({ manager, message: 'Manager PIN reset.' }, generatedPin))
 }
 
 export async function deleteBranch(request, response) {
@@ -67,12 +81,22 @@ export async function getBranchStaff(request, response) {
 
 export async function createBranchStaff(request, response) {
     assertActorBranchAccess(request, request.params.branchId)
-    const staff = await staffService.createBranchStaff(
+    const { staff, generatedPin } = await staffService.createBranchStaff(
         request.admin,
         request.params.branchId,
         request.body ?? {},
     )
-    response.status(201).json({ staff })
+    response.status(201).json(withGeneratedPin({ staff }, generatedPin))
+}
+
+export async function resetBranchStaffPin(request, response) {
+    const { staff, generatedPin } = await staffService.resetBranchStaffPin(
+        request.admin._id,
+        request.params.staffId,
+        request.body ?? {},
+        getActorBranchId(request),
+    )
+    response.json(withGeneratedPin({ staff, message: 'Staff PIN reset.' }, generatedPin))
 }
 
 export async function updateBranchStaff(request, response) {

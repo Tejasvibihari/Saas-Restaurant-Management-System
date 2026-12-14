@@ -8,7 +8,6 @@ dotenv.config({ path: path.resolve(currentDirectory, '../../.env') })
 const port = Number(process.env.PORT || 3000)
 const mongoUri = process.env.MONGODB_URI
 const superAdminSignupPin = process.env.SUPER_ADMIN_SIGNUP_PIN
-const defaultStaffPin = (process.env.DEFAULT_STAFF_PIN || '').trim()
 const jwtSecret = process.env.JWT_SECRET
 const googleClientId = process.env.GOOGLE_CLIENT_ID || ''
 const googleAllowedClientIds = [
@@ -41,17 +40,11 @@ if (!mongoUri) {
   throw new Error('MONGODB_URI must be set in server/.env')
 }
 
-// PIN given to staff and managers created without one. There is no built-in fallback.
-if (!/^\d{6}$/.test(defaultStaffPin)) {
-  throw new Error('DEFAULT_STAFF_PIN must be set in server/.env (exactly 6 digits)')
-}
-
 export {
   port,
   mongoUri,
   corsOrigins,
   superAdminSignupPin,
-  defaultStaffPin,
   jwtSecret,
   googleClientId,
   googleAllowedClientIds,

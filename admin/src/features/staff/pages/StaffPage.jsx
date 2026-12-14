@@ -12,6 +12,7 @@ import useAuth from "../../auth/hooks/useAuth";
 import BranchEditModal from "../components/BranchEditModal";
 import BranchFormModal from "../components/BranchFormModal";
 import BranchManagerModal from "../components/BranchManagerModal";
+import IssuedPinModal from "../components/IssuedPinModal";
 import StaffCard from "../components/StaffCard";
 import StaffFormModal from "../components/StaffFormModal";
 import useStaff from "../hooks/useStaff";
@@ -23,6 +24,7 @@ export default function StaffPage() {
     user?.userType === "admin" ||
     (!user?.userType && user?.role === "admin") ||
     user?.userType === "branch_manager";
+  const isOwner = user?.userType === "admin" || (!user?.userType && user?.role === "admin");
   const {
     branches,
     activeBranch,
@@ -43,6 +45,10 @@ export default function StaffPage() {
     updateStaff,
     deleteStaff,
     bulkDeleteStaff,
+    resetStaffPin,
+    resetManagerPin,
+    issuedPin,
+    clearIssuedPin,
   } = useStaff();
 
   const [search, setSearch] = useState("");
@@ -119,6 +125,27 @@ export default function StaffPage() {
       confirmLabel: "Remove staff",
       loadingLabel: "Removing…",
       onConfirm: () => deleteStaff(member.id),
+    });
+  };
+
+  const handleResetStaffPin = (member) => {
+    confirm({
+      title: `Reset PIN for "${member.name}"?`,
+      message: "Their current PIN stops working. A new PIN is shown to you once to pass on.",
+      confirmLabel: "Reset PIN",
+      loadingLabel: "Resetting…",
+      onConfirm: () => resetStaffPin(member),
+    });
+  };
+
+  const handleResetManagerPin = () => {
+    if (!activeBranch) return;
+    confirm({
+      title: `Reset PIN for ${activeBranch.manager?.name || "the branch manager"}?`,
+      message: "Their current PIN stops working. A new PIN is shown to you once to pass on.",
+      confirmLabel: "Reset PIN",
+      loadingLabel: "Resetting…",
+      onConfirm: () => resetManagerPin(activeBranch),
     });
   };
 
@@ -267,13 +294,20 @@ export default function StaffPage() {
                       </p>
                     )}
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setManagerModalOpen(true)}
-                  >
-                    Change Manager
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    {isOwner && activeBranch.managerType === "assigned" && activeBranch.manager && (
+                      <Button variant="secondary" size="sm" onClick={handleResetManagerPin}>
+                        Reset PIN
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setManagerModalOpen(true)}
+                    >
+                      Change Manager
+                    </Button>
+                  </div>
                 </div>
               )}
             </DashboardCard>
@@ -392,6 +426,7 @@ export default function StaffPage() {
                   onToggleSelect={toggleSelect}
                   onEdit={(m) => setStaffModal({ open: true, initial: m })}
                   onDelete={handleDeleteStaff}
+                  onResetPin={handleResetStaffPin}
                 />
               ))}
             </div>
@@ -426,6 +461,16 @@ export default function StaffPage() {
           ownerManagesOther={ownerManagesOther}
           onClose={() => setManagerModalOpen(false)}
           onSave={updateBranchManager}
+        />
+      )}
+
+      {issuedPin && (
+        <IssuedPinModal
+          open
+          name={issuedPin.name}
+          phone={issuedPin.phone}
+          pin={issuedPin.pin}
+          onClose={clearIssuedPin}
         />
       )}
 

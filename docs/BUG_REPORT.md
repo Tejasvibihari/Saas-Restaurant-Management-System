@@ -50,13 +50,24 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Steps:** Owner adds a branch with a manager phone (no PIN field in the form) → `POST /admin/auth/staff-login {phone, pin:"801109"}`.
 - **Expected:** a random PIN shown once to the owner, or creation refused without a PIN.
 - **Actual:** login succeeds with the same well-known PIN for every such account, which gives full branch-manager access.
-- **Fix:** the built-in PIN is gone.
-  - **Server:** the default now comes from the required env var `DEFAULT_STAFF_PIN` (`server/src/config/env.js`); the server refuses to start if it is missing or not exactly 6 digits. `adminStaff.service.js` (`parsePin`) and `adminOnboarding.service.js` (manager step) import it from config. `server/.env.example` documents the variable.
-  - **Admin UI:** `StaffFormModal.jsx` no longer pre-fills or sends `801109`; a blank PIN is left out so the server applies its default. The labels and placeholders in `BranchFormModal.jsx`, `BranchManagerModal.jsx` and `LoginPage.jsx` no longer show it.
-- **Remaining risk:** every owner on the same deployment shares one default PIN. Requiring owners to set a PIN, or generating a random one shown once, would close this fully.
+- **Fix:** there is no default PIN of any kind.
+  - **Server:** when an owner or manager creates staff, a branch manager (Add Branch, Change Manager) or the onboarding manager without a PIN, the server generates a random 6-digit PIN (`crypto.randomInt`, `server/src/modules/admin/staff/staffPin.js`) and returns it once as `generatedPin`; only its hash is stored. A PIN the owner chooses is used as is, and nothing is returned. Changing the manager to a different person always issues a new PIN; saving the same person keeps theirs.
+  - **Reset PIN (new owner action):** `POST /admin/staff/:staffId/reset-pin` (permission `staff.manage`, a manager only in their own branch) and `POST /admin/staff/branches/:branchId/manager/reset-pin` (owner only). Each takes an optional `{ pin }`; without one, a random PIN is returned once.
+  - **Admin UI:** a "Login PIN" dialog shows a generated PIN once, with a copy button, after Add Staff, Add Branch, Change Manager, onboarding manager step and Reset PIN. Staff cards and the branch-manager row have a "Reset PIN" button. `801109` no longer appears in the UI.
+  - The interim `DEFAULT_STAFF_PIN` env var (first version of this fix) is removed again; the server needs no PIN setting.
+- **Existing production data:** `server/src/scripts/assignStaffPins.js` (`npm run migrate:staff-pins`, never run automatically). It finds staff and managers with no PIN or still on the old `801109`.
+  - A dry run (the default) prints counts per restaurant.
+  - `--apply --out <dir>` sets a random PIN on each and writes one CSV per restaurant (branch, role, name, phone, email, new PIN) for owners to share with their staff.
+  - `--skip-old-default` limits it to accounts with no PIN.
+  - The CSVs hold PINs in plain text: share them privately, then delete them.
 - **Tests:**
-  - `tests/api/adminStaff.test.js`: two BUG-004 tests (staff and manager), now `it`. The old PIN is refused with 401; the configured PIN works.
-  - `tests/unit/config.test.js`: the server refuses to start when the PIN is missing, too short, too long or not digits.
+  - `tests/api/adminStaff.test.js`:
+    - The two BUG-004 tests are now `it`. A random PIN is returned once, it works, `801109` is refused, and it never appears in list responses.
+    - Chosen PINs return nothing.
+    - Reset PIN for staff and manager, covering permissions and tenant isolation.
+    - Change Manager: the same person keeps their PIN; a new person gets a new one.
+  - `tests/api/adminOnboarding.test.js`: the manager step issues a PIN once.
+  - `tests/api/staffPinMigration.test.js`: dry run, apply, second run, `--skip-old-default`, CSV output.
 
 ## BUG-005: Duplicate mobile numbers in different formats
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:40-61` (only whitespace is stripped) and `:479-485` (exact-string duplicate check). Login (`adminAuth.service.js:443-466`) matches on the last 10 digits and takes the first match.
@@ -113,6 +124,11 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Fix hint:** fetch the order from Razorpay (or store it server-side when it is created), compare amount, currency and `notes.planId`/`notes.adminId`/`notes.billingCycle`, and store used payment ids.
 - **Fix:** after the signature check, `verifyOnboardingRazorpayPayment` fetches `GET /v1/orders/:id` from Razorpay and requires amount, currency, `notes.adminId`, `notes.planId` and `notes.billingCycle` to match the request; otherwise 400 (502 if Razorpay cannot be reached). Each payment is stored in the new `SubscriptionPayment` collection (unique `paymentId`), so a payment can activate a plan only once.
 - **Tests:** `tests/api/adminOnboarding.test.js`: 4 BUG-011 tests (cheap→expensive plan, monthly→yearly, other account, same account twice) plus a 502 test, all `it`.
+
+- **Follow-up (not built yet): 502 `pending_verification` handling.** Today, if Razorpay cannot be reached when the payment is verified, the request fails with 502 and nothing is saved. The customer has paid but the plan is not active, and they must retry. Suggested:
+  - Save the payment as `pending_verification` (order id, payment id, admin, plan, cycle) and tell the user the payment is being confirmed.
+  - A Razorpay webhook (`payment.captured` / `order.paid`) or a background retry runs the same order checks and activates the plan.
+  - Expired or failed checks are flagged for support.
 
 ## BUG-012: Onboarding menu step wipes the live menu
 - **Where:** `adminOnboarding.service.js:242-279`, `MenuItem.deleteMany({ adminId })` at line 269. The onboarding routes do not check `onboarding.isComplete`.

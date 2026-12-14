@@ -28,6 +28,7 @@ export default function StaffCard({
   onToggleSelect,
   onEdit,
   onDelete,
+  onResetPin,
 }) {
   const perms = Array.isArray(member.permissions) ? member.permissions : [];
 
@@ -97,6 +98,11 @@ export default function StaffCard({
         <Button variant="secondary" size="sm" onClick={() => onEdit(member)}>
           Edit &amp; Permissions
         </Button>
+        {onResetPin && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onResetPin(member)}>
+            Reset PIN
+          </Button>
+        )}
         <Button
           variant="danger"
           size="sm"
