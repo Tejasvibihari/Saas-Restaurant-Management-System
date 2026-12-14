@@ -11,7 +11,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
 | BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
 | BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
-| BUG-008 | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
+| BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
 | BUG-009 | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
@@ -121,12 +121,21 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** 200. A theme is generated from nothing, or a Gemini call is spent on an empty brief.
 - **Test:** `tests/api/adminTables.test.js` (BUG-007).
 
-## BUG-008: Kitchen / delivery staff can mark bills as paid
+## BUG-008: Kitchen / delivery staff can mark bills as paid — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/orders/adminOrders.routes.js:54-58`. `PATCH /:id/status` is open to `orders.update_status`, `kitchen.kds` or `billing.collect`. `adminOrders.service.js:120-125` then honours `markPaid: true` for anyone who reaches it.
 - **Steps:** log in as a kitchen staff member (default permissions, no `billing.collect`) → `PATCH /admin/orders/<id>/status {status:"ready", markPaid:true}`.
 - **Expected:** 403, or `markPaid` ignored without `billing.collect`.
 - **Actual:** the order becomes `paid` with an invoice, and the kitchen user's name is recorded as the cash collector. This can hide unpaid orders.
-- **Test:** `tests/api/adminOrders.test.js` (BUG-008).
+- **Fix:**
+  - **Server:** `PATCH /admin/orders/:id/status` now checks who can collect payment: the owner, the branch manager, or staff with `billing.collect` (or `*`). This is `canCollectPayment` in `adminOrders.controller.js`, passed to `updateOrderStatus`. Anyone else gets 403 and nothing changes when they:
+    - send `markPaid: true`;
+    - complete an **unpaid** pay-at-desk order, which would otherwise mark it paid automatically. An already-paid order can still be completed.
+  - **Admin UI (`OrdersPage.jsx`):** `markPaid` is sent only by users who can collect payment. For other users, "Complete & Close" on an unpaid pay-at-desk order is replaced by a note that a cashier or manager collects payment. A refused status change now shows its error message instead of failing silently.
+- **Tests:** `tests/api/adminOrders.test.js`:
+  - The kitchen BUG-008 test is now `it`.
+  - Delivery and waiter staff are refused too; `markPaid: false` still works.
+  - A waiter cannot complete an unpaid pay-at-desk order, but can once it is paid.
+  - Cashier, staff given `billing.collect`, manager and owner can all mark paid.
 
 ## BUG-009: No order / payment state machine
 - **Where:** `adminOrders.service.js:96-118` (`updateOrderStatus` accepts any status from any status), `:159-200` (`verifyOrderPayment` confirms cancelled orders and sets them to `completed`), `publicOrders.routes.js:440-462` (`submit-payment` sets `verification_pending` regardless of the current payment status).

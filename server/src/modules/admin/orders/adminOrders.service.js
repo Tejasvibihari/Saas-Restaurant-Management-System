@@ -99,6 +99,7 @@ export async function updateOrderStatus(
     body = {},
     actorBranchId = null,
     actorName = 'Staff',
+    { canCollectPayment = false } = {},
 ) {
     assertObjectId(orderId, 'orderId')
     const nextStatus = body.status
@@ -112,6 +113,16 @@ export async function updateOrderStatus(
         ...(actorBranchId ? { branchId: actorBranchId } : {}),
     })
     if (!order) throw new HttpError(404, 'Order not found.')
+
+    // Marking a bill paid (explicitly, or by closing an unpaid pay-at-desk order) needs billing.collect.
+    if (!canCollectPayment) {
+        if (body.markPaid === true) {
+            throw new HttpError(403, 'Only staff who can collect payments can mark an order as paid.')
+        }
+        if (nextStatus === 'completed' && order.paymentMode === 'pay_at_desk' && order.paymentStatus !== 'paid') {
+            throw new HttpError(403, 'This bill is unpaid. A cashier or manager must collect the payment before the order is completed.')
+        }
+    }
 
     order.status = nextStatus
 

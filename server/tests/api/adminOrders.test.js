@@ -207,13 +207,56 @@ describe('PATCH /admin/orders/:id/status', () => {
         expect((await asUser(host).patch(`${O}/${o._id}/status`).send({ status: 'ready' })).status).toBe(403)
     })
 
-    // BUG-008: any role that can change status (kitchen, delivery) can also mark the bill paid.
-    it.fails('BUG-008: kitchen staff without billing.collect cannot mark an order paid', async () => {
+    // BUG-008 (FIXED): marking a bill paid needs billing.collect (or owner / manager).
+    it('BUG-008: kitchen staff without billing.collect cannot mark an order paid', async () => {
         const s = await shop()
         const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi' })
         const { token } = await createStaff(s.admin, s.branch, { role: 'kitchen' })
-        await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'ready', markPaid: true })
+        const res = await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'ready', markPaid: true })
+        expect(res.status).toBe(403)
+        const saved = await Order.findById(o._id)
+        expect(saved.paymentStatus).toBe('unpaid')
+        expect(saved.status).toBe('placed') // nothing changed
+        expect(saved.invoice?.invoiceNumber).toBeFalsy()
+    })
+
+    it('BUG-008: delivery and waiter staff cannot mark paid either; markPaid:false is fine', async () => {
+        const s = await shop()
+        const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi' })
+        for (const role of ['delivery', 'waiter']) {
+            const { token } = await createStaff(s.admin, s.branch, { role })
+            expect((await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'ready', markPaid: true })).status).toBe(403)
+            expect((await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'ready', markPaid: false })).status).toBe(200)
+        }
         expect((await Order.findById(o._id)).paymentStatus).toBe('unpaid')
+    })
+
+    it('BUG-008: staff without billing.collect cannot complete an unpaid pay-at-desk order (it would mark it paid)', async () => {
+        const s = await shop()
+        const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'pay_at_desk', status: 'served' })
+        const { token } = await createStaff(s.admin, s.branch, { role: 'waiter' })
+        const res = await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'completed' })
+        expect(res.status).toBe(403)
+        expect(await Order.findById(o._id)).toMatchObject({ status: 'served', paymentStatus: 'unpaid' })
+
+        // Once a cashier has collected it, the waiter can close it.
+        await Order.updateOne({ _id: o._id }, { paymentStatus: 'paid' })
+        expect((await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'completed' })).status).toBe(200)
+    })
+
+    it('BUG-008: cashier (billing.collect), manager and owner can mark paid', async () => {
+        const s = await shop()
+        const { token: cashier } = await createStaff(s.admin, s.branch, { role: 'cashier' })
+        const { token: custom } = await createStaff(s.admin, s.branch, { role: 'other', permissions: ['orders.update_status', 'billing.collect'] })
+        const { token: manager } = await createManager(s.admin, s.branch)
+        for (const token of [cashier, custom, manager, s.token]) {
+            const o = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'manual_upi' })
+            const res = await asUser(token).patch(`${O}/${o._id}/status`).send({ status: 'served', markPaid: true })
+            expect(res.status).toBe(200)
+            expect(res.body.order.paymentStatus).toBe('paid')
+        }
+        const desk = await createOrder(s.admin, s.branch, s.table, { paymentMode: 'pay_at_desk', status: 'served' })
+        expect((await asUser(cashier).patch(`${O}/${desk._id}/status`).send({ status: 'completed', markPaid: true })).body.order.paymentStatus).toBe('paid')
     })
 
     // BUG-009: there is no status state machine; finished orders can be reopened.
