@@ -156,14 +156,37 @@ describe('onboarding wizard steps', () => {
         expect((await anon.get(OB)).status).toBe(401)
     })
 
-    // BUG-012: onboarding endpoints remain usable after onboarding is finished, and the menu step
-    // deletes every dish of every branch before inserting the new ones.
-    it.fails('BUG-012: re-sending the onboarding menu step does not wipe an established menu', async () => {
-        const { token, admin } = await createRestaurant()
+    // BUG-012 (FIXED): the menu step is refused after onboarding, and during onboarding it only
+    // replaces the main branch's items.
+    it('BUG-012: re-sending the onboarding menu step does not wipe an established menu', async () => {
+        const { token, admin, branch } = await createRestaurant()
         const b2 = await createBranch(admin)
         await createMenuItem(admin, { branchId: b2._id, name: 'Signature dish' })
-        await asUser(token).patch(`${OB}/menu`).send({ choice: 'manual_items', items: [{ name: 'Tea', price: 10 }] })
+        await createMenuItem(admin, { branchId: branch._id, name: 'Main dish' })
+        const res = await asUser(token).patch(`${OB}/menu`).send({ choice: 'manual_items', items: [{ name: 'Tea', price: 10 }] })
+        expect(res.status).toBe(409)
         expect(await MenuItem.exists({ adminId: admin._id, name: 'Signature dish' })).toBeTruthy()
+        expect(await MenuItem.exists({ adminId: admin._id, name: 'Main dish' })).toBeTruthy()
+        expect(await MenuItem.exists({ adminId: admin._id, name: 'Tea' })).toBeFalsy()
+        expect((await asUser(token).patch(`${OB}/menu`).send({ choice: 'skipped' })).status).toBe(409)
+    })
+
+    it('BUG-012: during onboarding, re-sending the menu step replaces only the main branch\'s items', async () => {
+        const { token, admin, branch } = await createRestaurant({ onboardingComplete: false })
+        const b2 = await createBranch(admin)
+        await createMenuItem(admin, { branchId: b2._id, name: 'Other branch dish' })
+        await createMenuItem(admin, { name: 'Old starter dish', branchId: branch._id })
+        const B = await createRestaurant()
+        await createMenuItem(B.admin, { branchId: B.branch._id, name: 'B dish' })
+
+        const first = await asUser(token).patch(`${OB}/menu`).send({ choice: 'manual_items', items: [{ name: 'Tea', price: 10 }] })
+        expect(first.status).toBe(200)
+        await asUser(token).patch(`${OB}/menu`).send({ choice: 'manual_items', items: [{ name: 'Coffee', price: 20 }] })
+
+        const mainNames = (await MenuItem.find({ adminId: admin._id, branchId: branch._id })).map((i) => i.name)
+        expect(mainNames).toEqual(['Coffee'])
+        expect(await MenuItem.exists({ adminId: admin._id, name: 'Other branch dish' })).toBeTruthy()
+        expect(await MenuItem.exists({ adminId: B.admin._id, name: 'B dish' })).toBeTruthy()
     })
 })
 

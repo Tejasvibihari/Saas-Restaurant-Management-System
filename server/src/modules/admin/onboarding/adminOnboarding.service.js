@@ -256,6 +256,10 @@ export async function saveMenuStep(admin, body = {}) {
     if (!VALID_MENU_CHOICES.includes(choice)) {
         throw new HttpError(400, 'Invalid menu setup choice.')
     }
+    // BUG-012: after onboarding the live menu is managed from the menu pages; this step would replace it.
+    if (admin.onboarding?.isComplete) {
+        throw new HttpError(409, 'Onboarding is already complete. Manage your menu from the Menu page.')
+    }
 
     const branch = await getMainBranch(admin._id)
 
@@ -278,7 +282,8 @@ export async function saveMenuStep(admin, body = {}) {
             })
         }
 
-        await MenuItem.deleteMany({ adminId: admin._id })
+        // Re-sending this step replaces only the main branch's starter items, never other branches.
+        await MenuItem.deleteMany({ adminId: admin._id, branchId: branch?._id ?? null })
         if (docs.length > 0) {
             await MenuItem.insertMany(docs)
         }

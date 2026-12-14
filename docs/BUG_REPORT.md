@@ -15,7 +15,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-009 | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
-| BUG-012 | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
+| BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
 | BUG-013 | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
 | BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
 | BUG-015 | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
@@ -170,12 +170,18 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - A Razorpay webhook (`payment.captured` / `order.paid`) or a background retry runs the same order checks and activates the plan.
   - Expired or failed checks are flagged for support.
 
-## BUG-012: Onboarding menu step wipes the live menu
+## BUG-012: Onboarding menu step wipes the live menu — ✅ FIXED (branch `fix-security`)
 - **Where:** `adminOnboarding.service.js:242-279`, `MenuItem.deleteMany({ adminId })` at line 269. The onboarding routes do not check `onboarding.isComplete`.
 - **Steps:** a restaurant with a full menu in several branches → `PATCH /admin/onboarding/menu {choice:"manual_items", items:[{name:"Tea",price:10}]}`.
 - **Expected:** refused once onboarding is complete, or at least limited to the main branch.
 - **Actual:** every dish in every branch is deleted, including images, recipes and inventory links, and replaced by "Tea".
-- **Test:** `tests/api/adminOnboarding.test.js` (BUG-012).
+- **Fix (`saveMenuStep` in `adminOnboarding.service.js`):**
+  - Once `onboarding.isComplete` is true, `PATCH /admin/onboarding/menu` is refused with 409 ("Manage your menu from the Menu page") and nothing is changed.
+  - During onboarding, re-sending the step replaces only the main branch's items (`{ adminId, branchId: mainBranch }`); other branches are never touched.
+  - The other onboarding steps still work after completion. They edit the restaurant, main branch, manager or theme, the same things the normal settings pages change, and are not destructive.
+- **Tests:** `tests/api/adminOnboarding.test.js`:
+  - The BUG-012 test is now `it`: 409 after completion, and every dish is kept.
+  - During onboarding, a second submission replaces only the main branch's starter items; another branch's and another restaurant's dishes stay.
 
 ## BUG-013: Coupon permission gaps
 - **Where:** `server/src/modules/admin/coupons/adminCoupons.service.js:139` and `:213`. The branch check is skipped when `coupon.branchId` is null (restaurant-wide coupon). At `:196-199`, an owner's `branchId` is only checked for format, not ownership.
