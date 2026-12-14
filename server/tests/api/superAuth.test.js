@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt'
 import { describe, expect, it } from 'vitest'
 import SuperAdmin from '../../src/models/superAdmin/superAdmin.model.js'
 import SuperAuditLog from '../../src/models/superAdmin/superAuditLog.model.js'
-import { anon, api, V1 } from '../helpers/api.js'
+import { anon, api, asSuper, V1 } from '../helpers/api.js'
 import { createSuperAdmin, PASSWORD, SUPER_PIN } from '../helpers/factories.js'
 
 const AUTH = '/super-admin/auth'
@@ -79,5 +79,37 @@ describe('POST /super-admin/auth/login', () => {
 
     it('400 for a missing PIN', async () => {
         expect((await anon.post(`${AUTH}/login`).send({ email: 'a@b.co', password: PASSWORD })).status).toBe(400)
+    })
+})
+
+describe('GET /super-admin/auth/me (BUG-017)', () => {
+    it('401 without a session or with a bad token', async () => {
+        expect((await anon.get(`${AUTH}/me`)).status).toBe(401)
+        expect((await asSuper('not-a-jwt').get('/super-admin/auth/me')).status).toBe(401)
+    })
+
+    it('200 with the signed-in super admin, without secrets', async () => {
+        const { superAdmin, token } = await createSuperAdmin({ fields: { email: 'boss@example.test', name: 'Boss' } })
+        const res = await asSuper(token).get('/super-admin/auth/me')
+        expect(res.status).toBe(200)
+        expect(res.body.user).toEqual({ id: superAdmin.id, name: 'Boss', email: 'boss@example.test', role: 'superAdmin' })
+        expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|pinHash|premiumPinHash/)
+    })
+
+    it('401 once the super admin is deleted', async () => {
+        const { superAdmin, token } = await createSuperAdmin()
+        await SuperAdmin.deleteOne({ _id: superAdmin._id })
+        expect((await asSuper(token).get('/super-admin/auth/me')).status).toBe(401)
+    })
+})
+
+describe('POST /super-admin/auth/logout', () => {
+    // BUG-019: the super panel's "Sign out" calls this route, but it does not exist, so the
+    // session cookie is never cleared and stays valid for its full 24 hours.
+    it.fails('BUG-019: logout clears the session cookie', async () => {
+        const { token } = await createSuperAdmin()
+        const res = await asSuper(token).post('/super-admin/auth/logout')
+        expect(res.status).toBe(200)
+        expect(String(res.headers['set-cookie'] ?? '')).toMatch(/superAdminToken=;.*(Expires=Thu, 01 Jan 1970|Max-Age=0)/)
     })
 })

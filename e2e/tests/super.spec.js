@@ -34,17 +34,32 @@ test.describe('Super admin: sign-in', () => {
         await expect(page).toHaveURL(/\/login$/)
     })
 
-    test('without a session no platform data is shown', async ({ page }) => {
+    // BUG-017 (fixed): signed-out visitors are sent to /login and returned to their page after signing in.
+    test('BUG-017: a signed-out visitor is sent to /login, then back to the page they asked for', async ({ page, seed }) => {
         await go(page, '/plans')
-        await expect(page.getByText('Authentication required.')).toBeVisible()
-        await expect(page.getByRole('article', { name: 'Starter' })).toHaveCount(0)
+        await expect(page).toHaveURL(/\/login$/)
+        await expect(page.getByRole('navigation')).toHaveCount(0)
+        await expect(page.getByText('Authentication required.')).toHaveCount(0)
+
+        await page.getByLabel('Email').fill(seed.superAdmin.email)
+        await page.getByLabel('Password', { exact: true }).fill(seed.password)
+        for (const [i, digit] of [...seed.superPin].entries()) {
+            await page.getByLabel(`PIN digit ${i + 1} of ${seed.superPin.length}`).fill(digit)
+        }
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await expect(page).toHaveURL(/\/plans$/)
+        await expect(page.getByRole('article', { name: 'Starter' })).toBeVisible()
     })
 
-    // BUG-017: the super panel renders its pages for signed-out visitors instead of sending them to /login.
-    test('BUG-017: protected pages redirect to /login without a session', async ({ page }) => {
-        test.fail(true, 'BUG-017: no sign-in guard on the super panel layout')
+    test('BUG-017: when the session ends mid-use, the next action returns to /login', async ({ browser }) => {
+        const ctx = await browser.newContext({ storageState: AUTH })
+        const page = await ctx.newPage()
         await go(page, '/plans')
-        await expect(page).toHaveURL(/\/login$/, { timeout: 5000 })
+        await expect(page.getByRole('article', { name: 'Starter' })).toBeVisible()
+        await ctx.clearCookies()
+        await page.getByRole('navigation').getByRole('link', { name: 'Features' }).click()
+        await expect(page).toHaveURL(/\/login$/)
+        await ctx.close()
     })
 })
 

@@ -20,7 +20,8 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-014 ✅ FIXED | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
 | BUG-015 ✅ FIXED | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
-| BUG-017 | Low | super panel (auth UX) | Signed-out users see the super-admin panel shell instead of being sent to /login (data stays protected by the API) |
+| BUG-017 ✅ FIXED | Low | super panel (auth UX) | Signed-out users see the super-admin panel shell instead of being sent to /login (data stays protected by the API) |
+| BUG-019 | Medium | super auth (session) | Super-admin "Sign out" doesn't end the session: the logout route it calls doesn't exist |
 | BUG-018 ✅ FIXED | Medium | customer (coupons) | The cart shows the coupon discount, but the placed order is charged in full: `couponCode` is never sent |
 
 ---
@@ -326,12 +327,21 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 
 ---
 
-## BUG-017: Super panel has no sign-in guard — OPEN (found in Phase 3)
-- **Where:** `super/src/layouts/AdminLayout.jsx`: the routes render without checking for a session.
+## BUG-017: Super panel has no sign-in guard — ✅ FIXED (branch `fix-security`)
+- **Where:** `super/src/layouts/AdminLayout.jsx`: the panel routes rendered without checking for a session.
 - **Steps:** with no super-admin session, open `http://<super-panel>/plans` (or any panel route).
 - **Expected:** redirect to `/login`.
-- **Actual:** the full panel (navigation, page headings) renders, with "Couldn't load plans / Authentication required." The API refuses every request, so no data leaks; it's a UX and information-disclosure-of-layout problem, not a data leak.
-- **Test:** `e2e/tests/super.spec.js`, "BUG-017: protected pages redirect to /login without a session" (`test.fail`).
+- **Actual:** the full panel (navigation, page headings) rendered, with "Couldn't load plans / Authentication required." The API refused every request, so no data leaked; it was a UX problem and exposed the panel's layout.
+- **Fix:**
+  - New `GET /api/v1/super-admin/auth/me`, behind the existing `requireSuperAdmin`, returns `{ id, name, email, role }` only.
+  - New `super/src/features/auth/components/RequireSuperAdmin.jsx` wraps the panel routes in `App.jsx`. While it checks, it shows a spinner.
+  - On a 401 it sends the user to `/login` and remembers the page they asked for; `useLogin` already returns there after sign-in.
+  - If the server can't be reached, it shows "Try again" instead of bouncing to login.
+  - If the session ends while the panel is open, the next API call that answers 401 also returns to `/login`. Auth routes are excluded; no other super route uses 401, since the AI PIN check deliberately answers 400.
+- **Tests:**
+  - `server/tests/api/superAuth.test.js`, "GET /super-admin/auth/me": 401 with no session, a bad token, or a deleted admin; 200 with no secrets in the response.
+  - `e2e/tests/super.spec.js`, "BUG-017: a signed-out visitor is sent to /login, then back to the page they asked for".
+  - `e2e/tests/super.spec.js`, "BUG-017: when the session ends mid-use, the next action returns to /login".
 
 ## BUG-018: Customer coupon is shown but never charged — ✅ FIXED (branch `fix-security`)
 - **Where:** `customer/src/features/menu/hooks/useBranchMenu.js:169-185`. `CartModal.jsx:119` passes `couponCode` to `onPlaceOrder`, but `placeOrder({ items, customerName, customerPhone, customerNote })` drops it and never puts it in the `POST /api/v1/public/orders` body.
@@ -340,6 +350,14 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** order total ₹250; no coupon on the order, no redemption recorded. The customer is told they save ₹25 and is then billed the full amount. The server side is correct (API tests apply `couponCode` properly); only the customer app's request is missing the field.
 - **Fix:** `placeOrder` now accepts `couponCode` and sends it in the request body when a coupon is applied. No server change was needed.
 - **Test:** `e2e/tests/customer.spec.js`, "BUG-018: an applied coupon is charged on the placed order", now a normal test: it checks the order's Total Amount is ₹225.
+
+## BUG-019: Super-admin sign-out leaves the session alive — OPEN (found while fixing BUG-017)
+- **Where:** `super/src/features/auth/hooks/useLogout.js` calls `POST /api/v1/super-admin/auth/logout`. `server/src/modules/superAdmin/auth/superAuth.routes.js` has no such route, so the call returns 404 and is silently ignored.
+- **Steps:** sign in to the super panel, click Sign out, then open `/dashboard` again (or reuse the `superAdminToken` cookie).
+- **Expected:** the session cookie is cleared, and the panel asks for sign-in again.
+- **Actual:** the page goes to `/login`, but the `httpOnly` cookie is never cleared and stays valid for its full 24 hours. Anyone using the same browser afterwards (a shared office PC, for example) is signed in as the super admin.
+- **Fix idea (not applied):** add `router.post('/logout', logout)` that clears `superAdminToken` with the same cookie options, as the admin app's logout does.
+- **Test:** `server/tests/api/superAuth.test.js`, `it.fails('BUG-019: logout clears the session cookie')`.
 
 ## Not an app bug: intermittent test-worker crash on Windows
 On the development machine (Windows 11, Node 24.15, Vitest 5.1.2 / Vite 8 / rolldown 1.4), roughly half of full runs lose 1 to 4 test files: "Worker exited unexpectedly with exit code 3221226505 (0xC0000409)". It hits a different file each time and never at a failing assertion. These were tried without success:
