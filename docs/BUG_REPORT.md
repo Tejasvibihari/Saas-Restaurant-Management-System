@@ -16,7 +16,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
 | BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
 | BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
-| BUG-013 | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
+| BUG-013 ✅ FIXED | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
 | BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
 | BUG-015 | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
@@ -225,13 +225,19 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - The BUG-012 test is now `it`: 409 after completion, and every dish is kept.
   - During onboarding, a second submission replaces only the main branch's starter items; another branch's and another restaurant's dishes stay.
 
-## BUG-013: Coupon permission gaps
+## BUG-013: Coupon permission gaps — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/coupons/adminCoupons.service.js:139` and `:213`. The branch check is skipped when `coupon.branchId` is null (restaurant-wide coupon). At `:196-199`, an owner's `branchId` is only checked for format, not ownership.
 - **Steps / Actual:**
   1. A branch manager can `PATCH`/`DELETE` a restaurant-wide coupon created by the owner (200).
   2. An owner can `PATCH /admin/coupons/:id {branchId:"<another tenant's branch>"}` (200). This is a data-integrity issue; the coupon then never applies anywhere.
 - **Expected:** 403 for (1), 404 for (2).
-- **Tests:** `tests/api/adminCoupons.test.js` (2× BUG-013).
+- **Fix:** in `adminCoupons.service.js`:
+  - **Managers:** a branch manager may edit, pause or delete only coupons of their own branch. Restaurant-wide coupons (`branchId` null) are owner-only, so a manager gets 403.
+  - **Owners:** moving a coupon to a branch checks that the branch belongs to the restaurant; otherwise 404. Moving it back to "all branches" still works.
+  - **Admin UI:** on the Coupons page, a manager sees "All-branch coupon · managed by the owner" in place of Pause/Edit/Delete on restaurant-wide coupons.
+- **Tests:** `tests/api/adminCoupons.test.js`:
+  - Both BUG-013 tests are now `it`.
+  - New tests: a manager can't edit or pause a restaurant-wide coupon but can still change their own branch's coupon; an unknown branch gets 404; an owner can move a coupon to their branch and back.
 
 ## BUG-014: SMTP password in plain text and in the audit log
 - **Where:** `server/src/models/superAdmin/superSetting.model.js:153-159` (`notifications.smtp.pass` is stored as plain text, despite the warning at the top of the same file) and `server/src/modules/superAdmin/settings/superSettings.controller.js:163` (`metadata: { …, payload: body }`).

@@ -8,6 +8,7 @@ import PageHeader from "../../../components/ui/PageHeader";
 import Spinner from "../../../components/ui/Spinner";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import useConfirm from "../../../hooks/useConfirm";
+import useAuth from "../../auth/hooks/useAuth";
 import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 
@@ -42,6 +43,9 @@ const EMPTY_FORM = {
 
 export default function CouponsPage() {
   const confirm = useConfirm();
+  const { user } = useAuth();
+  // Restaurant-wide coupons belong to the owner; a branch manager can only view them (BUG-013).
+  const isBranchManager = user?.userType === "branch_manager";
   const [coupons, setCoupons] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -295,6 +299,11 @@ export default function CouponsPage() {
                   >
                     Usage History ({c.recentRedemptions?.length ?? 0})
                   </Button>
+                  {isBranchManager && !c.branchId ? (
+                    <span className="text-[11px] text-secondary">
+                      All-branch coupon · managed by the owner
+                    </span>
+                  ) : (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       variant="secondary"
@@ -311,6 +320,7 @@ export default function CouponsPage() {
                       Delete
                     </Button>
                   </div>
+                  )}
                 </div>
               </DashboardCard>
             );

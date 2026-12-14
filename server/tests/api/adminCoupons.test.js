@@ -139,20 +139,41 @@ describe('PATCH / DELETE /admin/coupons/:id', () => {
         expect((await asUser(token).delete(`${C}/${c._id}`)).status).toBe(403)
     })
 
-    // BUG-013: the branch check is skipped when the coupon applies to all branches.
-    it.fails('BUG-013: a branch manager cannot delete a restaurant-wide coupon', async () => {
+    // BUG-013 (FIXED): restaurant-wide coupons are owner-only; a moved coupon must stay in the restaurant.
+    it('BUG-013: a branch manager cannot delete a restaurant-wide coupon', async () => {
         const { admin, branch } = await createRestaurant()
         const c = await createCoupon(admin, { code: 'OWNERWIDE', branchId: null })
         const { token } = await createManager(admin, branch)
-        await asUser(token).delete(`${C}/${c._id}`)
+        expect((await asUser(token).delete(`${C}/${c._id}`)).status).toBe(403)
         expect(await Coupon.exists({ _id: c._id })).toBeTruthy()
     })
 
-    it.fails('BUG-013: an owner cannot move a coupon onto another tenant\'s branch', async () => {
+    it('BUG-013: a branch manager cannot edit or pause a restaurant-wide coupon; their own branch coupon still works', async () => {
+        const { admin, branch } = await createRestaurant()
+        const wide = await createCoupon(admin, { code: 'WIDE1', branchId: null, discountValue: 10 })
+        const own = await createCoupon(admin, { code: 'OWN1', branchId: branch._id })
+        const { token } = await createManager(admin, branch)
+        expect((await asUser(token).patch(`${C}/${wide._id}`).send({ discountValue: 90 })).status).toBe(403)
+        expect((await asUser(token).patch(`${C}/${wide._id}`).send({ isActive: false })).status).toBe(403)
+        expect(await Coupon.findById(wide._id)).toMatchObject({ discountValue: 10, isActive: true })
+        expect((await asUser(token).patch(`${C}/${own._id}`).send({ isActive: false })).status).toBe(200)
+        expect((await asUser(token).delete(`${C}/${own._id}`)).status).toBe(200)
+    })
+
+    it('BUG-013: an owner cannot move a coupon onto another tenant\'s branch', async () => {
         const A = await createRestaurant()
         const B = await createRestaurant()
         const c = await createCoupon(A.admin)
         const res = await asUser(A.token).patch(`${C}/${c._id}`).send({ branchId: String(B.branch._id) })
         expect(res.status).toBe(404)
+        expect((await Coupon.findById(c._id)).branchId).toBeNull()
+        expect((await asUser(A.token).patch(`${C}/${c._id}`).send({ branchId: String(new mongoose.Types.ObjectId()) })).status).toBe(404)
+    })
+
+    it('BUG-013: an owner can still move a coupon to their own branch and back to all branches', async () => {
+        const { admin, branch, token } = await createRestaurant()
+        const c = await createCoupon(admin)
+        expect((await asUser(token).patch(`${C}/${c._id}`).send({ branchId: String(branch._id) })).body.coupon.branchId).toBe(String(branch._id))
+        expect((await asUser(token).patch(`${C}/${c._id}`).send({ branchId: null })).body.coupon.branchId).toBeNull()
     })
 })
