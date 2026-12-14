@@ -1,0 +1,113 @@
+name: Tests
+
+# API (Vitest) and E2E (Playwright) tests on every push and pull request.
+# Neither job uses a real database or real secrets: both start MongoDB in memory
+# (mongodb-memory-server) and the E2E harness sets every variable the server reads.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  api:
+    name: API and unit tests (server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - run: npm ci
+
+      # mongodb-memory-server keeps its binary in server/node_modules/.cache, which npm ci wipes: restore it after.
+      - name: Cache the in-memory MongoDB binary
+        uses: actions/cache@v4
+        with:
+          path: server/node_modules/.cache/mongodb-memory-server
+          key: mongodb-binary-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-coverage
+          path: server/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  e2e:
+    name: E2E tests (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            super/package-lock.json
+            admin/package-lock.json
+            customer/package-lock.json
+            landing/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          for app in server super admin customer landing e2e; do
+            echo "::group::npm ci ($app)"
+            npm ci --prefix "$app"
+            echo "::endgroup::"
+          done
+
+      # support/server.mjs uses the mongod binary in server/node_modules/.cache (restored after npm ci wiped it).
+      - name: Cache the in-memory MongoDB binary
+        uses: actions/cache@v4
+        with:
+          path: server/node_modules/.cache/mongodb-memory-server
+          key: mongodb-binary-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+
+      - name: Install Chromium for Playwright
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      # Playwright starts the API on 3019 (in-memory MongoDB), the super/admin/customer apps on 5183-5185
+      # and the landing site on 3100 (see e2e/playwright.config.js). CI=true turns off server reuse.
+      - name: Run E2E tests
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

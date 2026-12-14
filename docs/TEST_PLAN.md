@@ -182,5 +182,15 @@ Seed restaurant A (owner, manager, staff, branches A1 and A2) and restaurant B. 
 2. Admin and super have no fixed Vite port, so whichever starts first takes 5173. `ADMIN_CLIENT_URL` and the landing page's admin link assume admin is on 5174.
 3. Uploads always write to `server/uploads` (no env override), so tests have to clean up after themselves.
 
+## 7a. Outcome (Phase 5)
+- **Tests:** 729 API and unit tests (Vitest) and 56 E2E tests (Playwright). See `docs/BUG_REPORT.md` for the final summary.
+- **Issue 1** (customer proxy) became BUG-001, now fixed.
+- **Issue 2** (ports): E2E uses fixed ports 5183–5185, 3100, 3019 and 3020, so it never collides with dev servers.
+- **Issue 3** (uploads): the E2E harness deletes the upload folders of every restaurant in its throwaway database (`POST /cleanup` from `globalTeardown`).
+- **How to run:**
+  - `cd server && npm test`; coverage with `npm run test:coverage`.
+  - `cd e2e && npx playwright test`, which starts everything itself.
+  - CI runs both via `.github/workflows/test.yml`.
+
 ## 8. Approximate size
 About 172 HTTP endpoints. Estimate: about 650 API and unit tests, about 40 E2E tests. Coverage target for `server/src`: 80% lines.

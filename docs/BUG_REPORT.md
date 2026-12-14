@@ -1,6 +1,34 @@
 # Bug Report
 
-App code was **not** changed. Each bug that a test can catch has a test marked `it.fails('BUG-xxx: …')`. That test describes the *correct* behaviour, so it passes today only because the bug exists. When a bug is fixed, its test starts failing; change `it.fails` to `it` to keep it as a regression test.
+## Final summary (Phase 5, 2026-12-14, branch `fix-security`)
+
+**Results**
+- **API and unit tests (Vitest, `server/`):** 27 files, 729 tests. 728 pass and 1 is an expected failure: BUG-019, which is still open.
+- **Coverage of `server/src`:** 86.95% statements, 72.66% branches, 86.91% functions, 89.42% lines. The target was 80% lines.
+- **E2E (Playwright, `e2e/`):** 56 tests, all passing, including 2 sign-in setup steps and 2 expected failures for BUG-020 and BUG-021, which are still open. Two clean full runs in a row.
+
+  | Spec | Tests |
+  |---|---|
+  | super | 15 |
+  | admin | 16 |
+  | customer | 8 |
+  | landing | 9 |
+  | tables | 5 |
+  | onboarding | 1 |
+  | setup | 2 |
+
+- **Bugs:** 21 found. 18 are fixed (BUG-001 to BUG-018) and 3 are open: BUG-019 (Medium), BUG-020 (Low) and BUG-021 (Low).
+- **CI:** `.github/workflows/test.yml` runs the API job and the E2E job on every push and pull request.
+
+**How the tests mark bugs**
+- Each open bug has a test that describes the *correct* behaviour and is marked as expected to fail: `it.fails` in Vitest, `test.fail` in Playwright.
+- The Playwright tests for BUG-020 and BUG-021 count as expected failures only while their exact symptom is present. Anything else fails them for real.
+- When a bug is fixed, its test starts failing. Switch it to a normal test to keep it as a regression test, as was done for every fixed bug.
+
+**Follow-ups logged inside individual bugs** (not separate bugs yet)
+- BUG-001: `customer/.env` is not gitignored, and the admin and super dev proxies default to port 3000.
+- BUG-009: refund tracking when items are added to a paid order.
+- BUG-015: the admin History and Reports CSV exports don't neutralise formulas.
 
 | ID | Severity | Area | Summary |
 |---|---|---|---|
