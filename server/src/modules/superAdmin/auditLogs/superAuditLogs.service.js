@@ -200,8 +200,13 @@ export async function getAuditLog(id) {
     return log.toClient()
 }
 
-function escapeCsvCell(value) {
-    const str = value == null ? '' : String(value)
+// Spreadsheets run a cell that starts with = + - @ (or a tab / CR before them) as a formula.
+const FORMULA_START = /^[=+\-@\t\r]/
+
+export function escapeCsvCell(value) {
+    let str = value == null ? '' : String(value)
+    // BUG-015: a leading ' makes Excel / Sheets show the text instead of running it.
+    if (FORMULA_START.test(str)) str = `'${str}`
     if (/[",\n\r]/.test(str)) {
         return `"${str.replace(/"/g, '""')}"`
     }

@@ -336,14 +336,33 @@ describe('/super-admin/audit-logs', () => {
         expect(res.text).toContain('"Changed price, ""quoted"", and more"')
     })
 
-    // BUG-015: values that start with = + - @ are exported as-is (CSV / spreadsheet formula injection).
+    // BUG-015 (FIXED): cells that start with = + - @ are prefixed with ' so spreadsheets show them as text.
     // Restaurant names are chosen by restaurant owners and end up in targetLabel.
-    it.fails('BUG-015: a restaurant name like =HYPERLINK(...) is neutralised in the CSV export', async () => {
+    it('BUG-015: a restaurant name like =HYPERLINK(...) is neutralised in the CSV export', async () => {
         const { token, superAdmin } = await createSuperAdmin()
         await recordSuperAuditLog({ actor: superAdmin, action: 'user.status_update', targetLabel: '=HYPERLINK("http://evil.test","Click")', summary: 's' })
         const res = await asSuper(token).get(`${S}/audit-logs/export`)
         const row = res.text.split('\r\n')[1]
         expect(row).not.toMatch(/,"?=HYPERLINK/)
+        expect(row).toContain(`"'=HYPERLINK(""http://evil.test"",""Click"")"`)
+    })
+
+    it('BUG-015: every formula start character is neutralised in every text column', async () => {
+        const { token, superAdmin } = await createSuperAdmin()
+        await recordSuperAuditLog({ actor: superAdmin, action: 'user.status_update', targetLabel: '+cmd', summary: '@SUM(A1)' })
+        await recordSuperAuditLog({ actor: superAdmin, action: 'user.status_update', targetLabel: '-2+3', summary: '\t=1+1' })
+        const text = (await asSuper(token).get(`${S}/audit-logs/export`)).text
+        for (const cell of ["'+cmd", "'@SUM(A1)", "'-2+3", "'=1+1"]) expect(text).toContain(cell)
+        expect(text).not.toMatch(/(^|,)[=+\-@\t]/m)
+    })
+
+    it('escapeCsvCell leaves ordinary values alone', async () => {
+        const { escapeCsvCell } = await import('../../src/modules/superAdmin/auditLogs/superAuditLogs.service.js')
+        expect(escapeCsvCell('Spice Route')).toBe('Spice Route')
+        expect(escapeCsvCell('a=b')).toBe('a=b')
+        expect(escapeCsvCell(null)).toBe('')
+        expect(escapeCsvCell('=1,2')).toBe(`"'=1,2"`)
+        expect(escapeCsvCell('\t=1')).toBe(`'\t=1`)
     })
 
     it('recordSuperAuditLog never throws (bad input is stored with safe defaults)', async () => {

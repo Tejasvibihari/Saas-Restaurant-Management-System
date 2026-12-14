@@ -18,7 +18,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-012 ✅ FIXED | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
 | BUG-013 ✅ FIXED | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
 | BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
-| BUG-015 | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
+| BUG-015 ✅ FIXED | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
 
 ---
@@ -246,12 +246,19 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** the password is visible in the settings response and permanently in the audit log.
 - **Test:** `tests/api/superPlatform.test.js` (BUG-014).
 
-## BUG-015: CSV formula injection in audit export
+## BUG-015: CSV formula injection in audit export — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/superAdmin/auditLogs/superAuditLogs.service.js:203-209` (`escapeCsvCell` only quotes `"`, `,` and newlines).
 - **Steps:** a restaurant is named `=HYPERLINK("http://evil.test","Click")`. A super admin changes its status (the name goes into `targetLabel`), then exports the audit CSV and opens it in Excel or Sheets.
 - **Expected:** cells starting with `=`, `+`, `-` or `@` are prefixed with `'`.
 - **Actual:** the cell is exported as a live formula.
-- **Test:** `tests/api/superPlatform.test.js` (BUG-015).
+- **Fix:** `escapeCsvCell` (now exported) puts a `'` before any cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, before the usual quoting. Excel and Sheets then show the text instead of running it. Ordinary values are unchanged.
+- **Tests:** `tests/api/superPlatform.test.js`:
+  - The BUG-015 test is now `it` and checks the exact neutralised cell.
+  - New tests: every start character in several columns; ordinary values unchanged.
+- **Follow-up (not built, lower risk):** two admin-panel CSV exports are built in the browser and don't neutralise formulas either. Their text comes from the restaurant's own staff, not from other tenants:
+  - Stock history (`admin/src/features/inventory/components/HistoryPanel.jsx`, `toCsv`): item names, staff names, notes.
+  - Sales report (`admin/src/features/reports/pages/ReportsPage.jsx`, `exportCsv`): dish names.
+  The same `'` prefix rule should be applied there.
 
 ## BUG-016: SSRF through remote menu images — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/services/upload.service.js:65-80` (`saveRemoteImage` fetches any `http(s)://` URL). It is reached from menu item create/update with an `imageUrl` and from AI menu import (owner and manager).
