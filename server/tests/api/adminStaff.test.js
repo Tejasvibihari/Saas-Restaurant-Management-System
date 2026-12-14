@@ -394,14 +394,47 @@ describe('branch staff CRUD', () => {
         expect(await staffLogin('9822200013', '864201')).toBe(200)
     })
 
-    // BUG-005: the duplicate-phone check compares raw strings, so "+91XXXXXXXXXX" and "XXXXXXXXXX" become two
-    // accounts; staff-login then picks one of them and the other person can never sign in.
-    it.fails('BUG-005: the same mobile number in two formats is rejected as a duplicate', async () => {
+    // BUG-005 (FIXED): numbers are compared by their last 10 digits, like login, across staff and managers.
+    it('BUG-005: the same mobile number in two formats is rejected as a duplicate', async () => {
         const A = await createRestaurant()
         const B = await createRestaurant()
         await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'A', phone: '9822200012', pin: '111111' })
         const res = await asUser(B.token).post(`${ST}/branches/${B.branch._id}/staff`).send({ name: 'B', phone: '+919822200012', pin: '222222' })
         expect(res.status).toBe(409)
+    })
+
+    it('BUG-005: other formats (0-prefix, 91, dashes, spaces) are the same number; a different number is fine', async () => {
+        const { token, branch } = await createRestaurant()
+        await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'A', phone: '9822200020' })
+        for (const phone of ['09822200020', '919822200020', '+91 98222-00020', '(982) 220-0020']) {
+            expect((await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'Dup', phone })).status).toBe(409)
+        }
+        const other = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'B', phone: '+91 98222-00021', pin: '123123' })
+        expect(other.status).toBe(201)
+        expect(other.body.staff.phone).toBe('+919822200021') // stored without spaces/dashes
+        expect(await staffLogin('9822200021', '123123')).toBe(200)
+    })
+
+    it('BUG-005: a staff number cannot become a manager number, and a manager number cannot become a staff number', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'Staff', phone: '9822200030' })
+        const asManager = await asUser(B.token).post(`${ST}/branches`).send({ name: 'X', contactNumber: '9', manager: newManager('+919822200030') })
+        expect(asManager.status).toBe(409)
+        expect(await Branch.exists({ adminId: B.admin._id, name: 'X' })).toBeFalsy()
+
+        await asUser(B.token).post(`${ST}/branches`).send({ name: 'Y', contactNumber: '9', manager: newManager('9822200031') })
+        expect((await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'S', phone: '09822200031' })).status).toBe(409)
+        const b2 = await createBranch(A.admin, { managerType: 'assigned' })
+        expect((await asUser(A.token).patch(`${ST}/branches/${b2._id}/manager`).send({ manager: newManager('919822200031') })).status).toBe(409)
+    })
+
+    it('BUG-005: re-saving the same branch manager with a reformatted number is allowed', async () => {
+        const { token, admin } = await createRestaurant()
+        const b2 = await createBranch(admin, { managerType: 'assigned' })
+        const url = `${ST}/branches/${b2._id}/manager`
+        expect((await asUser(token).patch(url).send({ manager: newManager('9822200040') })).status).toBe(200)
+        expect((await asUser(token).patch(url).send({ manager: newManager('+91 98222 00040', { email: '9822200040@example.test' }) })).status).toBe(200)
     })
 })
 

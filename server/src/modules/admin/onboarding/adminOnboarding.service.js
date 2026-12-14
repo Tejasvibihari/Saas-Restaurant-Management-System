@@ -14,6 +14,7 @@ import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
 import { updateAdminSettings } from '../settings/adminSettings.service.js'
 import { generateStaffPin } from '../staff/staffPin.js'
+import { assertPhoneUnused, normalizePhone } from '../staff/phoneMatch.js'
 
 const VALID_CATEGORIES = ['restaurant', 'cafe', 'bakery', 'cloud_kitchen']
 const VALID_MENU_CHOICES = ['manual_items', 'categories_and_items', 'skipped']
@@ -186,7 +187,10 @@ export async function saveManagerStep(admin, body = {}) {
         }
 
         const normalizedValue =
-            idType === 'email' ? idValue.toLowerCase() : idValue.replace(/\s+/g, '')
+            idType === 'email' ? idValue.toLowerCase() : normalizePhone(idValue)
+        if (idType === 'phone') {
+            await assertPhoneUnused(normalizedValue, { ignoreManagerBranchId: branch._id })
+        }
 
         const rawToken = crypto.randomBytes(24).toString('hex')
         const inviteTokenHash = crypto

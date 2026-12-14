@@ -8,7 +8,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-002 ✅ FIXED | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
 | BUG-003 ✅ FIXED | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
 | BUG-004 ✅ FIXED | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
-| BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
+| BUG-005 ✅ FIXED | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
 | BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
 | BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
 | BUG-008 ✅ FIXED | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
@@ -100,12 +100,25 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
   - `tests/api/adminOnboarding.test.js`: the manager step issues a PIN once.
   - `tests/api/staffPinMigration.test.js`: dry run, apply, second run, `--skip-old-default`, CSV output.
 
-## BUG-005: Duplicate mobile numbers in different formats
+## BUG-005: Duplicate mobile numbers in different formats — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:40-61` (only whitespace is stripped) and `:479-485` (exact-string duplicate check). Login (`adminAuth.service.js:443-466`) matches on the last 10 digits and takes the first match.
 - **Steps:** Restaurant A adds staff `9822200012`; restaurant B adds staff `+919822200012`.
 - **Expected:** 409, because it is the same mobile number.
 - **Actual:** both are created. At login `findOne` returns one of them; if the PIN belongs to the other account, login fails with 401, so one person can never sign in.
-- **Test:** `tests/api/adminStaff.test.js` (BUG-005).
+- **Fix:** new `server/src/modules/admin/staff/phoneMatch.js`.
+  - **Same comparison as login.** Numbers are compared by their last 10 digits, so `9822200012`, `+919822200012`, `09822200012` and `+91 98222-00012` count as one number.
+  - **Both account types.** A number already used by any staff account, or by any active (not revoked) branch manager in any restaurant, is refused with 409.
+  - **Applied** when adding staff, adding a branch with a manager, changing a branch manager, and in the onboarding manager step. Re-saving a branch's own manager is allowed.
+  - **Storage.** New phones are stored without spaces, dashes, dots or brackets.
+- **Existing data:** `server/src/scripts/findDuplicatePhones.js` (`npm run report:duplicate-phones`) is **report only** and changes nothing. It lists every group of staff and active managers that share a login number, with restaurant, branch, name and status, so each group can be fixed by hand.
+- **Tests:**
+  - `tests/api/adminStaff.test.js`:
+    - The BUG-005 test is now `it`.
+    - Other formats (0-prefix, 91, spaces, dashes, brackets) are refused; a different number is accepted and stored normalised.
+    - A staff number can't become a manager number, and the reverse.
+    - The same manager can be re-saved with a reformatted number.
+  - `tests/api/adminOnboarding.test.js`: the manager step refuses a staff number.
+  - `tests/api/duplicatePhones.test.js`: the report groups across restaurants, ignores revoked managers and changes nothing.
 
 ## BUG-006: "Create tables now" on Add Branch always fails
 - **Where:** `server/src/modules/admin/staff/adminStaff.service.js:216-235` calls `bulkCreateTables`, which runs `assertBranchGeofenceConfigured` (`adminTables.service.js:84-99`). A branch that is still being created has no geo-fence, so this always throws 400, and the new branch and manager are rolled back.

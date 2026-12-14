@@ -21,13 +21,14 @@ import {
 import { copyMenuFromMainBranch } from '../menu/adminMenu.service.js'
 import { bulkCreateTables, createTable } from '../tables/adminTables.service.js'
 import { isBlankPin, resolveStaffPin } from './staffPin.js'
+import { assertPhoneUnused, normalizePhone } from './phoneMatch.js'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_PATTERN = /^\+?[0-9\s\-()]{7,20}$/
 
 function parseContact(contact = {}, { requirePhone = false } = {}) {
     const rawEmail = typeof contact.email === 'string' ? contact.email.trim().toLowerCase() : ''
-    const rawPhone = typeof contact.phone === 'string' ? contact.phone.trim().replace(/\s+/g, '') : ''
+    const rawPhone = normalizePhone(contact.phone)
 
     if (requirePhone && !rawPhone) {
         throw new HttpError(400, 'Mobile number is required.')
@@ -65,6 +66,8 @@ async function assertManagerAvailable({ email, phone }, excludeBranchId = null) 
             'This manager is already assigned to another branch. Each manager can manage only one branch.',
         )
     }
+    // Same number in another format, or used by a staff account (BUG-005).
+    await assertPhoneUnused(phone, { ignoreManagerBranchId: excludeBranchId })
 
     // Free up any previously revoked manager records with the same contact
     await BranchManager.deleteMany({
@@ -506,6 +509,8 @@ export async function createBranchStaff(admin, branchId, body = {}) {
     if (await BranchStaff.exists({ $or: conflictOr })) {
         throw new HttpError(409, 'A staff member with this email or phone already exists.')
     }
+    // Same number in another format, or used by a branch manager (BUG-005).
+    await assertPhoneUnused(contact.phone)
 
     const role = STAFF_ROLES.includes(body.role) ? body.role : 'waiter'
     const permissions = sanitizePermissions(role, body.permissions)

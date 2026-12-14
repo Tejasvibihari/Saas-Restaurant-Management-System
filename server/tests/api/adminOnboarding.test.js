@@ -114,6 +114,20 @@ describe('onboarding wizard steps', () => {
         expect(await login('9811133332', other.body.generatedPin)).toBe(200)
     })
 
+    it('BUG-005: manager step refuses a number already used by staff (any format, any restaurant)', async () => {
+        const other = await createRestaurant()
+        await createStaff(other.admin, other.branch, { phone: '9811144441' })
+        const { token } = await newOwner()
+        await asUser(token).patch(`${OB}/branch`).send({ contactNumber: '9', address: 'x' })
+        const res = await asUser(token).patch(`${OB}/manager`).send({ managerType: 'assigned', manager: { name: 'M', identifier: { type: 'phone', value: '+91 98111-44441' } } })
+        expect(res.status).toBe(409)
+        const ok = await asUser(token).patch(`${OB}/manager`).send({ managerType: 'assigned', manager: { name: 'M', identifier: { type: 'phone', value: '+91 98111-44442' } } })
+        expect(ok.status).toBe(200)
+        expect(ok.body.manager.phone).toBe('+919811144442')
+        // saving the same manager again is fine
+        expect((await asUser(token).patch(`${OB}/manager`).send({ managerType: 'assigned', manager: { name: 'M', identifier: { type: 'phone', value: '9811144442' } } })).status).toBe(200)
+    })
+
     it('manager step: owner-managed; 400 for bad type, missing branch, missing contact', async () => {
         const { token } = await newOwner()
         expect((await asUser(token).patch(`${OB}/manager`).send({ managerType: 'owner' })).status).toBe(400) // no branch yet
