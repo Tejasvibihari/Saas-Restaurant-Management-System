@@ -21,7 +21,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-015 ✅ FIXED | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
 | BUG-016 ✅ FIXED | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
 | BUG-017 | Low | super panel (auth UX) | Signed-out users see the super-admin panel shell instead of being sent to /login (data stays protected by the API) |
-| BUG-018 | Medium | customer (coupons) | The cart shows the coupon discount, but the placed order is charged in full: `couponCode` is never sent |
+| BUG-018 ✅ FIXED | Medium | customer (coupons) | The cart shows the coupon discount, but the placed order is charged in full: `couponCode` is never sent |
 
 ---
 
@@ -333,13 +333,13 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** the full panel (navigation, page headings) renders, with "Couldn't load plans / Authentication required." The API refuses every request, so no data leaks; it's a UX and information-disclosure-of-layout problem, not a data leak.
 - **Test:** `e2e/tests/super.spec.js`, "BUG-017: protected pages redirect to /login without a session" (`test.fail`).
 
-## BUG-018: Customer coupon is shown but never charged — OPEN (found in Phase 3)
+## BUG-018: Customer coupon is shown but never charged — ✅ FIXED (branch `fix-security`)
 - **Where:** `customer/src/features/menu/hooks/useBranchMenu.js:169-185`. `CartModal.jsx:119` passes `couponCode` to `onPlaceOrder`, but `placeOrder({ items, customerName, customerPhone, customerNote })` drops it and never puts it in the `POST /api/v1/public/orders` body.
 - **Steps:** open a takeaway QR menu, add Paneer Tikka (₹200) and Butter Naan (₹50), apply `WELCOME10` in the cart ("WELCOME10 applied · You save ₹25"), place the order.
 - **Expected:** order total ₹225, coupon recorded on the order and its usage counted.
 - **Actual:** order total ₹250; no coupon on the order, no redemption recorded. The customer is told they save ₹25 and is then billed the full amount. The server side is correct (API tests apply `couponCode` properly); only the customer app's request is missing the field.
-- **Fix idea (not applied):** accept `couponCode` in `placeOrder` and include it in the request body.
-- **Test:** `e2e/tests/customer.spec.js`, "BUG-018: an applied coupon is charged on the placed order" (`test.fail`).
+- **Fix:** `placeOrder` now accepts `couponCode` and sends it in the request body when a coupon is applied. No server change was needed.
+- **Test:** `e2e/tests/customer.spec.js`, "BUG-018: an applied coupon is charged on the placed order", now a normal test: it checks the order's Total Amount is ₹225.
 
 ## Not an app bug: intermittent test-worker crash on Windows
 On the development machine (Windows 11, Node 24.15, Vitest 5.1.2 / Vite 8 / rolldown 1.4), roughly half of full runs lose 1 to 4 test files: "Worker exited unexpectedly with exit code 3221226505 (0xC0000409)". It hits a different file each time and never at a failing assertion. These were tried without success:

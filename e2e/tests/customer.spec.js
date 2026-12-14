@@ -54,10 +54,8 @@ test.describe('Customer app', () => {
         expect(consoleErrors.filter((e) => !/favicon|Failed to load resource/i.test(e))).toEqual([])
     })
 
-    // BUG-018: the cart validates and shows the coupon discount, but placeOrder (useBranchMenu.js) never sends
-    // couponCode, so the order is charged in full and the coupon is never recorded.
+    // BUG-018 (fixed): the discount shown in the cart must be the one charged on the order.
     test('BUG-018: an applied coupon is charged on the placed order', async ({ page, seed }) => {
-        test.fail(true, 'BUG-018: customer app drops couponCode when placing the order')
         await page.goto(menuUrl(seed, seed.main.takeaway, 'takeaway'))
         await addDish(page, 'Paneer Tikka')
         await addDish(page, 'Butter Naan')
@@ -68,7 +66,8 @@ test.describe('Customer app', () => {
         await expect(page.getByText(/You save ₹25/)).toBeVisible()
         await page.getByRole('button', { name: 'Place Order' }).click()
         await expect(page.getByText('Placed').first()).toBeVisible()
-        await expect(page.getByText('₹225').first()).toBeVisible({ timeout: 5000 }) // 250 - 10%
+        await expect(page.getByText('Total Amount').locator('..')).toContainText('₹225') // 250 - 10%
+        await expect(page.getByText(/please pay ₹225 at/i)).toBeVisible()
     })
 
     test('an unknown coupon shows an error and no discount', async ({ page, seed }) => {
