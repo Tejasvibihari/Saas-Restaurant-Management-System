@@ -8,6 +8,7 @@ import {
 import Branch from '../../../models/admin/branch.model.js'
 import BranchManager from '../../../models/admin/branchManager.model.js'
 import MenuItem from '../../../models/admin/menuItem.model.js'
+import SubscriptionPayment from '../../../models/admin/subscriptionPayment.model.js'
 import Plan from '../../../models/superAdmin/plans.model.js'
 import SuperSetting from '../../../models/superAdmin/superSetting.model.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
@@ -444,6 +445,47 @@ export async function verifyOnboardingRazorpayPayment(admin, body = {}) {
 
         if (expectedSig !== razorpay_signature) {
             throw new HttpError(400, 'Payment signature verification failed.')
+        }
+
+        // The signature only proves this payment belongs to this order. Make sure the order
+        // was created for this account, plan, billing cycle and price.
+        const authHeader = Buffer.from(`${razorpayKeyId}:${razorpayKeySecret}`).toString('base64')
+        const orderRes = await fetch(
+            `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpay_order_id)}`,
+            { headers: { Authorization: `Basic ${authHeader}` } },
+        )
+        const rzOrder = await orderRes.json().catch(() => null)
+        if (!orderRes.ok || !rzOrder?.id) {
+            throw new HttpError(502, 'Could not confirm the payment with Razorpay. Please try again.')
+        }
+        const expectedAmount = Math.max(0, Math.round(price * 100))
+        if (
+            rzOrder.id !== razorpay_order_id ||
+            Number(rzOrder.amount) !== expectedAmount ||
+            (rzOrder.currency || 'INR') !== (plan.pricing?.currency || 'INR') ||
+            String(rzOrder.notes?.adminId ?? '') !== String(admin._id) ||
+            String(rzOrder.notes?.planId ?? '') !== String(plan._id) ||
+            String(rzOrder.notes?.billingCycle ?? '') !== billingCycle
+        ) {
+            throw new HttpError(400, 'This payment does not match the selected plan.')
+        }
+
+        // Each payment can activate a plan only once (unique index on paymentId).
+        try {
+            await SubscriptionPayment.create({
+                paymentId: razorpay_payment_id,
+                orderId: razorpay_order_id,
+                adminId: admin._id,
+                planId: plan._id,
+                billingCycle,
+                amount: expectedAmount,
+                currency: rzOrder.currency || 'INR',
+            })
+        } catch (error) {
+            if (error?.code === 11000) {
+                throw new HttpError(400, 'This payment has already been used.')
+            }
+            throw error
         }
     }
 

@@ -6,6 +6,7 @@ import AdminSetting from '../../src/models/admin/adminSetting.model.js'
 import Branch from '../../src/models/admin/branch.model.js'
 import BranchManager from '../../src/models/admin/branchManager.model.js'
 import MenuItem from '../../src/models/admin/menuItem.model.js'
+import SubscriptionPayment from '../../src/models/admin/subscriptionPayment.model.js'
 import { anon, asUser } from '../helpers/api.js'
 import { createBranch, createFeature, createManager, createMenuItem, createPlan, createRestaurant, createStaff } from '../helpers/factories.js'
 import { routeFetch } from '../helpers/fetch.js'
@@ -13,6 +14,34 @@ import { routeFetch } from '../helpers/fetch.js'
 const OB = '/admin/onboarding'
 const sign = (orderId, paymentId, secret = process.env.RAZORPAY_KEY_SECRET) =>
     crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex')
+
+/** In-memory Razorpay: POST /v1/orders stores the order, GET /v1/orders/:id returns it. */
+function fakeRazorpay() {
+    const orders = new Map()
+    let n = 0
+    routeFetch([[/api\.razorpay\.com\/v1\/orders/, (url, init) => {
+        if (init?.method === 'POST') {
+            const body = JSON.parse(init.body)
+            const order = { id: `order_${++n}_${Date.now()}`, amount: body.amount, currency: body.currency, notes: body.notes, status: 'created' }
+            orders.set(order.id, order)
+            return { body: order }
+        }
+        const order = orders.get(decodeURIComponent(url.split('/').pop()))
+        return order ? { body: { ...order, status: 'paid' } } : { status: 400, body: { error: { description: 'The id provided does not exist' } } }
+    }]])
+}
+
+async function createRzOrder(token, plan, billingCycle = 'monthly') {
+    const res = await asUser(token).post(`${OB}/razorpay/order`).send({ planId: String(plan._id), billingCycle })
+    return res.body.orderId
+}
+
+const paidProof = (plan, orderId, paymentId = `pay_${orderId}`) => ({
+    planId: String(plan._id),
+    razorpay_order_id: orderId,
+    razorpay_payment_id: paymentId,
+    razorpay_signature: sign(orderId, paymentId),
+})
 
 /** A freshly signed-up owner (no branch yet) at the restaurant step. */
 async function newOwner() {
@@ -171,18 +200,16 @@ describe('Razorpay subscription payment', () => {
         const { token, admin } = await newOwner()
         const f = await createFeature({ key: 'max_branches', name: 'Branches', valueType: 'limit' })
         const plan = await createPlan({ name: 'Growth', slug: 'growth', pricing: { monthly: 499 }, features: [{ feature: f._id, enabled: true, limit: 3 }] })
-        const res = await asUser(token).post(`${OB}/razorpay/verify`).send({
-            planId: String(plan._id),
-            razorpay_order_id: 'order_1',
-            razorpay_payment_id: 'pay_1',
-            razorpay_signature: sign('order_1', 'pay_1'),
-        })
+        fakeRazorpay()
+        const orderId = await createRzOrder(token, plan)
+        const res = await asUser(token).post(`${OB}/razorpay/verify`).send(paidProof(plan, orderId))
         expect(res.status).toBe(200)
         expect(res.body.user.subscription).toMatchObject({ planSlug: 'growth', billingCycle: 'monthly', status: 'active' })
         expect(res.body.user.subscription.features[0]).toMatchObject({ key: 'max_branches', limit: 3 })
         expect(res.body.user.onboarding.isComplete).toBe(true)
         const saved = await Admin.findById(admin._id)
         expect(saved.getFeatureLimit('max_branches')).toBe(3)
+        expect(await SubscriptionPayment.findOne({ orderId })).toMatchObject({ amount: 49900, billingCycle: 'monthly' })
     })
 
     it('verify: 400 for a bad signature or missing fields; nothing changes', async () => {
@@ -203,31 +230,56 @@ describe('Razorpay subscription payment', () => {
         expect(res.body.user.subscription.billingCycle).toBe('free')
     })
 
-    // BUG-011: the signature only proves "some order was paid"; it is never checked against the plan,
-    // billing cycle, amount or owner, and the same payment can be used again and again.
-    it.fails('BUG-011: a payment made for a cheap plan cannot activate an expensive yearly plan', async () => {
-        const { token } = await newOwner()
+    // BUG-011 (FIXED): the Razorpay order is fetched and must match account, plan, cycle and price;
+    // each payment id can be used once.
+    it('BUG-011: a payment made for a cheap plan cannot activate an expensive yearly plan', async () => {
+        const { token, admin } = await newOwner()
         const cheap = await createPlan({ name: 'Basic', pricing: { monthly: 99, yearly: 999 } })
         const premium = await createPlan({ name: 'Enterprise', pricing: { monthly: 9999, yearly: 99999 } })
-        routeFetch([['api.razorpay.com/v1/orders', (u, init) => ({ body: { id: 'order_cheap', amount: JSON.parse(init.body).amount } })]])
-        await asUser(token).post(`${OB}/razorpay/order`).send({ planId: String(cheap._id) })
-        // customer pays ₹99 for order_cheap, then submits the proof against the Enterprise plan
-        const res = await asUser(token).post(`${OB}/razorpay/verify`).send({
-            planId: String(premium._id),
-            billingCycle: 'yearly',
-            razorpay_order_id: 'order_cheap',
-            razorpay_payment_id: 'pay_cheap',
-            razorpay_signature: sign('order_cheap', 'pay_cheap'),
-        })
+        fakeRazorpay()
+        const orderId = await createRzOrder(token, cheap)
+        // customer pays ₹99 for the cheap order, then submits the proof against the Enterprise plan
+        const res = await asUser(token).post(`${OB}/razorpay/verify`).send({ ...paidProof(premium, orderId), billingCycle: 'yearly' })
         expect(res.status).toBe(400)
+        expect((await Admin.findById(admin._id)).subscription.status).not.toBe('active')
     })
 
-    it.fails('BUG-011: one payment cannot activate a second account (replay)', async () => {
+    it('BUG-011: one payment cannot activate a second account (replay)', async () => {
         const A = await newOwner()
         const B = await newOwner()
         const plan = await createPlan({ pricing: { monthly: 499 } })
-        const proof = { planId: String(plan._id), razorpay_order_id: 'order_A', razorpay_payment_id: 'pay_A', razorpay_signature: sign('order_A', 'pay_A') }
+        fakeRazorpay()
+        const proof = paidProof(plan, await createRzOrder(A.token, plan))
         expect((await asUser(A.token).post(`${OB}/razorpay/verify`).send(proof)).status).toBe(200)
         expect((await asUser(B.token).post(`${OB}/razorpay/verify`).send(proof)).status).toBe(400)
+        expect((await Admin.findById(B.admin._id)).subscription.status).not.toBe('active')
+    })
+
+    it('BUG-011: the same payment cannot be used twice by the same account', async () => {
+        const { token } = await newOwner()
+        const plan = await createPlan({ pricing: { monthly: 499 } })
+        fakeRazorpay()
+        const proof = paidProof(plan, await createRzOrder(token, plan))
+        expect((await asUser(token).post(`${OB}/razorpay/verify`).send(proof)).status).toBe(200)
+        const again = await asUser(token).post(`${OB}/razorpay/verify`).send(proof)
+        expect(again.status).toBe(400)
+        expect(again.body.message).toMatch(/already been used/)
+    })
+
+    it('BUG-011: a monthly payment cannot be claimed as yearly on the same plan', async () => {
+        const { token } = await newOwner()
+        const plan = await createPlan({ pricing: { monthly: 499, yearly: 4990 } })
+        fakeRazorpay()
+        const proof = paidProof(plan, await createRzOrder(token, plan, 'monthly'))
+        expect((await asUser(token).post(`${OB}/razorpay/verify`).send({ ...proof, billingCycle: 'yearly' })).status).toBe(400)
+    })
+
+    it('verify: 502 when Razorpay cannot confirm the order; nothing is recorded', async () => {
+        const { token } = await newOwner()
+        const plan = await createPlan({ pricing: { monthly: 499 } })
+        routeFetch([['api.razorpay.com', () => ({ status: 500, body: {} })]])
+        const res = await asUser(token).post(`${OB}/razorpay/verify`).send(paidProof(plan, 'order_x'))
+        expect(res.status).toBe(502)
+        expect(await SubscriptionPayment.countDocuments()).toBe(0)
     })
 })

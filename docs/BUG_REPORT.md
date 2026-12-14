@@ -14,7 +14,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 | BUG-008 | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
 | BUG-009 | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
 | BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
-| BUG-011 | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
+| BUG-011 ✅ FIXED | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
 | BUG-012 | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
 | BUG-013 | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
 | BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
@@ -96,7 +96,7 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Actual:** `usedCount` 2. This exhausts `usageLimit` early, and with `perUserLimit: 1` the second request is rejected. The customer web app only sends the coupon on the first order, so this is reachable through the API only.
 - **Test:** `tests/api/publicOrders.test.js` (BUG-010).
 
-## BUG-011: Razorpay subscription verification can be cheated
+## BUG-011: Razorpay subscription verification can be cheated — ✅ FIXED (branch `fix-security`)
 - **Where:** `server/src/modules/admin/onboarding/adminOnboarding.service.js:422-447`. Only `HMAC(order_id|payment_id)` is checked. The `planId` and `billingCycle` come from the request body and are never compared with the Razorpay order (amount and notes), and nothing records that a payment id was already used.
 - **Steps:**
   1. Create an order for a ₹99 monthly plan and pay it.
@@ -105,7 +105,8 @@ App code was **not** changed. Each bug that a test can catch has a test marked `
 - **Expected:** 400 for both.
 - **Actual:** both accounts get the expensive yearly plan for the price of one cheap payment.
 - **Fix hint:** fetch the order from Razorpay (or store it server-side when it is created), compare amount, currency and `notes.planId`/`notes.adminId`/`notes.billingCycle`, and store used payment ids.
-- **Tests:** `tests/api/adminOnboarding.test.js` (2× BUG-011).
+- **Fix:** after the signature check, `verifyOnboardingRazorpayPayment` fetches `GET /v1/orders/:id` from Razorpay and requires amount, currency, `notes.adminId`, `notes.planId` and `notes.billingCycle` to match the request; otherwise 400 (502 if Razorpay cannot be reached). Each payment is stored in the new `SubscriptionPayment` collection (unique `paymentId`), so a payment can activate a plan only once.
+- **Tests:** `tests/api/adminOnboarding.test.js`: 4 BUG-011 tests (cheap→expensive plan, monthly→yearly, other account, same account twice) plus a 502 test, all `it`.
 
 ## BUG-012: Onboarding menu step wipes the live menu
 - **Where:** `adminOnboarding.service.js:242-279`, `MenuItem.deleteMany({ adminId })` at line 269. The onboarding routes do not check `onboarding.isComplete`.
