@@ -1,0 +1,157 @@
+# Bug Report
+
+App code was **not** changed. Each bug that a test can catch has a test marked `it.fails('BUG-xxx: …')`. That test describes the *correct* behaviour, so it passes today only because the bug exists. When a bug is fixed, its test starts failing; change `it.fails` to `it` to keep it as a regression test.
+
+| ID | Severity | Area | Summary |
+|---|---|---|---|
+| BUG-001 | Medium | customer (config) | Customer dev proxy targets port 3000; the API runs on 3009 |
+| BUG-002 | High | uploads (security) | SVG uploads are accepted and served from the API origin (stored XSS); includes the anonymous payment-screenshot upload |
+| BUG-003 | High | settings (tenant isolation) | An owner can delete another restaurant's uploaded files through logo replacement |
+| BUG-004 | High | staff / branches (security) | Staff and managers created without a PIN get a hard-coded default PIN `801109`; the admin "Add Branch" form never sends a PIN |
+| BUG-005 | Medium | staff | The same mobile number in two formats creates two accounts; one of them can then never sign in |
+| BUG-006 | Medium | branches | "Create tables now" in the Add Branch form always fails with 400 |
+| BUG-007 | Low | tables / AI theme | The "answer at least a few questions" check for AI theme generation can never trigger |
+| BUG-008 | High | orders (permissions) | Any role that can change order status (kitchen, delivery) can also mark the bill as paid |
+| BUG-009 | Medium | orders | No order/payment state machine: finished orders can be reopened, cancelled orders confirmed as paid, paid orders downgraded by the customer |
+| BUG-010 | Low | coupons | Adding items to an open order with the same coupon code counts the coupon twice |
+| BUG-011 | High | billing / Razorpay | Payment verification is not tied to the plan, amount, billing cycle or account, and can be replayed |
+| BUG-012 | Medium | onboarding | Onboarding endpoints still work after onboarding; the menu step deletes the whole menu of every branch |
+| BUG-013 | Medium | coupons (permissions) | Branch managers can edit and delete restaurant-wide coupons; owners can attach a coupon to another tenant's branch id |
+| BUG-014 | Medium | super settings (secrets) | The SMTP password is stored in plain text and copied verbatim into the audit log |
+| BUG-015 | Low | audit logs | CSV export does not neutralise formulas (`=`, `+`, `-`, `@`); restaurant names end up in the file |
+| BUG-016 | Medium | uploads (SSRF) | Remote menu images are fetched from any http(s) URL, including internal and cloud-metadata addresses |
+
+---
+
+## BUG-001: Customer app cannot reach the API in local dev
+- **Where:** `customer/vite.config.js:10-22` (proxy `target: "http://localhost:3000"`). There is no `customer/.env`. `server/.env` sets `PORT=3009`, and `admin/.env` and `super/.env` point at 3009.
+- **Steps:** start the server (`npm run dev` in `server/`, port 3009), then start the customer app (`npm run dev` in `customer/`) and open `http://localhost:5175/?branch=<id>&token=<qr>`.
+- **Expected:** menu loads from the API on 3009.
+- **Actual:** `/api/v1/public/menu/branch` is proxied to `localhost:3000`. That gives a connection error, or, if the landing Next.js app is running on its default port 3000, a Next.js 404 page.
+- **Workaround used in E2E:** start the customer app with `VITE_API_URL` pointing at the test server. No app change.
+
+## BUG-002: SVG uploads allowed (stored XSS on the API origin)
+- **Where:** `server/src/services/upload.service.js:10-18` (`'image/svg+xml': 'svg'` in `MIME_TO_EXT`). Files are served by `express.static` in `server/index.js` (`/uploads`). `server/src/modules/admin/settings/adminSettings.service.js:48` also allows `svg+xml`.
+- **Reachable anonymously:** `POST /api/v1/public/orders/:orderId/submit-payment` with `screenshotDataUrl: data:image/svg+xml;base64,…` (`publicOrders.routes.js:451`).
+- **Expected:** only raster images (png, jpg, webp) are stored, or SVGs are sanitised or served with `Content-Disposition: attachment` and a restrictive CSP.
+- **Actual:** an SVG with an embedded `<script>` is stored and served as `image/svg+xml` from the API origin. Opening it runs the script with the API's origin, which can make credentialed requests using the `adminToken` cookie.
+- **Tests:** `tests/api/publicOrders.test.js` (anonymous SVG screenshot) and `tests/unit/services.test.js` (`saveBase64Image`), both BUG-002.
+
+## BUG-003: Cross-tenant file deletion through settings logos
+- **Where:** `server/src/modules/admin/settings/adminSettings.service.js:46-63` (`validateImageValue` accepts any `/uploads/...` path) and `:150-171` (the previous value is passed to `deleteLocalUpload` when it changes).
+- **Steps:** Owner B uploads a logo and gets `/uploads/admin/<B>/logos/x.png`. Owner A sends `PATCH /admin/settings {appearance:{logoUrl:"/uploads/admin/<B>/logos/x.png"}}`, then `PATCH … {appearance:{logoUrl:""}}`.
+- **Expected:** A can only reference their own uploads (or only new data URLs and http URLs), and never deletes files outside `admin/<A>/`.
+- **Actual:** B's file is deleted from disk. The same works for any file under `server/uploads` (menu images, payment screenshots, QR designs).
+- **Same root cause, second path:** when a super admin permanently deletes restaurant A (`DELETE /super-admin/users/:id`), `superAccountDeletion.service.js:94-98` collects every `/uploads/...` string in A's documents and deletes those files, including any that point into B's folder.
+- **Tests:** `tests/api/adminSettings.test.js`, `tests/api/adminTables.test.js` (splash) and `tests/api/superUsers.test.js` (account deletion), all BUG-003.
+
+## BUG-004: Default staff / manager PIN
+- **Where:** `server/src/modules/admin/staff/adminStaff.service.js:27-37` (`DEFAULT_STAFF_PIN = '801109'`, used when `pin` is empty). The admin UI `admin/src/features/staff/components/BranchFormModal.jsx:60-86` never sends `manager.pin`.
+- **Steps:** Owner adds a branch with a manager phone (no PIN field in the form) → `POST /admin/auth/staff-login {phone, pin:"801109"}`.
+- **Expected:** a random PIN shown once to the owner, or creation refused without a PIN.
+- **Actual:** login succeeds with the same well-known PIN for every such account, which gives full branch-manager access.
+- **Test:** `tests/api/adminStaff.test.js` (two BUG-004 tests: staff and manager).
+
+## BUG-005: Duplicate mobile numbers in different formats
+- **Where:** `server/src/modules/admin/staff/adminStaff.service.js:40-61` (only whitespace is stripped) and `:479-485` (exact-string duplicate check). Login (`adminAuth.service.js:443-466`) matches on the last 10 digits and takes the first match.
+- **Steps:** Restaurant A adds staff `9822200012`; restaurant B adds staff `+919822200012`.
+- **Expected:** 409, because it is the same mobile number.
+- **Actual:** both are created. At login `findOne` returns one of them; if the PIN belongs to the other account, login fails with 401, so one person can never sign in.
+- **Test:** `tests/api/adminStaff.test.js` (BUG-005).
+
+## BUG-006: "Create tables now" on Add Branch always fails
+- **Where:** `server/src/modules/admin/staff/adminStaff.service.js:216-235` calls `bulkCreateTables`, which runs `assertBranchGeofenceConfigured` (`adminTables.service.js:84-99`). A branch that is still being created has no geo-fence, so this always throws 400, and the new branch and manager are rolled back.
+- **Steps:** Admin → Branches & Staff → Add Branch → tick "Create tables now" → Save.
+- **Expected:** branch created with tables (or the option hidden until a geo-fence is set).
+- **Actual:** `400 Please set up the branch geo-fence … before creating tables.`, and no branch is created.
+- **Test:** `tests/api/adminStaff.test.js` (BUG-006).
+
+## BUG-007: AI theme "no answers" check is dead code
+- **Where:** `server/src/modules/admin/tables/adminTables.service.js:770-785`. `combinedContext` always contains the line `Theme Brightness Mode: …`, so `if (!combinedContext)` is never true.
+- **Steps:** `POST /admin/tables/theme/generate-ai` with `{}`.
+- **Expected:** 400 "Answer at least a few theme questions before generating."
+- **Actual:** 200. A theme is generated from nothing, or a Gemini call is spent on an empty brief.
+- **Test:** `tests/api/adminTables.test.js` (BUG-007).
+
+## BUG-008: Kitchen / delivery staff can mark bills as paid
+- **Where:** `server/src/modules/admin/orders/adminOrders.routes.js:54-58`. `PATCH /:id/status` is open to `orders.update_status`, `kitchen.kds` or `billing.collect`. `adminOrders.service.js:120-125` then honours `markPaid: true` for anyone who reaches it.
+- **Steps:** log in as a kitchen staff member (default permissions, no `billing.collect`) → `PATCH /admin/orders/<id>/status {status:"ready", markPaid:true}`.
+- **Expected:** 403, or `markPaid` ignored without `billing.collect`.
+- **Actual:** the order becomes `paid` with an invoice, and the kitchen user's name is recorded as the cash collector. This can hide unpaid orders.
+- **Test:** `tests/api/adminOrders.test.js` (BUG-008).
+
+## BUG-009: No order / payment state machine
+- **Where:** `adminOrders.service.js:96-118` (`updateOrderStatus` accepts any status from any status), `:159-200` (`verifyOrderPayment` confirms cancelled orders and sets them to `completed`), `publicOrders.routes.js:440-462` (`submit-payment` sets `verification_pending` regardless of the current payment status).
+- **Steps / Actual:**
+  1. A `completed`/`paid` order → `PATCH …/status {status:"placed"}` → 200, the order is back in the kitchen queue.
+  2. A `cancelled` order → `PATCH …/verify-payment {action:"confirm"}` → 200, `completed` + `paid`, which inflates revenue.
+  3. Staff mark an order `paid`; the customer calls `POST /public/orders/:id/submit-payment` → the payment status goes back to `verification_pending`.
+- **Expected:** invalid transitions are refused with 400.
+- **Tests:** `tests/api/adminOrders.test.js` (2× BUG-009) and `tests/api/publicOrders.test.js` (BUG-009).
+
+## BUG-010: Coupon counted twice when adding to an open order
+- **Where:** `server/src/modules/public/publicOrders.routes.js:385-400`. On the "append to open order" path `recordCouponRedemption` runs again whenever `couponCode` is sent.
+- **Steps:** place an order with `couponCode: "X"`, then add items from the same device session, sending `couponCode: "X"` again.
+- **Expected:** `usedCount` 1.
+- **Actual:** `usedCount` 2. This exhausts `usageLimit` early, and with `perUserLimit: 1` the second request is rejected. The customer web app only sends the coupon on the first order, so this is reachable through the API only.
+- **Test:** `tests/api/publicOrders.test.js` (BUG-010).
+
+## BUG-011: Razorpay subscription verification can be cheated
+- **Where:** `server/src/modules/admin/onboarding/adminOnboarding.service.js:422-447`. Only `HMAC(order_id|payment_id)` is checked. The `planId` and `billingCycle` come from the request body and are never compared with the Razorpay order (amount and notes), and nothing records that a payment id was already used.
+- **Steps:**
+  1. Create an order for a ₹99 monthly plan and pay it.
+  2. Call `POST /admin/onboarding/razorpay/verify` with that `order_id`/`payment_id`/`signature`, but `planId` of the most expensive plan and `billingCycle: "yearly"`.
+  3. Send the same proof from a second account.
+- **Expected:** 400 for both.
+- **Actual:** both accounts get the expensive yearly plan for the price of one cheap payment.
+- **Fix hint:** fetch the order from Razorpay (or store it server-side when it is created), compare amount, currency and `notes.planId`/`notes.adminId`/`notes.billingCycle`, and store used payment ids.
+- **Tests:** `tests/api/adminOnboarding.test.js` (2× BUG-011).
+
+## BUG-012: Onboarding menu step wipes the live menu
+- **Where:** `adminOnboarding.service.js:242-279`, `MenuItem.deleteMany({ adminId })` at line 269. The onboarding routes do not check `onboarding.isComplete`.
+- **Steps:** a restaurant with a full menu in several branches → `PATCH /admin/onboarding/menu {choice:"manual_items", items:[{name:"Tea",price:10}]}`.
+- **Expected:** refused once onboarding is complete, or at least limited to the main branch.
+- **Actual:** every dish in every branch is deleted, including images, recipes and inventory links, and replaced by "Tea".
+- **Test:** `tests/api/adminOnboarding.test.js` (BUG-012).
+
+## BUG-013: Coupon permission gaps
+- **Where:** `server/src/modules/admin/coupons/adminCoupons.service.js:139` and `:213`. The branch check is skipped when `coupon.branchId` is null (restaurant-wide coupon). At `:196-199`, an owner's `branchId` is only checked for format, not ownership.
+- **Steps / Actual:**
+  1. A branch manager can `PATCH`/`DELETE` a restaurant-wide coupon created by the owner (200).
+  2. An owner can `PATCH /admin/coupons/:id {branchId:"<another tenant's branch>"}` (200). This is a data-integrity issue; the coupon then never applies anywhere.
+- **Expected:** 403 for (1), 404 for (2).
+- **Tests:** `tests/api/adminCoupons.test.js` (2× BUG-013).
+
+## BUG-014: SMTP password in plain text and in the audit log
+- **Where:** `server/src/models/superAdmin/superSetting.model.js:153-159` (`notifications.smtp.pass` is stored as plain text, despite the warning at the top of the same file) and `server/src/modules/superAdmin/settings/superSettings.controller.js:163` (`metadata: { …, payload: body }`).
+- **Steps:** `PATCH /super-admin/settings {notifications:{smtp:{pass:"secret"}}}` → `GET /super-admin/audit-logs/<id>`.
+- **Expected:** secrets are kept out of the DB or encrypted, and always redacted from audit metadata.
+- **Actual:** the password is visible in the settings response and permanently in the audit log.
+- **Test:** `tests/api/superPlatform.test.js` (BUG-014).
+
+## BUG-015: CSV formula injection in audit export
+- **Where:** `server/src/modules/superAdmin/auditLogs/superAuditLogs.service.js:203-209` (`escapeCsvCell` only quotes `"`, `,` and newlines).
+- **Steps:** a restaurant is named `=HYPERLINK("http://evil.test","Click")`. A super admin changes its status (the name goes into `targetLabel`), then exports the audit CSV and opens it in Excel or Sheets.
+- **Expected:** cells starting with `=`, `+`, `-` or `@` are prefixed with `'`.
+- **Actual:** the cell is exported as a live formula.
+- **Test:** `tests/api/superPlatform.test.js` (BUG-015).
+
+## BUG-016: SSRF through remote menu images
+- **Where:** `server/src/services/upload.service.js:65-80` (`saveRemoteImage` fetches any `http(s)://` URL). It is reached from menu item create/update with an `imageUrl` and from AI menu import (owner and manager).
+- **Steps:** `POST /admin/menu/items {name:"x", price:1, imageUrl:"http://169.254.169.254/latest/meta-data/"}`.
+- **Expected:** private, loopback and link-local addresses are refused, and redirects to them are not followed.
+- **Actual:** the server makes the request from inside its network. The response is kept only if it has an image content type, so this is mostly blind SSRF (port scanning, internal GET side effects).
+- **Test:** `tests/unit/services.test.js` (BUG-016).
+
+---
+
+## Not an app bug: intermittent test-worker crash on Windows
+On the development machine (Windows 11, Node 24.15, Vitest 5.1.2 / Vite 8 / rolldown 1.4), roughly half of full runs lose 1 to 4 test files: "Worker exited unexpectedly with exit code 3221226505 (0xC0000409)". It hits a different file each time and never at a failing assertion. These were tried without success:
+- replacing native `bcrypt` with a pure-JS stand-in
+- `--pool=threads`
+- `--pool=vmForks`
+- `--no-isolate`
+- `--maxWorkers=2`
+- `--no-file-parallelism` (this was worse)
+
+Node's `--report-on-fatalerror` writes no report, which suggests a native fast-fail in the tool chain rather than in app code. A run where all 22 files complete has 0 failures. If a file crashes, rerun; CI on Linux is not expected to be affected.

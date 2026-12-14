@@ -1,0 +1,378 @@
+import mongoose from 'mongoose'
+import { describe, expect, it } from 'vitest'
+import Admin from '../../src/models/admin/admin.model.js'
+import Branch from '../../src/models/admin/branch.model.js'
+import BranchManager from '../../src/models/admin/branchManager.model.js'
+import BranchStaff from '../../src/models/admin/branchStaff.model.js'
+import MenuItem from '../../src/models/admin/menuItem.model.js'
+import Table from '../../src/models/admin/table.model.js'
+import { anon, asUser } from '../helpers/api.js'
+import {
+    createBranch,
+    createManager,
+    createMenuItem,
+    createRestaurant,
+    createStaff,
+    createTable,
+    PIN,
+} from '../helpers/factories.js'
+
+const ST = '/admin/staff'
+const newManager = (phone = '9811100001', over = {}) => ({ name: 'Mgr', phone, email: `${phone}@example.test`, pin: '135790', ...over })
+const fakeId = () => String(new mongoose.Types.ObjectId())
+
+async function withLimit(admin, key, limit) {
+    await Admin.updateOne(
+        { _id: admin._id },
+        { $push: { 'subscription.features': { featureId: new mongoose.Types.ObjectId(), key, valueType: 'limit', enabled: true, limit } } },
+    )
+}
+
+describe('POST /admin/staff/branches (owner only)', () => {
+    it('201 creates a branch with an assigned manager who can log in with the PIN', async () => {
+        const { token } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send({ name: 'Downtown', contactNumber: '9000011111', address: '12 MG Road', manager: newManager() })
+        expect(res.status).toBe(201)
+        expect(res.body.branch.name).toBe('Downtown')
+        expect(res.body.branch.isMainBranch).toBe(false)
+        const login = await anon.post('/admin/auth/staff-login').send({ phone: '9811100001', pin: '135790' })
+        expect(login.status).toBe(200)
+        expect(login.body.user.userType).toBe('branch_manager')
+    })
+
+    it('copies the main branch menu into the new branch', async () => {
+        const { token, admin } = await createRestaurant()
+        await createMenuItem(admin, { name: 'Main dish' })
+        const res = await asUser(token).post(`${ST}/branches`).send({
+            name: 'With menu',
+            contactNumber: '9000011112',
+            manager: newManager('9811100002'),
+            copyMenuFromMainBranch: true,
+        })
+        expect(res.status).toBe(201)
+        expect(await MenuItem.countDocuments({ adminId: admin._id, branchId: res.body.branch._id })).toBeGreaterThanOrEqual(1)
+    })
+
+    // BUG-006: "Create tables now" in the Add Branch form always fails, because table creation
+    // requires a geo-fence and a branch that is being created cannot have one yet.
+    it.fails('BUG-006: a branch can be created together with its tables', async () => {
+        const { token } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send({
+            name: 'With tables',
+            contactNumber: '9000011113',
+            manager: newManager('9811100009'),
+            tables: { enabled: true, count: 3, prefix: 'T', startNumber: 1, createTakeaway: true },
+        })
+        expect(res.status).toBe(201)
+    })
+
+    it.fails('BUG-004: a manager created without a PIN cannot be logged into with the default PIN', async () => {
+        const { token } = await createRestaurant()
+        await asUser(token).post(`${ST}/branches`).send({ name: 'NoPin', contactNumber: '9', manager: { name: 'M', phone: '9811100015' } })
+        const res = await anon.post('/admin/auth/staff-login').send({ phone: '9811100015', pin: '801109' })
+        expect(res.status).not.toBe(200)
+    })
+
+    it('400 when the owner already manages a branch and asks to manage another', async () => {
+        const { token } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send({ name: 'B2', contactNumber: '9000000001', managerType: 'owner' })
+        expect(res.status).toBe(400)
+    })
+
+    it.each([
+        [{ contactNumber: '9000000001', manager: newManager() }, /name is required/],
+        [{ name: 'n'.repeat(121), contactNumber: '9', manager: newManager() }, /name is required/],
+        [{ name: 'X', manager: newManager() }, /contact number/],
+        [{ name: 'X', contactNumber: '9', manager: { phone: '9811100003' } }, /manager name/],
+        [{ name: 'X', contactNumber: '9', manager: { name: 'M', email: 'm@example.test' } }, /Mobile number is required/],
+        [{ name: 'X', contactNumber: '9', manager: { name: 'M', phone: 'abc' } }, /valid mobile/],
+        [{ name: 'X', contactNumber: '9', manager: { name: 'M', phone: '9811100004', email: 'bad' } }, /valid email/],
+        [{ name: 'X', contactNumber: '9', manager: { name: 'M', phone: '9811100005', pin: '12' } }, /6 digits/],
+    ])('400 for invalid input %#', async (body, msg) => {
+        const { token } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches`).send(body)
+        expect(res.status).toBe(400)
+        expect(res.body.message).toMatch(msg)
+    })
+
+    it('a failed manager PIN leaves no orphan branch behind', async () => {
+        const { token, admin } = await createRestaurant()
+        await asUser(token).post(`${ST}/branches`).send({ name: 'Orphan', contactNumber: '9', manager: newManager('9811100006', { pin: 'abcdef' }) })
+        expect(await Branch.countDocuments({ adminId: admin._id })).toBe(1)
+    })
+
+    it('409 when the manager already manages another branch (any restaurant)', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        await createManager(A.admin, A.branch, { phone: '9811100007' })
+        const res = await asUser(B.token).post(`${ST}/branches`).send({ name: 'X', contactNumber: '9', manager: newManager('9811100007') })
+        expect(res.status).toBe(409)
+    })
+
+    it('403 when the plan branch limit is reached', async () => {
+        const { token, admin } = await createRestaurant()
+        await withLimit(admin, 'max_branches', 1)
+        const res = await asUser(token).post(`${ST}/branches`).send({ name: 'X', contactNumber: '9', manager: newManager('9811100008') })
+        expect(res.status).toBe(403)
+        expect(res.body.message).toMatch(/up to 1 branch/)
+    })
+
+    it('403 for a manager, 401 anonymous', async () => {
+        const { admin, branch } = await createRestaurant()
+        const { token } = await createManager(admin, branch)
+        expect((await asUser(token).post(`${ST}/branches`).send({})).status).toBe(403)
+        expect((await anon.post(`${ST}/branches`).send({})).status).toBe(401)
+    })
+})
+
+describe('GET /admin/staff/branches', () => {
+    it('owner sees all branches with staff counts; manager sees only their branch', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        const b2 = await createBranch(admin)
+        const { token: mTok } = await createManager(admin, b2)
+        await createStaff(admin, branch)
+        await createStaff(admin, branch)
+        const owner = await asUser(token).get(`${ST}/branches`)
+        expect(owner.status).toBe(200)
+        expect(owner.body.branches).toHaveLength(2)
+        expect(owner.body.metadata).toBeTruthy()
+        const main = owner.body.branches.find((b) => String(b._id) === String(branch._id))
+        expect(JSON.stringify(main)).toMatch(/2/)
+        const mgr = await asUser(mTok).get(`${ST}/branches`)
+        expect(mgr.body.branches.map((b) => String(b._id))).toEqual([String(b2._id)])
+    })
+
+    it('staff needs staff.view or staff.manage', async () => {
+        const { admin, branch } = await createRestaurant()
+        const { token: waiter } = await createStaff(admin, branch, { role: 'waiter' })
+        const { token: viewer } = await createStaff(admin, branch, { role: 'other', permissions: ['staff.view'] })
+        expect((await asUser(waiter).get(`${ST}/branches`)).status).toBe(403)
+        expect((await asUser(viewer).get(`${ST}/branches`)).status).toBe(200)
+    })
+
+    it('never lists another restaurant\'s branches', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const res = await asUser(A.token).get(`${ST}/branches`)
+        expect(res.body.branches.map((b) => String(b._id))).not.toContain(String(B.branch._id))
+    })
+})
+
+describe('PATCH /admin/staff/branches/:branchId (details)', () => {
+    it('owner updates name, contact and address', async () => {
+        const { token, branch } = await createRestaurant()
+        const res = await asUser(token).patch(`${ST}/branches/${branch._id}`).send({ name: 'Renamed', contactNumber: '9123456789' })
+        expect(res.status).toBe(200)
+        expect((await Branch.findById(branch._id)).name).toBe('Renamed')
+    })
+
+    it('400 for empty name/contact; 400 bad id; 404 unknown; 404 other tenant', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        expect((await asUser(A.token).patch(`${ST}/branches/${A.branch._id}`).send({ name: ' ' })).status).toBe(400)
+        expect((await asUser(A.token).patch(`${ST}/branches/${A.branch._id}`).send({ contactNumber: '' })).status).toBe(400)
+        expect((await asUser(A.token).patch(`${ST}/branches/bad`).send({})).status).toBe(400)
+        expect((await asUser(A.token).patch(`${ST}/branches/${fakeId()}`).send({})).status).toBe(404)
+        expect((await asUser(A.token).patch(`${ST}/branches/${B.branch._id}`).send({ name: 'Pwned' })).status).toBe(404)
+        expect((await Branch.findById(B.branch._id)).name).not.toBe('Pwned')
+    })
+
+    it('a manager can update only their own branch', async () => {
+        const { admin, branch } = await createRestaurant()
+        const b2 = await createBranch(admin)
+        const { token } = await createManager(admin, b2)
+        expect((await asUser(token).patch(`${ST}/branches/${b2._id}`).send({ name: 'Mine' })).status).toBe(200)
+        expect((await asUser(token).patch(`${ST}/branches/${branch._id}`).send({ name: 'Not mine' })).status).toBe(403)
+    })
+
+    it('staff cannot update branch details', async () => {
+        const { admin, branch } = await createRestaurant()
+        const { token } = await createStaff(admin, branch, { permissions: ['*'] })
+        expect((await asUser(token).patch(`${ST}/branches/${branch._id}`).send({ name: 'x' })).status).toBe(403)
+    })
+})
+
+describe('PATCH /admin/staff/branches/:branchId/manager (owner only)', () => {
+    it('assigns a new manager, then switches back to owner (manager invite revoked)', async () => {
+        const { token, admin } = await createRestaurant()
+        const b2 = await createBranch(admin, { managerType: 'assigned' })
+        const assign = await asUser(token).patch(`${ST}/branches/${b2._id}/manager`).send({ manager: newManager('9811100010') })
+        expect(assign.status).toBe(200)
+        expect(await BranchManager.countDocuments({ branchId: b2._id, inviteStatus: 'accepted' })).toBe(1)
+
+        // re-assign updates the same record
+        const again = await asUser(token).patch(`${ST}/branches/${b2._id}/manager`).send({ manager: newManager('9811100011') })
+        expect(again.status).toBe(200)
+        expect(await BranchManager.countDocuments({ branchId: b2._id })).toBe(1)
+
+        // main branch is owner-managed, so making the owner manager of b2 is refused
+        expect((await asUser(token).patch(`${ST}/branches/${b2._id}/manager`).send({ managerType: 'owner' })).status).toBe(400)
+    })
+
+    it('switching to owner revokes the manager, who can no longer log in', async () => {
+        const { token, admin, branch } = await createRestaurant({ branch: { managerType: 'assigned' } })
+        await createManager(admin, branch, { phone: '9811100012' })
+        const res = await asUser(token).patch(`${ST}/branches/${branch._id}/manager`).send({ managerType: 'owner' })
+        expect(res.status).toBe(200)
+        expect((await BranchManager.findOne({ branchId: branch._id })).inviteStatus).toBe('revoked')
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9811100012', pin: PIN })).status).toBe(401)
+    })
+
+    it('400 bad id, 404 unknown/other tenant, 400 missing manager name', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        expect((await asUser(A.token).patch(`${ST}/branches/x/manager`).send({})).status).toBe(400)
+        expect((await asUser(A.token).patch(`${ST}/branches/${B.branch._id}/manager`).send({ manager: newManager('9811100013') })).status).toBe(404)
+        expect((await asUser(A.token).patch(`${ST}/branches/${A.branch._id}/manager`).send({ manager: { phone: '9811100014' } })).status).toBe(400)
+    })
+})
+
+describe('DELETE /admin/staff/branches/:branchId (owner only)', () => {
+    it('deletes a secondary branch and its staff, managers, tables and menu', async () => {
+        const { token, admin } = await createRestaurant()
+        const b2 = await createBranch(admin)
+        await createStaff(admin, b2)
+        await createManager(admin, b2)
+        await createTable(admin, b2)
+        await createMenuItem(admin, { branchId: b2._id })
+        const res = await asUser(token).delete(`${ST}/branches/${b2._id}`)
+        expect(res.status).toBe(200)
+        for (const M of [Branch, BranchStaff, BranchManager, Table, MenuItem]) {
+            expect(await M.countDocuments({ ...(M === Branch ? { _id: b2._id } : { branchId: b2._id }) })).toBe(0)
+        }
+    })
+
+    it('400 for the main branch; 404 for another tenant\'s branch (which survives)', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const b2 = await createBranch(B.admin)
+        expect((await asUser(A.token).delete(`${ST}/branches/${A.branch._id}`)).status).toBe(400)
+        expect((await asUser(A.token).delete(`${ST}/branches/${b2._id}`)).status).toBe(404)
+        expect(await Branch.exists({ _id: b2._id })).toBeTruthy()
+    })
+})
+
+describe('branch staff CRUD', () => {
+    it('owner creates staff with role defaults; staff can log in with the PIN', async () => {
+        const { token, branch } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'Ravi', phone: '9822200001', role: 'kitchen', pin: '246802' })
+        expect(res.status).toBe(201)
+        expect(res.body.staff.permissions).toEqual(expect.arrayContaining(['kitchen.kds', 'orders.view']))
+        expect(JSON.stringify(res.body)).not.toMatch(/pinHash/)
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200001', pin: '246802' })).status).toBe(200)
+    })
+
+    it('custom permissions are filtered to known keys; unknown role falls back to waiter', async () => {
+        const { token, branch } = await createRestaurant()
+        const res = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'X', phone: '9822200002', role: 'astronaut', permissions: ['orders.view', 'root.everything', '*'] })
+        expect(res.status).toBe(201)
+        expect(res.body.staff.role).toBe('waiter')
+        expect(res.body.staff.permissions).toEqual(['orders.view'])
+    })
+
+    it('409 for a duplicate phone; 400 missing name/phone; 404 other tenant branch', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'X', phone: '9822200003' })
+        expect((await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'Y', phone: '9822200003' })).status).toBe(409)
+        expect((await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ phone: '9822200004' })).status).toBe(400)
+        expect((await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'Z' })).status).toBe(400)
+        expect((await asUser(A.token).post(`${ST}/branches/${B.branch._id}/staff`).send({ name: 'Z', phone: '9822200005' })).status).toBe(404)
+        expect(await BranchStaff.countDocuments({ adminId: A.admin._id, branchId: B.branch._id })).toBe(0)
+    })
+
+    it('403 when the plan staff limit is reached', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        await withLimit(admin, 'max_staff', 1)
+        await createStaff(admin, branch)
+        const res = await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'Over', phone: '9822200006' })
+        expect(res.status).toBe(403)
+    })
+
+    it('manager can manage staff only in their own branch', async () => {
+        const { admin, branch } = await createRestaurant()
+        const b2 = await createBranch(admin)
+        const { token } = await createManager(admin, b2)
+        expect((await asUser(token).post(`${ST}/branches/${b2._id}/staff`).send({ name: 'Ok', phone: '9822200007' })).status).toBe(201)
+        expect((await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'No', phone: '9822200008' })).status).toBe(403)
+        expect((await asUser(token).get(`${ST}/branches/${branch._id}/staff`)).status).toBe(403)
+        const { staff: other } = await createStaff(admin, branch)
+        expect((await asUser(token).patch(`${ST}/${other._id}`).send({ name: 'Hijack' })).status).toBe(404)
+        expect((await asUser(token).delete(`${ST}/${other._id}`)).status).toBe(404)
+        expect((await asUser(token).post(`${ST}/bulk-delete`).send({ staffIds: [String(other._id)] })).body.deletedCount).toBe(0)
+        expect(await BranchStaff.exists({ _id: other._id })).toBeTruthy()
+    })
+
+    it('GET staff list with role filter; 400 for an invalid role filter', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        await createStaff(admin, branch, { role: 'kitchen' })
+        await createStaff(admin, branch, { role: 'waiter' })
+        const all = await asUser(token).get(`${ST}/branches/${branch._id}/staff`)
+        expect(all.body.staff).toHaveLength(2)
+        const kitchen = await asUser(token).get(`${ST}/branches/${branch._id}/staff?role=kitchen`)
+        expect(kitchen.body.staff).toHaveLength(1)
+        expect((await asUser(token).get(`${ST}/branches/${branch._id}/staff?role=pilot`)).status).toBe(400)
+        expect((await asUser(token).get(`${ST}/branches/${fakeId()}/staff`)).status).toBe(404)
+    })
+
+    it('PATCH staff: role, permissions, status, PIN; validation errors', async () => {
+        const { token, admin, branch } = await createRestaurant()
+        const { staff, token: sTok } = await createStaff(admin, branch, { phone: '9822200009' })
+        const res = await asUser(token).patch(`${ST}/${staff._id}`).send({ name: 'Renamed', role: 'cashier', permissions: ['billing.collect'], employmentType: 'part_time', pin: '999000' })
+        expect(res.status).toBe(200)
+        expect(res.body.staff).toMatchObject({ name: 'Renamed', role: 'cashier', permissions: ['billing.collect'], employmentType: 'part_time' })
+        expect((await anon.post('/admin/auth/staff-login').send({ phone: '9822200009', pin: '999000' })).status).toBe(200)
+
+        for (const body of [{ name: '' }, { role: 'pilot' }, { employmentType: 'x' }, { status: 'x' }, { pin: '1' }]) {
+            expect((await asUser(token).patch(`${ST}/${staff._id}`).send(body)).status).toBe(400)
+        }
+
+        // Suspending a staff member kills their existing session.
+        await asUser(token).patch(`${ST}/${staff._id}`).send({ status: 'suspended' })
+        expect((await asUser(sTok).get('/admin/auth/me')).status).toBe(401)
+    })
+
+    it('DELETE and bulk-delete; cross-tenant ids are ignored', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        const { staff: a1 } = await createStaff(A.admin, A.branch)
+        const { staff: a2 } = await createStaff(A.admin, A.branch)
+        const { staff: b1 } = await createStaff(B.admin, B.branch)
+        expect((await asUser(A.token).delete(`${ST}/${a1._id}`)).status).toBe(200)
+        expect((await asUser(A.token).delete(`${ST}/${a1._id}`)).status).toBe(404)
+        expect((await asUser(A.token).delete(`${ST}/${b1._id}`)).status).toBe(404)
+        const bulk = await asUser(A.token).post(`${ST}/bulk-delete`).send({ staffIds: [String(a2._id), String(b1._id)] })
+        expect(bulk.body.deletedCount).toBe(1)
+        expect(await BranchStaff.exists({ _id: b1._id })).toBeTruthy()
+        expect((await asUser(A.token).post(`${ST}/bulk-delete`).send({ staffIds: [] })).status).toBe(400)
+        expect((await asUser(A.token).post(`${ST}/bulk-delete`).send({ staffIds: ['nope'] })).status).toBe(400)
+        expect((await asUser(A.token).patch(`${ST}/nope`).send({})).status).toBe(400)
+    })
+
+    it('staff without staff.manage cannot create, edit or delete staff', async () => {
+        const { admin, branch } = await createRestaurant()
+        const { token, staff } = await createStaff(admin, branch, { role: 'other', permissions: ['staff.view'] })
+        expect((await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'x', phone: '9822200010' })).status).toBe(403)
+        expect((await asUser(token).patch(`${ST}/${staff._id}`).send({ permissions: ['*'] })).status).toBe(403)
+        expect((await asUser(token).delete(`${ST}/${staff._id}`)).status).toBe(403)
+    })
+
+    // BUG-004: staff created without a PIN get a hard-coded default PIN, so anyone who knows a staff
+    // member's phone number can sign in as them.
+    it.fails('BUG-004: staff created without a PIN cannot be logged into with a well-known default PIN', async () => {
+        const { token, branch } = await createRestaurant()
+        await asUser(token).post(`${ST}/branches/${branch._id}/staff`).send({ name: 'NoPin', phone: '9822200011' })
+        const res = await anon.post('/admin/auth/staff-login').send({ phone: '9822200011', pin: '801109' })
+        expect(res.status).not.toBe(200)
+    })
+
+    // BUG-005: the duplicate-phone check compares raw strings, so "+91XXXXXXXXXX" and "XXXXXXXXXX" become two
+    // accounts; staff-login then picks one of them and the other person can never sign in.
+    it.fails('BUG-005: the same mobile number in two formats is rejected as a duplicate', async () => {
+        const A = await createRestaurant()
+        const B = await createRestaurant()
+        await asUser(A.token).post(`${ST}/branches/${A.branch._id}/staff`).send({ name: 'A', phone: '9822200012', pin: '111111' })
+        const res = await asUser(B.token).post(`${ST}/branches/${B.branch._id}/staff`).send({ name: 'B', phone: '+919822200012', pin: '222222' })
+        expect(res.status).toBe(409)
+    })
+})
