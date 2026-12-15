@@ -344,12 +344,12 @@ describe('local food image matching', () => {
         expect(rankLocalFoodImages('Ice cream sundae', catalog)).toHaveLength(0)
     })
 
-    it('every image in public/food is the best match for its own name', () => {
+    it('every image in public/food is the best match for its own name (or ties with a photo of the same dish)', () => {
         const catalog = listLocalFoodImages()
         expect(catalog.length).toBeGreaterThan(0)
         for (const entry of catalog) {
             const [top] = rankLocalFoodImages(entry.baseName, catalog)
-            expect(top?.entry.filename, entry.filename).toBe(entry.filename)
+            expect(top?.entry.normSingular, entry.filename).toBe(entry.normSingular)
         }
     })
 
@@ -363,6 +363,22 @@ describe('local food image matching', () => {
         ['Kung Pao Mushroom', 'Kung Pao Baby Corn Mushroom.jpg'],
         ['Kadai Paneer', 'Kadai Paneer.webp'],
         ['Pav Bhaji', 'Pav Bhaji.webp'],
+        ['Aloo Matar', 'Aaloo Muttor.jpg'],
+        ['Mushroom Matar Masala', 'Mushroom Muttor Masala.jpg'],
+        ['Mutton Masala Curry', 'Mutton Curry.webp'],
+        ['Mushroom Matar', 'Mushroom Muttor Masala.jpg'],
+        ['Moong Dal', 'Dal Tadka.webp'],
+        ['Veg Korma', 'Veg Khurma.jpg'],
+        ['Veg Jalfrezi', 'Veg Jalfreji.jpg'],
+        ['Paneer Jalfrezi', 'Paneer Jhalfreji.jpg'],
+        ['Chicken Manchow Soup', 'Chicken Munchow Soup.jpg'],
+        ['Moong Dal Halwa', 'Mung Dal Halwa.jpg'],
+        ['Boondi Raita', 'Bundi Raita.jpg'],
+        ['Paneer Makhani', 'Paneer Makhan Wala.jpg'],
+        ['Sweet Corn Soup', 'Veg Sweet Corn Soup.jpg'],
+        ['Hot and Sour Soup', 'Veg Hot & Sour Soup.jpg'],
+        ['Paneer Tikka', 'Paneer Tikka.jpg'],
+        ['Paneer Tikka Masala', 'Paneer Tikka Masala.webp'],
     ])('library photo for "%s" is %s', (dish, filename) => {
         const [top] = rankLocalFoodImages(dish, listLocalFoodImages())
         expect(top.entry.filename).toBe(filename)

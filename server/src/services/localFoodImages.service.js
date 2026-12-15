@@ -105,6 +105,12 @@ const HEAD_WORDS = new Set([
     'dopyaza', 'tikka',
 ])
 
+// Sweets: a savoury dish never takes a dessert photo ("Moong Dal" vs "Moong Dal Halwa"), or the reverse.
+const DESSERT_HEADS = new Set([
+    'cake', 'pastry', 'brownie', 'donut', 'waffle', 'icecream', 'kulfi', 'halwa', 'jamun',
+    'rasgulla', 'rasmalai', 'kheer', 'rabri', 'falooda', 'jalebi', 'sundae',
+])
+
 // Heads that are different dishes but look close enough to stand in.
 const RELATED_HEADS = [
     ['rice', 'pulao'],
@@ -150,7 +156,7 @@ const CANONICAL = {
     channa: 'chana', chhana: 'chana', chane: 'chana',
     alu: 'aloo', allo: 'aloo', aaloo: 'aloo', potato: 'aloo', potatoes: 'aloo',
     gobhi: 'gobi', gobhee: 'gobi', cauliflower: 'gobi',
-    mattar: 'matar', mutter: 'matar', mutar: 'matar', peas: 'matar',
+    mattar: 'matar', mutter: 'matar', mutar: 'matar', muttor: 'matar', muttar: 'matar', mator: 'matar', mattor: 'matar', peas: 'matar',
     paalak: 'palak', spinach: 'palak', bhendi: 'bhindi', okra: 'bhindi',
     jira: 'jeera', zeera: 'jeera',
     pyaza: 'dopyaza', pyaaza: 'dopyaza', piyaza: 'dopyaza', pyaz: 'dopyaza',
@@ -158,7 +164,12 @@ const CANONICAL = {
     kadhai: 'kadai', karahi: 'kadai', karai: 'kadai', kadhaai: 'kadai', kaadhi: 'kadai', kadahi: 'kadai',
     tika: 'tikka', tikkah: 'tikka',
     kofte: 'kofta', koftay: 'kofta',
-    kurma: 'korma', qorma: 'korma',
+    kurma: 'korma', khurma: 'korma', khorma: 'korma', qorma: 'korma',
+    jhalfreji: 'jalfrezi', jalfreji: 'jalfrezi', jhalfrezi: 'jalfrezi', jalfarezi: 'jalfrezi', jalfrazi: 'jalfrezi',
+    lajwab: 'lajawab', panchratna: 'panchratan', kolapuri: 'kolhapuri',
+    moong: 'mung', makai: 'corn', makki: 'corn', bundi: 'boondi', bhujiya: 'bhujia',
+    adrak: 'adraki', haryali: 'hariyali', stuff: 'stuffed', papadum: 'papad',
+    munchow: 'manchow', munchaw: 'manchow', manchaow: 'manchow',
     mashroom: 'mushroom', mushrom: 'mushroom', mashrum: 'mushroom',
     capsicums: 'capsicum', shimla: 'capsicum',
     // kebabs & starters
@@ -222,7 +233,9 @@ const CANONICAL = {
 // Two-word phrases that should be treated as one token.
 const COMPOUNDS = [
     [/\bice\s*cream\b/g, 'icecream'],
-    [/\bdo\s*p[iy]+a+z+a+\b/g, 'dopyaza'],
+    [/\bdo\s*p[iy]+a+[zj]+a+\b/g, 'dopyaza'],
+    [/\bmakh+an\s*wala\b/g, 'makhani'],
+    [/\bbaby\s*corns?\b/g, 'baby corn'],
     [/\bgarlic\s*bread\b/g, 'garlicbread'],
     [/\bfrench\s*fr(?:ies|y)\b/g, 'fries'],
     [/\bsoft\s*drinks?\b/g, 'drink'],
@@ -353,6 +366,11 @@ export function scoreTokenMatch(dishTokens, candidateTokens) {
     const candKey = [...candidateTokens].sort().join(' ')
     if (dishKey === candKey) return 1
 
+    // Same dish apart from descriptors: "Mushroom Matar" vs "Mushroom Matar Masala".
+    const coreKey = (tokens) => tokens.filter((t) => !LOW_WEIGHT_WORDS.has(t)).sort()
+    const dishCore = coreKey(dishTokens)
+    const sameCore = dishCore.length >= 2 && dishCore.join(' ') === coreKey(candidateTokens).join(' ')
+
     let dishTotal = 0
     let dishMatched = 0
     let coreMatched = 0
@@ -385,6 +403,12 @@ export function scoreTokenMatch(dishTokens, candidateTokens) {
         if (candHeads.length > 0 && headSim === 0) score *= 0.2
         else if (candHeads.length === 0) score *= 0.6
         else if (headSim < 0.85) score *= 0.85
+        if (
+            candHeads.length > 0 &&
+            dishHeads.some((h) => DESSERT_HEADS.has(h)) !== candHeads.some((h) => DESSERT_HEADS.has(h))
+        ) {
+            score *= 0.5
+        }
     } else if (coreMatched === 0) {
         // Only ingredients/descriptors in common (e.g. "Chicken 65" vs "Chicken Curry").
         const dishHasSpecific = dishTokens.some(
@@ -405,6 +429,8 @@ export function scoreTokenMatch(dishTokens, candidateTokens) {
     ) {
         score *= 0.8
     }
+
+    if (sameCore) score = Math.max(score, 0.9)
 
     return Math.max(0, Math.min(1, score))
 }
