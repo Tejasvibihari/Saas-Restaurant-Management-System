@@ -79,7 +79,7 @@ const INGREDIENT_WORDS = new Set([
     'strawberry', 'mango', 'honey', 'chilli', 'schezwan', 'tandoori', 'afghani',
     'peri', 'fried', 'steamed', 'kurkure', 'jeera', 'mint', 'lemon', 'achari',
     'tikka', 'manchurian', 'kadai', 'peas', 'dahi', 'cream', 'nutella', 'oreo',
-    'pineapple', 'banana', 'coconut', 'pepper', 'bbq', 'pepperoni', 'sausage',
+    'pineapple', 'banana', 'coconut', 'pepper', 'pepperoni', 'sausage',
     'makhani', 'lababdar', 'saag', 'methi',
 ])
 
@@ -155,7 +155,7 @@ const CANONICAL = {
     jira: 'jeera', zeera: 'jeera',
     pyaza: 'dopyaza', pyaaza: 'dopyaza', piyaza: 'dopyaza', pyaz: 'dopyaza',
     dopiaza: 'dopyaza', dopyaaza: 'dopyaza', dupiaza: 'dopyaza',
-    kadhai: 'kadai', karahi: 'kadai', karai: 'kadai', kadhaai: 'kadai',
+    kadhai: 'kadai', karahi: 'kadai', karai: 'kadai', kadhaai: 'kadai', kaadhi: 'kadai', kadahi: 'kadai',
     tika: 'tikka', tikkah: 'tikka',
     kofte: 'kofta', koftay: 'kofta',
     kurma: 'korma', qorma: 'korma',
@@ -164,6 +164,7 @@ const CANONICAL = {
     // kebabs & starters
     kabab: 'kebab', kabob: 'kebab', kebap: 'kebab', kababs: 'kebab',
     sheek: 'seekh', sheekh: 'seekh', seek: 'seekh', sikh: 'seekh',
+    barbeque: 'bbq', barbecue: 'bbq', barbaque: 'bbq', barbique: 'bbq',
     lolipop: 'lollipop', lollypop: 'lollipop', lolypop: 'lollipop',
     pakoda: 'pakora', pakode: 'pakora', pakore: 'pakora', pakodi: 'pakora', bhajiya: 'pakora',
     bhajji: 'bhaji', tikkie: 'tikki', tikiya: 'tikki',
@@ -229,6 +230,12 @@ const COMPOUNDS = [
     [/\bmilk\s*shakes?\b/g, 'shake'],
     [/\bnon[\s-]*veg(?:etarian)?\b/g, 'nonveg'],
     [/\bdim\s*sums?\b/g, 'momo'],
+    [/\bbar\s*b\s*q(?:ue)?\b/g, 'bbq'],
+    [/\bra+h?\s*ra+h?\b/g, 'rara'],
+    [/\brogan\s*j(?:osh|osht|ush)\b/g, 'roganjosh'],
+    // before the "pao" -> "pav" (bread) synonym applies
+    [/\bkung\s*pa[ow]\b/g, 'kungpao'],
+    [/\bkali\s*mir?ch[i]?\b/g, 'black pepper'],
     [/\bchow\s*m[ei]+n\b/g, 'noodle'],
     [/\bgol\s*gapp[ae]\b/g, 'pani puri'],
     [/\bmac\s*(?:and|n)\s*cheese\b/g, 'pasta cheese'],

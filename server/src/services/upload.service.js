@@ -30,6 +30,9 @@ export function isImageContent(buffer, ext) {
     return Boolean(MAGIC_BYTES[ext]?.(buffer))
 }
 
+/** Largest single image accepted from a browser upload. */
+export const MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024
+
 const DATA_URL_RE = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i
 
 /**
@@ -51,6 +54,9 @@ export async function saveBase64Image(dataUrl, { folder = 'general', prefix = 'i
     const buffer = Buffer.from(match[2], 'base64')
     if (buffer.length === 0) {
         throw new HttpError(400, 'Image payload is empty.')
+    }
+    if (buffer.length > MAX_UPLOAD_IMAGE_BYTES) {
+        throw new HttpError(413, 'Image is too large. Please upload an image of 5 MB or smaller.')
     }
     if (!isImageContent(buffer, ext)) {
         throw new HttpError(400, `The uploaded file is not a valid ${ext.toUpperCase()} image.`)

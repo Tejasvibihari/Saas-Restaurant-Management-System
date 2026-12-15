@@ -61,6 +61,7 @@ describe('global error handler', () => {
     it('a body over 15 MB → 413', async () => {
         const res = await api().post('/api/v1/admin/auth/login').set('Content-Type', 'application/json').send(JSON.stringify({ blob: 'x'.repeat(16 * 1024 * 1024) }))
         expect(res.status).toBe(413)
+        expect(res.body.message).toMatch(/upload is too large/i)
     })
 
     it('an invalid ObjectId inside a model query is a 400, not a 500', async () => {

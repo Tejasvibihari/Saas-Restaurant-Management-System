@@ -163,12 +163,15 @@ export default function ImageCropModal({
 
       ctx.drawImage(imgRef.current, sx, sy, sw, sh, 0, 0, outW, outH);
 
-      // Keep transparency for PNG/SVG uploads; use crisp WebP otherwise.
+      // WebP keeps transparency and is far smaller than PNG. Browsers that can't encode WebP return
+      // PNG instead, so photos are re-encoded as JPEG there to keep the upload small.
       const keepAlpha =
         typeof src === "string" &&
         (src.startsWith("data:image/png") || src.startsWith("data:image/svg"));
-      const mime = keepAlpha ? "image/png" : "image/webp";
-      const dataUrl = canvas.toDataURL(mime, 0.92);
+      let dataUrl = canvas.toDataURL("image/webp", 0.92);
+      if (!keepAlpha && !dataUrl.startsWith("data:image/webp")) {
+        dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      }
       onConfirm?.(dataUrl);
     } catch {
       // A photo from another website can't be re-drawn by the browser

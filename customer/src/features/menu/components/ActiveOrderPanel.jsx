@@ -5,6 +5,7 @@ import Card from "../../../components/ui/Card";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import useConfirm from "../../../hooks/useConfirm";
 import useToast from "../../../hooks/useToast";
+import { readImageFile } from "../../../lib/readImageFile";
 
 const STATUS_STEPS = [
   { id: "placed", label: "Placed" },
@@ -85,17 +86,18 @@ export default function ActiveOrderPanel({
       })
     : "";
 
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = async (e) => {
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setScreenshotDataUrl(reader.result);
-        setPayError("");
-      }
-    };
-    reader.readAsDataURL(file);
+    setPayError("");
+    try {
+      setScreenshotDataUrl(await readImageFile(file));
+    } catch (err) {
+      input.value = "";
+      setScreenshotDataUrl("");
+      setPayError(err?.message || "That image couldn't be opened.");
+    }
   };
 
   const handleConfirmPaymentSubmit = async (e) => {

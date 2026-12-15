@@ -86,6 +86,10 @@ These fixes need settings and one-off scripts that don't exist on the server yet
    ```nginx
    location ~ /\.(?!well-known) { deny all; }
    ```
+5. **Nginx upload size:** nginx refuses bodies over 1 MB by default, before the API can answer with a readable error. Add this to the `server {}` block of **both** API sites (`server.eatwana.in`, `server.billsettle.tech`), then reload the same way. Keep it above the API's own 15 MB limit (`server/index.js`):
+   ```nginx
+   client_max_body_size 20m;
+   ```
 
 ## Rollback
 ```bash

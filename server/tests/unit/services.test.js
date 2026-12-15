@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import AdminSetting from '../../src/models/admin/adminSetting.model.js'
 import SuperSetting from '../../src/models/superAdmin/superSetting.model.js'
 import { sanitizePermissions, ROLE_DEFAULT_PERMISSIONS, VALID_PERMISSION_KEYS } from '../../src/modules/admin/staff/staffPermissions.js'
-import { canonicalFoodTokens, normalizeFoodText, rankLocalFoodImages, tokenSimilarity } from '../../src/services/localFoodImages.service.js'
+import { canonicalFoodTokens, listLocalFoodImages, LOCAL_STRONG_SCORE, normalizeFoodText, rankLocalFoodImages, tokenSimilarity } from '../../src/services/localFoodImages.service.js'
 import {
     dispatchExternalOrderAlerts,
     isOrderEventEnabled,
@@ -316,6 +316,14 @@ describe('upload.service', () => {
     })
 })
 
+describe('upload size limit', () => {
+    it('an image over 5 MB is refused with a clear 413', async () => {
+        const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5 * 1024 * 1024)])
+        await expect(saveBase64Image(`data:image/png;base64,${png.toString('base64')}`, { folder: 'admin/unit-size' }))
+            .rejects.toMatchObject({ statusCode: 413, message: expect.stringMatching(/5 MB or smaller/) })
+    })
+})
+
 describe('local food image matching', () => {
     it('normalises dish names and maps synonyms', () => {
         expect(normalizeFoodText('  Paneer-Tikka (Spicy)!! ')).toMatch(/^paneer tikka spicy$/)
@@ -334,5 +342,30 @@ describe('local food image matching', () => {
         const ranked = rankLocalFoodImages('Paneer Tikka Masala', catalog)
         expect(ranked[0]?.file ?? ranked[0]?.entry?.file ?? JSON.stringify(ranked[0])).toMatch(/paneer-tikka/)
         expect(rankLocalFoodImages('Ice cream sundae', catalog)).toHaveLength(0)
+    })
+
+    it('every image in public/food is the best match for its own name', () => {
+        const catalog = listLocalFoodImages()
+        expect(catalog.length).toBeGreaterThan(0)
+        for (const entry of catalog) {
+            const [top] = rankLocalFoodImages(entry.baseName, catalog)
+            expect(top?.entry.filename, entry.filename).toBe(entry.filename)
+        }
+    })
+
+    it.each([
+        ['Kadai Chicken', 'Chicken Kaadhi.webp'],
+        ['BBQ Chicken Chilli', 'Barbeque Chicken Chilli.jpg'],
+        ['Barbecue Chicken', 'Barbeque Chicken Chilli.jpg'],
+        ['Chicken Rara', 'Ra Ra Chicken.jpg'],
+        ['Mutton Roganjosh', 'Mutton Rogan Josh.jpg'],
+        ['Mutton Kali Mirch', 'Mutton Kali Mirch (Mutton Black Pepper).webp'],
+        ['Kung Pao Mushroom', 'Kung Pao Baby Corn Mushroom.jpg'],
+        ['Kadai Paneer', 'Kadai Paneer.webp'],
+        ['Pav Bhaji', 'Pav Bhaji.webp'],
+    ])('library photo for "%s" is %s', (dish, filename) => {
+        const [top] = rankLocalFoodImages(dish, listLocalFoodImages())
+        expect(top.entry.filename).toBe(filename)
+        expect(top.score).toBeGreaterThanOrEqual(LOCAL_STRONG_SCORE)
     })
 })

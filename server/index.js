@@ -54,6 +54,13 @@ app.use((error, request, response, next) => {
         return response.status(400).json({ message: error.message })
     }
 
+    // Body parser limit: its own text is "request entity too large".
+    if (error.type === 'entity.too.large') {
+        return response.status(413).json({
+            message: 'The upload is too large. Please choose a smaller file and try again.',
+        })
+    }
+
     const statusCode = error.statusCode ?? error.status
     if (statusCode >= 400 && statusCode < 600) {
         if (statusCode >= 500) console.error('Upstream/service error:', error)
