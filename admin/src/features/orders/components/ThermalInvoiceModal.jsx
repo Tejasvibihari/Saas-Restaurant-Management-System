@@ -1,7 +1,24 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
 import Modal from "../../../components/ui/Modal";
+import apiClient from "../../../lib/apiClient";
+import cx from "../../../lib/cx";
+
+const NAME_OPTIONS = [
+  { value: "both", label: "Both" },
+  { value: "restaurant", label: "Restaurant" },
+  { value: "branch", label: "Branch" },
+];
+
+/** Heading lines for the receipt; falls back to whichever name exists. */
+function receiptNames(inv, display) {
+  const restaurant = inv.restaurantName || "";
+  const branch = inv.branchName || "";
+  if (display === "branch") return { title: branch || restaurant || "Restaurant", subtitle: "" };
+  if (display === "restaurant") return { title: restaurant || branch || "Restaurant", subtitle: "" };
+  return { title: restaurant || "Restaurant", subtitle: branch };
+}
 
 function formatDateTime(value) {
   if (!value) return new Date().toLocaleString();
@@ -11,9 +28,32 @@ function formatDateTime(value) {
 
 export default function ThermalInvoiceModal({ order, onClose }) {
   const receiptRef = useRef(null);
+  const orderId = order ? String(order.id || order._id || "") : "";
+  const [savedDisplay, setSavedDisplay] = useState(null); // null while loading
+  const [override, setOverride] = useState({ orderId: "", value: "" });
+
+  // The saved choice lives in Settings > Billing & Receipts.
+  useEffect(() => {
+    if (!orderId) return undefined;
+    let active = true;
+    apiClient
+      .get("/api/v1/admin/settings")
+      .then((data) => data?.settings?.billing?.receiptNameDisplay)
+      .catch(() => null)
+      .then((value) => {
+        if (active) setSavedDisplay((prev) => value || prev || "both");
+      });
+    return () => {
+      active = false;
+    };
+  }, [orderId]);
 
   if (!order) return null;
   const inv = order.invoice ?? {};
+  // A choice made here applies to this receipt only.
+  const picked = override.orderId === orderId ? override.value : "";
+  const nameDisplay = picked || savedDisplay || "both";
+  const names = receiptNames(inv, nameDisplay);
   const invoiceNumber =
     inv.invoiceNumber || `INV-${String(order.orderNumber || "").replace(/^ORD-/, "")}`;
 
@@ -74,6 +114,34 @@ export default function ThermalInvoiceModal({ order, onClose }) {
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle px-5 py-3">
+        <span className="text-xs font-medium text-secondary">Name on receipt</span>
+        <div
+          role="radiogroup"
+          aria-label="Name on receipt"
+          className="inline-flex rounded-xl border border-subtle bg-card-2 p-1"
+        >
+          {NAME_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={nameDisplay === opt.value}
+              onClick={() => setOverride({ orderId, value: opt.value })}
+              className={cx(
+                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                nameDisplay === opt.value
+                  ? "bg-elevated text-primary shadow-sm"
+                  : "text-secondary hover:text-primary",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="flex max-h-[70vh] justify-center overflow-y-auto bg-card-2 p-5">
         <div
           ref={receiptRef}
@@ -81,9 +149,9 @@ export default function ThermalInvoiceModal({ order, onClose }) {
         >
           <div className="center text-center">
             <p className="bold text-sm font-bold uppercase">
-              {inv.restaurantName || "Restaurant"}
+              {names.title}
             </p>
-            {inv.branchName && <p className="font-semibold">{inv.branchName}</p>}
+            {names.subtitle && <p className="font-semibold">{names.subtitle}</p>}
             {inv.branchAddress && (
               <p className="small text-[10px] text-neutral-700">{inv.branchAddress}</p>
             )}
@@ -204,7 +272,7 @@ export default function ThermalInvoiceModal({ order, onClose }) {
         <Button variant="secondary" size="sm" onClick={onClose}>
           Close
         </Button>
-        <Button size="sm" onClick={handlePrint}>
+        <Button size="sm" onClick={handlePrint} disabled={!picked && !savedDisplay}>
           Print Thermal Receipt
         </Button>
       </div>

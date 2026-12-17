@@ -80,6 +80,7 @@ describe('PATCH /admin/settings (owner only)', () => {
         [{ general: { timeFormat: '13h' } }, /Invalid value/],
         [{ general: {} }, /At least one setting field/],
         [{ appearance: { theme: 'neon' } }, /./],
+        [{ billing: { receiptNameDisplay: 'nobody' } }, /./],
         [{ appearance: { logoUrl: 'javascript:alert(1)' } }, /http\(s\) URL/],
         [{ appearance: { logoUrl: 42 } }, /valid image URL/],
         [{ general: { defaultCurrency: { nested: true } } }, /Unknown setting field/],

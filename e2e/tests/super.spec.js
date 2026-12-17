@@ -213,4 +213,27 @@ test.describe('Super admin: platform', () => {
         await expect(page).toHaveURL(new RegExp(`/restaurants/${seed.other.adminId}/setup`))
         await expect(page.getByRole('main')).toContainText(/menu/i)
     })
+
+    test('act as owner: change and reset the restaurant settings', async ({ page, seed }) => {
+        await go(page, `/restaurants/${seed.other.adminId}`)
+        await page.getByRole('link', { name: 'Restaurant settings' }).click()
+        await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
+        const name = page.getByLabel('Restaurant name', { exact: true })
+        await expect(name).toHaveValue(seed.other.restaurantName)
+        await name.fill('Dosa Palace')
+        await page.getByRole('radio', { name: 'Branch name' }).click()
+        await page.getByRole('button', { name: 'Save changes' }).click()
+        await expect(page.getByRole('main')).toContainText('You are editing Dosa Palace')
+        await page.screenshot({ path: 'test-results/super-settings.png', fullPage: true })
+
+        await page.reload()
+        await expect(page.getByRole('radio', { name: 'Branch name' })).toBeChecked()
+        await page.getByRole('button', { name: 'Reset defaults' }).click()
+        await page.getByRole('button', { name: 'Reset settings' }).click()
+        await expect(page.getByRole('radio', { name: 'Both' })).toBeChecked()
+
+        await name.fill(seed.other.restaurantName) // later specs look it up by this name
+        await page.getByRole('button', { name: 'Save changes' }).click()
+        await expect(page.getByRole('main')).toContainText(`You are editing ${seed.other.restaurantName}`)
+    })
 })

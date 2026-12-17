@@ -211,6 +211,55 @@ test.describe('Admin: owner', () => {
         }
     })
 
+    test('thermal receipt: print the restaurant name, the branch name or both', async ({ page, seed }) => {
+        // Runs after the POS flow above, which leaves this order ready to complete.
+        await page.addInitScript(() => {
+            window.__printed = []
+            window.open = () => ({
+                document: { write: (html) => window.__printed.push(html), close() {} },
+                focus() {}, print() {}, close() {},
+            })
+        })
+        const openReceipt = async () => {
+            await go(page, '/orders')
+            await main(page).getByRole('button', { name: /^Completed/ }).click() // the default tab hides closed orders
+            await page.getByRole('button', { name: /^Thermal Receipt/ }).first().click()
+            return page.getByRole('dialog')
+        }
+        const printed = async (dialog) => {
+            await dialog.getByRole('button', { name: 'Print Thermal Receipt' }).click()
+            return page.evaluate(() => window.__printed.at(-1))
+        }
+        const { restaurantName } = seed.main
+
+        await go(page, '/orders')
+        await main(page).getByRole('button', { name: 'Complete & Close' }).first().click()
+        await expect(main(page).getByRole('button', { name: 'Complete & Close' })).toHaveCount(0)
+
+        let dialog = await openReceipt()
+        await expect(dialog.getByRole('radio', { name: 'Both' })).toBeChecked()
+        let html = await printed(dialog)
+        expect(html).toContain(restaurantName)
+        expect(html).toContain('Main Branch')
+
+        await dialog.getByRole('radio', { name: 'Restaurant' }).click()
+        html = await printed(dialog)
+        expect(html).toContain(restaurantName)
+        expect(html).not.toContain('Main Branch')
+
+        await go(page, '/settings')
+        await page.getByRole('radio', { name: 'Branch name' }).click()
+        await page.getByRole('button', { name: 'Save changes' }).click()
+        await expect(main(page)).toContainText('Settings saved')
+
+        dialog = await openReceipt()
+        await expect(dialog.getByRole('radio', { name: 'Branch' })).toBeChecked()
+        html = await printed(dialog)
+        expect(html).toContain('Main Branch')
+        expect(html).not.toContain(restaurantName)
+        await page.screenshot({ path: 'test-results/receipt.png' })
+    })
+
     test('coupons: create, pause and delete', async ({ page }) => {
         await go(page, '/coupons')
         await page.getByRole('button', { name: '+ Create Coupon' }).click()

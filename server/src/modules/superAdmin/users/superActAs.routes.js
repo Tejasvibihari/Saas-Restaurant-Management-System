@@ -2,6 +2,7 @@ import express from 'express'
 import Admin from '../../../models/admin/admin.model.js'
 import adminInventoryRoutes from '../../admin/inventory/adminInventory.routes.js'
 import adminMenuRoutes from '../../admin/menu/adminMenu.routes.js'
+import adminSettingsRoutes from '../../admin/settings/adminSettings.routes.js'
 import adminStaffRoutes from '../../admin/staff/adminStaff.routes.js'
 import adminTablesRoutes from '../../admin/tables/adminTables.routes.js'
 import { assertObjectId, HttpError } from '../../../utils/http.js'
@@ -10,7 +11,8 @@ import { recordSuperAuditLog } from '../auditLogs/superAuditLogs.service.js'
 /**
  * Lets a super admin set up a restaurant exactly like its owner would, by
  * running the owner's own admin routes (menu incl. AI import / AI
- * descriptions / image search, tables, QR designs, branch theme & splash).
+ * descriptions / image search, tables, QR designs, branch theme & splash,
+ * restaurant settings).
  *
  * Mounted at `/super-admin/users/:id/act` behind requireSuperAdmin, so
  * `/super-admin/users/:id/act/menu/items` === `/admin/menu/items` for owner `:id`.
@@ -37,16 +39,22 @@ router.use(async (request, response, next) => {
             if (response.statusCode >= 400) return
             const label = admin.restaurant?.name || admin.email || admin.phone || String(admin._id)
             const area = request.originalUrl.split('/act/')[1]?.split('?')[0] ?? ''
+            // Section names only: settings values can hold credentials (WhatsApp token).
+            const sections =
+                area === 'settings' ? Object.keys(request.body ?? {}) : undefined
             recordSuperAuditLog({
                 request,
                 action: `restaurant.setup.${request.method.toLowerCase()}`,
                 category: 'users',
-                severity: request.method === 'DELETE' || area.includes('delete') ? 'warning' : 'info',
+                severity:
+                    request.method === 'DELETE' || area.includes('delete') || area === 'settings/reset'
+                        ? 'warning'
+                        : 'info',
                 targetType: 'Admin',
                 targetId: String(admin._id),
                 targetLabel: label,
                 summary: `${request.method} ${area} for ${label}`,
-                metadata: { adminId: String(admin._id), path: area },
+                metadata: { adminId: String(admin._id), path: area, ...(sections && { sections }) },
             })
         })
     }
@@ -61,6 +69,7 @@ function readOnly(request, response, next) {
 
 router.use('/menu', adminMenuRoutes)
 router.use('/tables', adminTablesRoutes)
+router.use('/settings', adminSettingsRoutes)
 router.use('/staff', readOnly, adminStaffRoutes)
 router.use('/inventory', readOnly, adminInventoryRoutes)
 

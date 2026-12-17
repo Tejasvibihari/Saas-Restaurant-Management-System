@@ -221,6 +221,12 @@ export default function RestaurantOverviewPage() {
         >
           <Icon name="dashboard" className="size-4" /> Set up tables
         </Link>
+        <Link
+          to={`/restaurants/${id}/setup?tab=settings`}
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-subtle bg-card-2 px-4 text-[13px] font-semibold text-primary transition-all hover:-translate-y-px hover:bg-elevated"
+        >
+          <Icon name="settings" className="size-4" /> Restaurant settings
+        </Link>
         <Button
           variant="danger"
           size="sm"

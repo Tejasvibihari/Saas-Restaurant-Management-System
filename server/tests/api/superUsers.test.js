@@ -231,6 +231,28 @@ describe('act-as: /super-admin/users/:id/act/*', () => {
         expect((await asSuper(token).delete(`${act}/inventory/${fakeId()}`)).status).toBe(405)
     })
 
+    it('reads, updates and resets the restaurant settings; the audit log keeps section names, not values', async () => {
+        const { token } = await createSuperAdmin()
+        const { admin } = await createRestaurant({ restaurantName: 'Old Name' })
+        const other = await createRestaurant()
+        const act = `${U}/${admin._id}/act/settings`
+        expect((await asSuper(token).get(act)).body.settings.billing.receiptNameDisplay).toBe('both')
+        const res = await asSuper(token).patch(act).send({
+            billing: { receiptNameDisplay: 'branch' },
+            notifications: { whatsapp: { accessToken: 'SECRET-TOKEN' } },
+            restaurant: { name: 'New Name' },
+        })
+        expect(res.status).toBe(200)
+        expect(res.body.settings.billing.receiptNameDisplay).toBe('branch')
+        expect((await Admin.findById(admin._id)).restaurant.name).toBe('New Name')
+        expect((await asUser(other.token).get('/admin/settings')).body.settings.billing.receiptNameDisplay).toBe('both')
+        const log = await SuperAuditLog.findOne({ action: 'restaurant.setup.patch' }).lean()
+        expect(log.metadata.sections).toEqual(['billing', 'notifications', 'restaurant'])
+        expect(JSON.stringify(log)).not.toContain('SECRET-TOKEN')
+        const reset = await asSuper(token).post(`${act}/reset`)
+        expect(reset.body.settings.billing.receiptNameDisplay).toBe('both')
+    })
+
     it('404 for unknown ids, 400 for bad ids, failed writes are not audited, and owners cannot use it', async () => {
         const { token } = await createSuperAdmin()
         const owner = await createRestaurant()

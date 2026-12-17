@@ -8,6 +8,7 @@ import apiMessage from "../../../lib/apiMessage";
 import axiosClient from "../../../lib/axiosClient";
 import OwnerPanelProvider from "../../../ownerPanel/OwnerPanelProvider";
 import MenuPage from "../../../ownerPanel/features/menu/pages/MenuPage";
+import SettingsPage from "../../../ownerPanel/features/settings/pages/SettingsPage";
 import BranchThemePage from "../../../ownerPanel/features/tables/pages/BranchThemePage";
 import TablesPage from "../../../ownerPanel/features/tables/pages/TablesPage";
 
@@ -15,11 +16,12 @@ const TABS = [
   { value: "menu", label: "Menu" },
   { value: "tables", label: "Tables & QR" },
   { value: "branch", label: "Branch settings" },
+  { value: "settings", label: "Restaurant settings" },
 ];
 
 /**
  * Super admin sets up a restaurant on the owner's behalf using the owner's
- * own admin screens (menu with AI import, tables, QR studio, branch theme).
+ * own admin screens (menu with AI import, tables, QR studio, branch theme, settings).
  */
 export default function RestaurantSetupPage() {
   const { id } = useParams();
@@ -46,6 +48,11 @@ export default function RestaurantSetupPage() {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch when the restaurant changes
     load();
   }, [load]);
+
+  // Keeps the banner in step when the restaurant is renamed in settings.
+  const handleRestaurantChange = useCallback((restaurant) => {
+    setOwner((prev) => (prev ? { ...prev, restaurant } : prev));
+  }, []);
 
   const ownerInfo = useMemo(
     () =>
@@ -111,6 +118,9 @@ export default function RestaurantSetupPage() {
         {tab === "menu" && <MenuPage key={`menu-${id}`} />}
         {tab === "tables" && <TablesPage key={`tables-${id}`} />}
         {tab === "branch" && <BranchThemePage key={`branch-${id}`} />}
+        {tab === "settings" && (
+          <SettingsPage key={`settings-${id}`} onRestaurantChange={handleRestaurantChange} />
+        )}
       </OwnerPanelProvider>
     </>
   );

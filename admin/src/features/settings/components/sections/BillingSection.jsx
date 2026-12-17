@@ -1,5 +1,11 @@
 import BentoCard from "../BentoCard";
-import { FieldGrid, TextAreaField, TextField } from "../FormFields";
+import { FieldGrid, SegmentedField, TextAreaField, TextField } from "../FormFields";
+
+const RECEIPT_NAME_OPTIONS = [
+  { value: "both", label: "Both" },
+  { value: "restaurant", label: "Restaurant name" },
+  { value: "branch", label: "Branch name" },
+];
 
 export default function BillingSection({ form, changes, className }) {
   return (
@@ -25,6 +31,14 @@ export default function BillingSection({ form, changes, className }) {
           placeholder="INV"
         />
       </FieldGrid>
+
+      <SegmentedField
+        form={form}
+        path="billing.receiptNameDisplay"
+        label="Name on thermal receipt"
+        options={RECEIPT_NAME_OPTIONS}
+        hint="Printed at the top of every bill. You can still change it for a single receipt before printing."
+      />
 
       <TextAreaField
         form={form}

@@ -81,6 +81,7 @@ export const DEFAULTS = {
     businessTaxId: "",
     invoicePrefix: "INV",
     receiptFooter: "Thank you for dining with us!",
+    receiptNameDisplay: "both",
   },
 };
 

@@ -122,6 +122,12 @@ const adminSettingSchema = new Schema(
             businessTaxId: { type: String },
             invoicePrefix: { type: String, default: "INV" },
             receiptFooter: { type: String, default: "Thank you for dining with us!" },
+            /** Name(s) printed at the top of thermal receipts. */
+            receiptNameDisplay: {
+                type: String,
+                enum: ["both", "restaurant", "branch"],
+                default: "both",
+            },
         },
     },
     {
