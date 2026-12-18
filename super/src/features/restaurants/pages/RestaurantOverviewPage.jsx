@@ -227,6 +227,12 @@ export default function RestaurantOverviewPage() {
         >
           <Icon name="settings" className="size-4" /> Restaurant settings
         </Link>
+        <Link
+          to={`/qr-analytics?restaurant=${id}`}
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-subtle bg-card-2 px-4 text-[13px] font-semibold text-primary transition-all hover:-translate-y-px hover:bg-elevated"
+        >
+          <Icon name="qr" className="size-4" /> QR analytics
+        </Link>
         <Button
           variant="danger"
           size="sm"

@@ -1,3 +1,5 @@
+import { resolveMediaUrl } from "../lib/apiClient";
+
 export const DEFAULT_THEME = {
   preset: "classic",
   primaryColor: "#165823",
@@ -38,5 +40,5 @@ export function applyCustomerFavicon(url) {
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  link.href = url;
+  link.href = resolveMediaUrl(url);
 }

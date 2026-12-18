@@ -1,6 +1,7 @@
 import Button from "../../../../components/ui/Button";
 import { setWaveConfig } from "../../../../lib/gradientBurst";
 import BentoCard from "../BentoCard";
+import CustomerLogoPicker from "../CustomerLogoPicker";
 import {
   ColorField,
   FieldGrid,
@@ -195,6 +196,17 @@ export default function AppearanceSection({ form, changes, className }) {
             hint="Small 1:1 icon shown in browser tabs."
           />
         </FieldGrid>
+        <div className="mt-5 border-t border-subtle pt-4">
+          <CustomerLogoPicker
+            appearance={form.get("appearance")}
+            onChange={(patch) => {
+              for (const [key, value] of Object.entries(patch)) {
+                form.set(`appearance.${key}`, value);
+              }
+            }}
+            hint="Used on the QR menu and the splash screen of every branch. You can also change it in Branch Settings, under Splash Screen."
+          />
+        </div>
       </div>
     </BentoCard>
   );

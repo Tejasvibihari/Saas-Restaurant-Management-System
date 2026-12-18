@@ -1,3 +1,4 @@
+import { resolveMediaUrl } from "../../lib/apiClient";
 import { setWaveConfig } from "../../lib/gradientBurst";
 
 export const APPEARANCE_EVENT = "admin:appearance-updated";
@@ -10,7 +11,7 @@ export function applyDocumentFavicon(url) {
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  link.href = url;
+  link.href = resolveMediaUrl(url);
 }
 
 /**

@@ -9,6 +9,7 @@ import Spinner from "../../../components/ui/Spinner";
 import useConfirm from "../../../hooks/useConfirm";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
+import useCustomerLogo from "../../settings/hooks/useCustomerLogo";
 import BranchOrderSettingsPanel from "../components/BranchOrderSettingsPanel";
 import BranchSplashPanel from "../components/BranchSplashPanel";
 import useTables from "../hooks/useTables";
@@ -182,7 +183,6 @@ function normalizeSplash(raw) {
     useMainBranchSplash: Boolean(src.useMainBranchSplash),
     header: src.header ?? "Namaste & Welcome",
     heading: src.heading ?? "",
-    logoUrl: src.logoUrl ?? "",
     extraImageUrl: src.extraImageUrl ?? "",
     quote: src.quote ?? "Good food is the foundation of genuine happiness.",
     description:
@@ -199,7 +199,6 @@ function areSplashesEqual(a, b) {
     a.useMainBranchSplash === b.useMainBranchSplash &&
     a.header === b.header &&
     a.heading === b.heading &&
-    a.logoUrl === b.logoUrl &&
     a.extraImageUrl === b.extraImageUrl &&
     a.quote === b.quote &&
     a.description === b.description &&
@@ -253,6 +252,7 @@ function areOrderSettingsEqual(a, b) {
 export default function BranchThemePage() {
   const { user } = useAuth();
   const confirm = useConfirm();
+  const customerLogo = useCustomerLogo();
   const {
     branches,
     branch,
@@ -332,7 +332,8 @@ export default function BranchThemePage() {
   }, [branch]);
 
   const themeModified = Boolean(branch) && !areThemesEqual(theme, savedTheme);
-  const splashModified = Boolean(branch) && !areSplashesEqual(splash, savedSplash);
+  const splashModified =
+    Boolean(branch) && (!areSplashesEqual(splash, savedSplash) || customerLogo.modified);
   const orderSettingsModified =
     Boolean(branch) && !areOrderSettingsEqual(orderSettings, savedOrderSettings);
   const aiInteracted = Boolean(
@@ -376,7 +377,10 @@ export default function BranchThemePage() {
       message: `You haven't saved your ${changedSummary || "branch"} changes for "${branch?.name}" yet. Switching branches will discard them.`,
       confirmLabel: "Discard & Switch",
       cancelLabel: "Stay & Save",
-      onConfirm: () => selectBranch(nextBranchId),
+      onConfirm: () => {
+        customerLogo.discard();
+        selectBranch(nextBranchId);
+      },
     });
   };
 
@@ -464,6 +468,7 @@ export default function BranchThemePage() {
     setSaveNotice("");
     setSaving(true);
     try {
+      await customerLogo.save();
       await updateSplash(splash);
       setSaveNotice(`Saved splash screen for "${branch.name}".`);
     } catch (err) {
@@ -666,6 +671,8 @@ export default function BranchThemePage() {
               restaurantName={user?.restaurantName}
               theme={theme}
               splash={splash}
+              logo={customerLogo}
+              canEditLogo={user?.userType !== "branch_manager" && user?.userType !== "staff"}
               onChange={(patch) => {
                 setSaveNotice("");
                 setSaveError("");

@@ -8,6 +8,7 @@ import FeaturesPage from "./features/featureCatalog/pages/FeaturesPage";
 import AppReleasesPage from "./features/appReleases/pages/AppReleasesPage";
 import AuditLogsPage from "./features/auditLogs/pages/AuditLogsPage";
 import PlansPage from "./features/plans/pages/PlansPage";
+import QrAnalyticsPage from "./features/qrAnalytics/pages/QrAnalyticsPage";
 import RestaurantOverviewPage from "./features/restaurants/pages/RestaurantOverviewPage";
 import RestaurantSetupPage from "./features/restaurants/pages/RestaurantSetupPage";
 import RestaurantsPage from "./features/restaurants/pages/RestaurantsPage";
@@ -25,6 +26,7 @@ import ThemeProvider from "./theme/ThemeProvider";
 const PAGE_ELEMENTS = {
   "/dashboard": <DashboardPage />,
   "/restaurants": <RestaurantsPage />,
+  "/qr-analytics": <QrAnalyticsPage />,
   "/features": <FeaturesPage />,
   "/plans": <PlansPage />,
   "/app-releases": <AppReleasesPage />,

@@ -104,6 +104,8 @@ export function TrendChart({
   trend = [],
   metrics = TREND_METRICS,
   title = "Platform activity",
+  // Unique counts can't be added up per day, so a page can word its own total.
+  totalLabel,
   className = "",
 }) {
   const gradId = useId();
@@ -143,7 +145,10 @@ export function TrendChart({
     <SectionCard
       className={className}
       title={title}
-      description={`${config.format(total)} total ${config.label.toLowerCase()} in this period`}
+      description={
+        totalLabel?.(config.value, total) ??
+        `${config.format(total)} total ${config.label.toLowerCase()} in this period`
+      }
       action={
         <Segmented label="Metric" value={config.value} onChange={setMetric} options={metrics} />
       }

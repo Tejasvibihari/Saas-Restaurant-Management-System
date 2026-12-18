@@ -20,6 +20,27 @@ const DEFAULT_THEME = {
 }
 
 /**
+ * The one logo customers see, on the menu and the splash screen: the square
+ * logo unless the owner picked another. A logo that was never uploaded falls
+ * back to the others, so the menu is not left blank. `splashLogoUrl` is the
+ * branch's own splash logo from before the two settings were merged: it is only
+ * used while the restaurant has no logo in its settings.
+ * `wide` tells the customer app not to crop the logo to a square.
+ */
+function resolveCustomerLogo(appearance = {}, splashLogoUrl = '') {
+    const choice = appearance.customerLogo || 'square'
+    if (choice === 'none') return { url: '', wide: false }
+
+    const square = appearance.squareLogoUrl
+    const horizontal = appearance.horizontalLogoUrl
+    const icon = appearance.iconLogoUrl
+    const picked = { square, horizontal, icon }[choice]
+    const url =
+        picked || square || icon || appearance.logoUrl || horizontal || splashLogoUrl || ''
+    return { url, wide: Boolean(url) && url === horizontal }
+}
+
+/**
  * Public QR menu endpoint:
  * GET /api/v1/public/menu/branch?branchId=...&token=...
  * Requires a valid table/takeaway QR token so direct URL access is blocked.
@@ -66,7 +87,7 @@ router.get('/branch', async (request, response) => {
             .lean(),
         AdminSetting.findOne({ adminId: branch.adminId })
             .select(
-                'appearance.squareLogoUrl appearance.iconLogoUrl appearance.logoUrl appearance.faviconUrl operations',
+                'appearance.squareLogoUrl appearance.horizontalLogoUrl appearance.iconLogoUrl appearance.logoUrl appearance.faviconUrl appearance.customerLogo operations',
             )
             .lean(),
         SuperSetting.getSettings(),
@@ -76,11 +97,6 @@ router.get('/branch', async (request, response) => {
         throw new HttpError(404, 'Restaurant is currently unavailable.')
     }
 
-    const logoUrl =
-        adminSetting?.appearance?.squareLogoUrl ||
-        adminSetting?.appearance?.iconLogoUrl ||
-        adminSetting?.appearance?.logoUrl ||
-        ''
     const faviconUrl = adminSetting?.appearance?.faviconUrl || ''
 
     let resolvedSplash = branch.splashScreen ?? {}
@@ -95,6 +111,11 @@ router.get('/branch', async (request, response) => {
             resolvedSplash = mainBranch.splashScreen
         }
     }
+
+    const { url: logoUrl, wide: logoWide } = resolveCustomerLogo(
+        adminSetting?.appearance,
+        resolvedSplash.logoUrl,
+    )
 
     const [categories, items] = await Promise.all([
         MenuCategory.find({
@@ -123,6 +144,7 @@ router.get('/branch', async (request, response) => {
             name: displayRestaurantName,
             businessType: admin.restaurant?.category || admin.businessType || 'Restaurant',
             logoUrl,
+            logoWide,
             faviconUrl,
         },
         platformFeatures: {
@@ -174,7 +196,8 @@ router.get('/branch', async (request, response) => {
                 enabled: resolvedSplash.enabled !== false,
                 header: resolvedSplash.header ?? 'Namaste & Welcome',
                 heading: resolvedSplash.heading || displayRestaurantName || branch.name,
-                logoUrl: resolvedSplash.logoUrl || logoUrl,
+                logoUrl,
+                logoWide,
                 extraImageUrl: resolvedSplash.extraImageUrl || '',
                 quote:
                     resolvedSplash.quote ??

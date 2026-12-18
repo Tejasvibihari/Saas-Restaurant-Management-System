@@ -52,8 +52,8 @@ async function request(path, options = {}) {
 
 const apiClient = {
   get: (path) => request(path, { method: "GET" }),
-  post: (path, body) =>
-    request(path, { method: "POST", body: JSON.stringify(body ?? {}) }),
+  post: (path, body, options) =>
+    request(path, { ...options, method: "POST", body: JSON.stringify(body ?? {}) }),
 };
 
 export default apiClient;

@@ -64,6 +64,12 @@ const adminSettingSchema = new Schema(
             horizontalLogoUrl: { type: String, default: "" },
             iconLogoUrl: { type: String, default: "" },
             faviconUrl: { type: String },
+            /** Logo customers see on the QR menu and splash screen of every branch. */
+            customerLogo: {
+                type: String,
+                enum: ["square", "horizontal", "icon", "none"],
+                default: "square",
+            },
         },
 
         /* 2. GENERAL: regional & formatting defaults for the owner panel */

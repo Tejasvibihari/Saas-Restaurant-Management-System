@@ -15,6 +15,7 @@ import MenuItem from '../../../models/admin/menuItem.model.js'
 import Notification from '../../../models/admin/notification.model.js'
 import Order from '../../../models/admin/order.model.js'
 import SignupOtp from '../../../models/admin/signupOtp.model.js'
+import QrEvent from '../../../models/admin/qrEvent.model.js'
 import Table from '../../../models/admin/table.model.js'
 import SuperNotification from '../../../models/superAdmin/superNotification.model.js'
 import SupportThread from '../../../models/support/supportThread.model.js'
@@ -33,6 +34,7 @@ const OWNED_COLLECTIONS = [
     ['menuItems', MenuItem],
     ['menuCategories', MenuCategory],
     ['tables', Table],
+    ['qrEvents', QrEvent],
     ['coupons', Coupon],
     ['notifications', Notification],
     ['devicePushTokens', DevicePushToken],

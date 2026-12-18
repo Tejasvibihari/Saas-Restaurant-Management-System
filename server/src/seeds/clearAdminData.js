@@ -11,6 +11,7 @@ import MenuCategory from '../models/admin/menuCategory.model.js'
 import MenuItem from '../models/admin/menuItem.model.js'
 import Notification from '../models/admin/notification.model.js'
 import Order from '../models/admin/order.model.js'
+import QrEvent from '../models/admin/qrEvent.model.js'
 import SignupOtp from '../models/admin/signupOtp.model.js'
 import Table from '../models/admin/table.model.js'
 
@@ -27,6 +28,7 @@ const TARGETS = [
     ['menu_items', MenuItem],
     ['menu_categories', MenuCategory],
     ['tables', Table],
+    ['qr_events', QrEvent],
     ['branch_staff', BranchStaff],
     ['branch_managers', BranchManager],
     ['branches', Branch],

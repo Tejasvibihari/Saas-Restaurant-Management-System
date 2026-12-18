@@ -1,5 +1,6 @@
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
+import RestaurantLogo from "../../../components/ui/RestaurantLogo";
 import StatusBadge from "../../../components/ui/StatusBadge";
 
 export default function BranchHeaderCard({
@@ -10,7 +11,6 @@ export default function BranchHeaderCard({
 }) {
   const orderType = table?.orderType || qrParams.orderType || "dine_in";
   const tableNumber = table?.tableNumber || qrParams.tableNumber;
-  const logoUrl = restaurant?.logoUrl || "";
 
   return (
     <Card className="overflow-hidden p-0">
@@ -19,20 +19,21 @@ export default function BranchHeaderCard({
         style={{ backgroundColor: "var(--cust-primary)" }}
       />
       <div className="flex items-center gap-3.5 p-3.5 sm:p-4">
-        {logoUrl ? (
-          <img
-            src={logoUrl}
-            alt={restaurant?.name || branch?.name || "Branch logo"}
-            className="size-12 shrink-0 rounded-2xl border border-black/10 object-cover sm:size-13"
-          />
-        ) : (
-          <div
-            className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm sm:size-13"
-            style={{ backgroundColor: "var(--cust-primary)" }}
-          >
-            <Icon name="utensils" className="size-5" />
-          </div>
-        )}
+        <RestaurantLogo
+          src={restaurant?.logoUrl}
+          wide={restaurant?.logoWide}
+          alt={restaurant?.name || branch?.name || "Branch logo"}
+          className="size-12 shrink-0 rounded-2xl border border-black/10 sm:size-13"
+          wideClassName="h-12 max-w-28 shrink-0 rounded-xl sm:h-13"
+          fallback={
+            <div
+              className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm sm:size-13"
+              style={{ backgroundColor: "var(--cust-primary)" }}
+            >
+              <Icon name="utensils" className="size-5" />
+            </div>
+          }
+        />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-1.5">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Button from "../../../components/ui/Button";
 import Icon from "../../../components/ui/Icon";
+import RestaurantLogo from "../../../components/ui/RestaurantLogo";
 
 function FloatingIconSvg({ kind, className = "" }) {
   if (kind === "cafe") {
@@ -58,7 +59,6 @@ export default function SplashScreen({ splash, restaurant, branch, onDismiss }) 
 
   if (!splash) return null;
 
-  const logoUrl = splash.logoUrl || restaurant?.logoUrl || "";
   const heading = splash.heading || restaurant?.name || branch?.name || "Welcome";
   const iconKind = splash.floatingIcon || "food";
 
@@ -116,20 +116,21 @@ export default function SplashScreen({ splash, restaurant, branch, onDismiss }) 
 
       {/* Plain Background Center Content (no card box) */}
       <div className="relative z-10 my-4 flex w-full max-w-md flex-col items-center gap-4 px-4">
-        {logoUrl ? (
-          <img
-            src={logoUrl}
-            alt={heading}
-            className="size-20 rounded-3xl object-cover shadow-sm"
-          />
-        ) : (
-          <div
-            className="flex size-18 items-center justify-center rounded-3xl text-white shadow-sm"
-            style={{ backgroundColor: "var(--cust-primary)" }}
-          >
-            <Icon name="utensils" className="size-8" />
-          </div>
-        )}
+        <RestaurantLogo
+          src={splash.logoUrl}
+          wide={splash.logoWide}
+          alt={heading}
+          className="size-20 rounded-3xl shadow-sm"
+          wideClassName="h-20 max-w-60 rounded-2xl"
+          fallback={
+            <div
+              className="flex size-18 items-center justify-center rounded-3xl text-white shadow-sm"
+              style={{ backgroundColor: "var(--cust-primary)" }}
+            >
+              <Icon name="utensils" className="size-8" />
+            </div>
+          }
+        />
 
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
@@ -142,13 +143,11 @@ export default function SplashScreen({ splash, restaurant, branch, onDismiss }) 
           )}
         </div>
 
-        {splash.extraImageUrl && (
-          <img
-            src={splash.extraImageUrl}
-            alt="Welcome"
-            className="h-28 w-28 rounded-2xl object-cover"
-          />
-        )}
+        <RestaurantLogo
+          src={splash.extraImageUrl}
+          alt="Welcome"
+          className="h-28 w-28 rounded-2xl"
+        />
 
         {splash.quote && (
           <blockquote

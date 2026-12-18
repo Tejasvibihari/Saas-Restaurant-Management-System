@@ -16,6 +16,12 @@ export const NAV_GROUPS = [
         icon: "dashboard",
         description: "Platform health and quick access to every section.",
       },
+      {
+        to: "/qr-analytics",
+        label: "QR analytics",
+        icon: "qr",
+        description: "QR code scans and what customers do on the menu.",
+      },
     ],
   },
   {

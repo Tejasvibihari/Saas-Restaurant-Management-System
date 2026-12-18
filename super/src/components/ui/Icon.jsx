@@ -145,6 +145,14 @@ const ICONS = {
       <path d="M21 3v5h-5" />
     </>
   ),
+  qr: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <path d="M14 14h3v3M21 14v.01M21 18v3h-4M14 21v-.01" />
+    </>
+  ),
   gauge: (
     <>
       <path d="m12 14 4-4" />

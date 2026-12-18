@@ -12,7 +12,7 @@ import {
   applyAppearance,
 } from "../features/settings/applyAppearance";
 import useTheme from "../hooks/useTheme";
-import apiClient from "../lib/apiClient";
+import apiClient, { resolveMediaUrl } from "../lib/apiClient";
 import { readStorage, writeStorage } from "../lib/storage";
 
 const COLLAPSE_KEY = "sidebar-collapsed";
@@ -86,7 +86,7 @@ export default function AdminLayout() {
         name: user.name || user.email || user.phone || "Restaurant Admin",
         role: roleDisplay,
         email: user.email || user.phone || "",
-        avatarUrl: user.avatarUrl || brandIconUrl || "",
+        avatarUrl: user.avatarUrl || resolveMediaUrl(brandIconUrl) || "",
       }
     : FALLBACK_USER;
 

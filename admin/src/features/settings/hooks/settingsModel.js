@@ -27,6 +27,7 @@ export const DEFAULTS = {
     horizontalLogoUrl: "",
     iconLogoUrl: "",
     faviconUrl: "",
+    customerLogo: "square",
   },
   general: {
     defaultTimezone: "Asia/Kolkata",

@@ -2,7 +2,10 @@ import Button from "../../../components/ui/Button";
 import DashboardCard from "../../../components/ui/DashboardCard";
 import ImageUpload from "../../../components/ui/ImageUpload";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
+import { resolveMediaUrl } from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import CustomerLogoPicker from "../../settings/components/CustomerLogoPicker";
+import { resolveCustomerLogo } from "../../settings/customerLogo";
 
 const FLOATING_ICON_OPTIONS = [
   { id: "food", label: "Food & Dining", emoji: "🍽️" },
@@ -61,6 +64,8 @@ export default function BranchSplashPanel({
   restaurantName,
   theme,
   splash,
+  logo,
+  canEditLogo,
   onChange,
   onSave,
   saving,
@@ -74,6 +79,10 @@ export default function BranchSplashPanel({
 
   const isInherited = !branch?.isMainBranch && splash.useMainBranchSplash;
   const iconKind = effectiveSplash.floatingIcon || "food";
+  const previewLogo = resolveCustomerLogo(
+    logo.appearance,
+    (isInherited ? mainBranchSplash : branch?.splashScreen)?.logoUrl,
+  );
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
@@ -243,20 +252,37 @@ export default function BranchSplashPanel({
           </div>
 
           <ImageUpload
-            label="Splash Logo (optional)"
-            hint="Defaults to restaurant logo if empty"
-            value={effectiveSplash.logoUrl}
-            onChange={(url) => onChange({ logoUrl: url })}
-            aspect={1}
-          />
-
-          <ImageUpload
             label="Extra Illustration / Namaste Image"
             hint="Shown on splash screen (e.g. Namaste icon)"
             value={effectiveSplash.extraImageUrl}
             onChange={(url) => onChange({ extraImageUrl: url })}
             aspect={1}
           />
+        </div>
+
+        <div className="border-t border-subtle pt-4">
+          {logo.appearance ? (
+            <CustomerLogoPicker
+              appearance={logo.appearance}
+              onChange={logo.change}
+              allowUpload
+              disabled={!canEditLogo}
+              hint={
+                canEditLogo
+                  ? "This is the same logo as in Settings: changing it here updates the QR menu and splash screen of every branch."
+                  : "Only the restaurant owner can change the logo."
+              }
+            />
+          ) : logo.error ? (
+            <div className="flex flex-wrap items-center gap-3 text-xs text-error">
+              <span>{logo.error}</span>
+              <Button variant="secondary" size="sm" onClick={logo.reload}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <p className="text-xs text-secondary">Loading logos…</p>
+          )}
         </div>
 
         {error && <p className="text-xs text-error">{error}</p>}
@@ -325,11 +351,15 @@ export default function BranchSplashPanel({
 
           {/* Plain Center Content (no card box) */}
           <div className="relative z-10 my-4 flex w-full flex-col items-center gap-3.5 px-2">
-            {effectiveSplash.logoUrl ? (
+            {previewLogo.url ? (
               <img
-                src={effectiveSplash.logoUrl}
+                src={resolveMediaUrl(previewLogo.url)}
                 alt="Splash logo"
-                className="size-16 rounded-2xl object-cover shadow-sm"
+                className={
+                  previewLogo.wide
+                    ? "h-16 max-w-48 rounded-xl object-contain"
+                    : "size-16 rounded-2xl object-cover shadow-sm"
+                }
               />
             ) : (
               <div
@@ -348,7 +378,7 @@ export default function BranchSplashPanel({
 
             {effectiveSplash.extraImageUrl && (
               <img
-                src={effectiveSplash.extraImageUrl}
+                src={resolveMediaUrl(effectiveSplash.extraImageUrl)}
                 alt="Welcome illustration"
                 className="h-24 w-24 rounded-2xl object-cover"
               />

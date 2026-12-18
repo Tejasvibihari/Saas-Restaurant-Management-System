@@ -4,6 +4,7 @@ import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
 import Spinner, { LoadingScreen } from "../../../components/ui/Spinner";
 import useToast from "../../../hooks/useToast";
+import { trackEvent, trackScan } from "../../../lib/analytics";
 import {
   addCartItem,
   clearCartForToken,
@@ -72,6 +73,16 @@ export default function BranchMenuPage() {
   const loadMoreRef = useRef(null);
   const lastScrollYRef = useRef(0);
   const sectionRefs = useRef(new Map());
+
+  // Counted only once the menu opened, so an expired QR code is not a scan.
+  useEffect(() => {
+    if (status === "ready") trackScan(qrParams.token);
+  }, [status, qrParams.token]);
+
+  const openDish = (dish) => {
+    setDetailItem(dish);
+    trackEvent(qrParams.token, "dish_view", dish.id);
+  };
 
   const dealsCount = useMemo(
     () =>
@@ -217,6 +228,7 @@ export default function BranchMenuPage() {
 
   const addToCart = (entry) => {
     dispatch(addCartItem({ token: qrParams.token, item: entry }));
+    trackEvent(qrParams.token, "add_to_cart", entry.menuItemId);
     showToast({
       tone: "success",
       title: `Added ${entry.name}`,
@@ -263,6 +275,8 @@ export default function BranchMenuPage() {
       );
     }
     const res = await placeOrder(payload);
+    // Adding dishes to an open order is not a new order.
+    if (!res?.isUpdate) trackEvent(qrParams.token, "order_placed");
     dispatch(clearCartForToken(qrParams.token));
     setActiveTab("order");
     showToast({
@@ -517,7 +531,7 @@ export default function BranchMenuPage() {
                           item={item}
                           orderingEnabled={orderingEnabled}
                           cartQty={getCartQtyForItem(item.id)}
-                          onReadMore={(dish) => setDetailItem(dish)}
+                          onReadMore={openDish}
                           onQuickAdd={handleQuickAdd}
                           onIncrement={handleQuickAdd}
                           onDecrement={handleDecrementItem}
