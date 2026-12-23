@@ -1,5 +1,5 @@
 import BentoCard from "../BentoCard";
-import { NumberField, SwitchField, ToggleGrid } from "../FormFields";
+import { SwitchField, ToggleGrid } from "../FormFields";
 
 export default function SecuritySection({ form, changes, className }) {
   return (
@@ -25,15 +25,7 @@ export default function SecuritySection({ form, changes, className }) {
         />
       </ToggleGrid>
 
-      <NumberField
-        form={form}
-        path="security.sessionTimeoutMinutes"
-        label="Idle session timeout"
-        min={5}
-        max={1440}
-        suffix="mins"
-        hint="Automatically sign out after inactivity."
-      />
+      {/* No idle timeout: you stay signed in on each device until you log out. */}
     </BentoCard>
   );
 }

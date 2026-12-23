@@ -1,6 +1,7 @@
 import { adminClientUrl, googleMobileRedirectUri } from '../../../config/env.js'
 import crypto from 'node:crypto'
 import MobileOAuthTicket from '../../../models/admin/mobileOAuthTicket.model.js'
+import { clearAuthCookie, setAuthCookie } from '../../../utils/sessionToken.js'
 import {
     authenticateAdmin,
     authenticateStaffOrManager,
@@ -22,38 +23,7 @@ import {
     verifySignupOtp,
 } from './adminAuth.service.js'
 
-const AUTH_COOKIE = 'adminToken'
-const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000
-
-function isHttpsRequest(request) {
-    if (request.secure) return true
-    const proto = String(request.headers['x-forwarded-proto'] ?? '').toLowerCase()
-    if (proto.includes('https')) return true
-    const origin = String(request.headers.origin ?? '').toLowerCase()
-    return origin.startsWith('https://')
-}
-
-function setAuthCookie(request, response, token) {
-    const isHttps = isHttpsRequest(request)
-    response.cookie(AUTH_COOKIE, token, {
-        httpOnly: true,
-        secure: isHttps,
-        sameSite: isHttps ? 'none' : 'lax',
-        maxAge: TOKEN_MAX_AGE,
-        path: '/',
-    })
-}
-
-function clearAuthCookie(request, response) {
-    const isHttps = isHttpsRequest(request)
-    response.clearCookie(AUTH_COOKIE, {
-        httpOnly: true,
-        secure: isHttps,
-        sameSite: isHttps ? 'none' : 'lax',
-        path: '/',
-    })
-}
-
+// Cookie helpers are shared with the auth middleware, which renews the token.
 function sanitizeRedirect(raw) {
     if (typeof raw !== 'string') return '/'
     const trimmed = raw.trim()

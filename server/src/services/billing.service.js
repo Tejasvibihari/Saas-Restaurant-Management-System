@@ -7,11 +7,14 @@ function round2(n) {
 
 export function computeOrderCharges(subtotal, orderType, adminSetting, discountAmount = 0) {
     const ops = adminSetting?.operations ?? {}
+    // A plain (non-GST) bill charges no tax. The billing section is only
+    // present when the caller selected it; without it, keep the tax.
+    const gstEnabled = adminSetting?.billing?.gstEnabled !== false
     const sub = round2(subtotal)
     const discount = Math.min(sub, Math.max(0, round2(discountAmount)))
     const discountedSub = Math.max(0, round2(sub - discount))
-    const taxRate = Math.max(0, Number(ops.defaultTaxRate) || 0)
-    const taxInclusive = Boolean(ops.taxInclusivePricing)
+    const taxRate = gstEnabled ? Math.max(0, Number(ops.defaultTaxRate) || 0) : 0
+    const taxInclusive = gstEnabled && Boolean(ops.taxInclusivePricing)
     const serviceChargePercent = Math.max(0, Number(ops.serviceChargePercent) || 0)
 
     const serviceChargeAmount = round2(discountedSub * (serviceChargePercent / 100))
@@ -77,6 +80,15 @@ export async function generateInvoiceForOrder(order, adminId, branch) {
         branchName: branch?.name || '',
         branchAddress: branch?.address?.fullAddress || branch?.address?.city || '',
         branchPhone: branch?.contactNumber || '',
+        gstEnabled: adminSetting?.billing?.gstEnabled !== false,
+        fssaiNumber: String(adminSetting?.billing?.fssaiNumber || '').trim(),
+        invoiceTitle: String(adminSetting?.billing?.invoiceTitle || '').trim(),
+        customFields: (Array.isArray(adminSetting?.billing?.customFields)
+            ? adminSetting.billing.customFields
+            : []
+        )
+            .filter((f) => f?.label?.trim() && f?.value?.trim())
+            .map((f) => ({ label: f.label.trim(), value: f.value.trim() })),
     }
 
     return order.invoice

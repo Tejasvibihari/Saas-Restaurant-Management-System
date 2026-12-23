@@ -297,7 +297,7 @@ router.post('/', async (request, response) => {
     }
 
     const adminSetting = await AdminSetting.findOne({ adminId: branch.adminId })
-        .select('operations')
+        .select('operations billing.gstEnabled')
         .lean()
 
     if (order) {

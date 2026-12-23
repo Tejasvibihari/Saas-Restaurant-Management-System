@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import PasswordInput from "../../../components/ui/PasswordInput";
 import cx from "../../../lib/cx";
 import GoogleAuthButton from "../../auth/components/GoogleAuthButton";
 import onboardingApi, { IS_MOCK, MOCK_OTP } from "../api/onboardingApi";
@@ -33,7 +34,6 @@ export default function AccountStep({ flow }) {
   const [code, setCode] = useState("");
   const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
 
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
@@ -252,21 +252,11 @@ export default function AccountStep({ flow }) {
       {phase === "password" && (
         <form onSubmit={submitPassword} className="flex flex-col gap-4" noValidate>
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label htmlFor="onboarding-password" className="text-[13px] font-medium text-primary">
-                Password
-              </label>
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="text-xs font-medium text-secondary transition-colors hover:text-primary"
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
-            <input
+            <label htmlFor="onboarding-password" className="mb-1.5 block text-[13px] font-medium text-primary">
+              Password
+            </label>
+            <PasswordInput
               id="onboarding-password"
-              type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               placeholder="At least 8 characters"
               value={password}

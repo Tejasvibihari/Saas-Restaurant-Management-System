@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import Card from "../../../components/ui/Card";
 import Icon from "../../../components/ui/Icon";
@@ -18,18 +18,22 @@ import CartModal from "../components/CartModal";
 import DishCard from "../components/DishCard";
 import DishDetailModal from "../components/DishDetailModal";
 import FloatingCartBar from "../components/FloatingCartBar";
+import FoodMark from "../components/FoodMark";
+import MenuJumpButton from "../components/MenuJumpButton";
 import QrMissingState from "../components/QrMissingState";
 import SplashScreen from "../components/SplashScreen";
 import useBranchMenu from "../hooks/useBranchMenu";
 import { applyOfferPrice, getDishPricing } from "../menuPricing";
 
-const PAGE_BATCH_SIZE = 8;
+const PAGE_BATCH_SIZE = 12;
+// One shared empty cart: a new [] on every store update re-rendered the page.
+const EMPTY_CART = [];
 
+// Tap to show only that kind of dish, tap again to show everything.
 const FOOD_FILTERS = [
-  { id: "all", label: "All" },
   { id: "veg", label: "Veg" },
-  { id: "non_veg", label: "Non-Veg" },
   { id: "egg", label: "Egg" },
+  { id: "non_veg", label: "Non-veg" },
 ];
 
 export default function BranchMenuPage() {
@@ -54,8 +58,9 @@ export default function BranchMenuPage() {
   } = useBranchMenu();
 
   const [activeTab, setActiveTab] = useState("menu"); // menu | deals | order
-  const [selectedCategoryId, setSelectedCategoryId] = useState("all");
-  const [scrolledCategoryName, setScrolledCategoryName] = useState("");
+  const [scrolledCategory, setScrolledCategory] = useState({ key: "", label: "" });
+  const scrolledCategoryName = scrolledCategory.label;
+  const [jumpTarget, setJumpTarget] = useState("");
   const [showFilterBar, setShowFilterBar] = useState(true);
   const [foodFilter, setFoodFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -66,7 +71,7 @@ export default function BranchMenuPage() {
   const [cartOpen, setCartOpen] = useState(false);
 
   const cart = useSelector(
-    (state) => state.cart.itemsByToken[qrParams.token] ?? [],
+    (state) => state.cart.itemsByToken[qrParams.token] ?? EMPTY_CART,
   );
   const savedProfile = useSelector((state) => state.cart.profile);
 
@@ -79,10 +84,13 @@ export default function BranchMenuPage() {
     if (status === "ready") trackScan(qrParams.token);
   }, [status, qrParams.token]);
 
-  const openDish = (dish) => {
-    setDetailItem(dish);
-    trackEvent(qrParams.token, "dish_view", dish.id);
-  };
+  const openDish = useCallback(
+    (dish) => {
+      setDetailItem(dish);
+      trackEvent(qrParams.token, "dish_view", dish.id);
+    },
+    [qrParams.token],
+  );
 
   const dealsCount = useMemo(
     () =>
@@ -104,14 +112,9 @@ export default function BranchMenuPage() {
     return orderedItems.filter((item) => {
       if (activeTab === "deals") {
         if (!item.isCombo && !getDishPricing(item).activeOffer) return false;
-      } else if (
-        selectedCategoryId !== "all" &&
-        item.categoryId !== selectedCategoryId
-      ) {
-        return false;
       }
 
-      if (foodFilter !== "all" && item.foodType !== foodFilter) {
+      if (foodFilter !== "all" && (item.foodType || "veg") !== foodFilter) {
         return false;
       }
 
@@ -121,7 +124,7 @@ export default function BranchMenuPage() {
       }
       return true;
     });
-  }, [orderedItems, activeTab, selectedCategoryId, foodFilter, search]);
+  }, [orderedItems, activeTab, foodFilter, search]);
 
   const visibleItems = useMemo(
     () => filteredItems.slice(0, visibleCount),
@@ -142,9 +145,45 @@ export default function BranchMenuPage() {
     return Array.from(map.values());
   }, [visibleItems]);
 
+  // Every category with its dish count and where it starts, for the "Menu" button.
+  const jumpSections = useMemo(() => {
+    const list = [];
+    const byKey = new Map();
+    filteredItems.forEach((item, index) => {
+      const key = item.categoryId || "__other__";
+      if (!byKey.has(key)) {
+        const entry = { key, label: item.category || "Other Dishes", count: 0, start: index };
+        byKey.set(key, entry);
+        list.push(entry);
+      }
+      byKey.get(key).count += 1;
+    });
+    return list;
+  }, [filteredItems]);
+
   useEffect(() => {
     setVisibleCount(PAGE_BATCH_SIZE);
-  }, [activeTab, selectedCategoryId, foodFilter, search]);
+  }, [activeTab, foodFilter, search]);
+
+  const jumpToSection = useCallback(
+    (key) => {
+      const target = jumpSections.find((s) => s.key === key);
+      if (!target) return;
+      // Make sure the whole category is on the page before scrolling to it.
+      setVisibleCount((n) => Math.max(n, target.start + target.count + PAGE_BATCH_SIZE));
+      setJumpTarget(key);
+    },
+    [jumpSections],
+  );
+
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const el = sectionRefs.current.get(jumpTarget);
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - 12;
+    window.scrollTo({ top, behavior: "smooth" });
+    setJumpTarget("");
+  }, [jumpTarget, groupedSections]);
 
   // Seamless automatic infinite scroll (IntersectionObserver + scroll bottom check)
   useEffect(() => {
@@ -187,7 +226,7 @@ export default function BranchMenuPage() {
 
   useEffect(() => {
     if (activeTab !== "menu" || groupedSections.length === 0) {
-      setScrolledCategoryName("");
+      setScrolledCategory({ key: "", label: "" });
       setShowFilterBar(true);
       return undefined;
     }
@@ -206,16 +245,18 @@ export default function BranchMenuPage() {
       lastScrollYRef.current = currentY;
 
       const stickyOffset = 150;
-      let currentLabel = groupedSections[0]?.label || "";
+      let current = groupedSections[0];
       for (const section of groupedSections) {
         const el = sectionRefs.current.get(section.key);
         if (!el) continue;
         const rect = el.getBoundingClientRect();
         if (rect.top <= stickyOffset) {
-          currentLabel = section.label;
+          current = section;
         }
       }
-      setScrolledCategoryName(currentLabel);
+      setScrolledCategory((prev) =>
+        prev.key === current?.key ? prev : { key: current?.key || "", label: current?.label || "" },
+      );
     };
 
     updateActiveCategoryOnScroll();
@@ -226,18 +267,21 @@ export default function BranchMenuPage() {
       window.removeEventListener("scroll", updateActiveCategoryOnScroll);
   }, [activeTab, groupedSections]);
 
-  const addToCart = (entry) => {
-    dispatch(addCartItem({ token: qrParams.token, item: entry }));
-    trackEvent(qrParams.token, "add_to_cart", entry.menuItemId);
-    showToast({
-      tone: "success",
-      title: `Added ${entry.name}`,
-      message: "Tap the floating cart bar to place your order.",
-      duration: 2200,
-    });
-  };
+  const addToCart = useCallback(
+    (entry) => {
+      dispatch(addCartItem({ token: qrParams.token, item: entry }));
+      trackEvent(qrParams.token, "add_to_cart", entry.menuItemId);
+      showToast({
+        tone: "success",
+        title: `Added ${entry.name}`,
+        message: "Tap the floating cart bar to place your order.",
+        duration: 2200,
+      });
+    },
+    [dispatch, qrParams.token, showToast],
+  );
 
-  const handleQuickAdd = (item) => {
+  const handleQuickAdd = useCallback((item) => {
     const defVariant =
       item.variants?.find((v) => v.isDefault) ?? item.variants?.[0] ?? null;
     const basePrice = defVariant ? Number(defVariant.price) || 0 : Number(item.price) || 0;
@@ -253,17 +297,40 @@ export default function BranchMenuPage() {
       quantity: 1,
       notes: "",
     });
-  };
+  }, [addToCart]);
 
-  const updateCartQty = (cartKey, nextQty) => {
-    dispatch(
-      updateCartItemQty({
-        token: qrParams.token,
-        cartKey,
-        quantity: nextQty,
-      }),
-    );
-  };
+  const updateCartQty = useCallback(
+    (cartKey, nextQty) => {
+      dispatch(
+        updateCartItemQty({
+          token: qrParams.token,
+          cartKey,
+          quantity: nextQty,
+        }),
+      );
+    },
+    [dispatch, qrParams.token],
+  );
+
+  // How many of each dish are in the cart (all sizes / add-ons together).
+  const qtyByItem = useMemo(() => {
+    const map = new Map();
+    for (const it of cart) map.set(it.menuItemId, (map.get(it.menuItemId) ?? 0) + it.quantity);
+    return map;
+  }, [cart]);
+
+  const cartRef = useRef(cart);
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+  const handleDecrementItem = useCallback(
+    (item) => {
+      const matches = cartRef.current.filter((it) => it.menuItemId === item.id);
+      const target = matches[matches.length - 1];
+      if (target) updateCartQty(target.cartKey, target.quantity - 1);
+    },
+    [updateCartQty],
+  );
 
   const handlePlaceOrder = async (payload) => {
     if (payload.customerName || payload.customerPhone) {
@@ -295,18 +362,6 @@ export default function BranchMenuPage() {
   const cartCount = cart.reduce((sum, it) => sum + it.quantity, 0);
   const cartTotal = cart.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
 
-  const getCartQtyForItem = (menuItemId) =>
-    cart
-      .filter((it) => it.menuItemId === menuItemId)
-      .reduce((sum, it) => sum + it.quantity, 0);
-
-  const handleDecrementItem = (item) => {
-    const matches = cart.filter((it) => it.menuItemId === item.id);
-    const target = matches[matches.length - 1];
-    if (target) {
-      updateCartQty(target.cartKey, target.quantity - 1);
-    }
-  };
   const showSplash = !splashDismissed && branch.splashScreen?.enabled !== false;
 
   return (
@@ -394,7 +449,7 @@ export default function BranchMenuPage() {
               }`}
               style={{ backgroundColor: "var(--cust-surface)" }}
             >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2">
                 <div className="relative flex-1">
                   <Icon
                     name="search"
@@ -409,83 +464,36 @@ export default function BranchMenuPage() {
                   />
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {FOOD_FILTERS.map((f) => {
-                    const active = foodFilter === f.id;
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFoodFilter(f.id)}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: "var(--cust-primary)",
-                                color: "#ffffff",
-                              }
-                            : undefined
-                        }
-                        className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                          active
-                            ? "border-transparent"
-                            : "border-black/15 opacity-75"
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
-              {activeTab === "menu" && categories.length > 0 && (
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategoryId("all")}
-                    style={
-                      selectedCategoryId === "all"
-                        ? {
-                            backgroundColor: "var(--cust-secondary)",
-                            color: "#ffffff",
-                          }
-                        : undefined
-                    }
-                    className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      selectedCategoryId === "all"
-                        ? "border-transparent"
-                        : "border-black/15 opacity-80"
-                    }`}
-                  >
-                    All ({items.length})
-                  </button>
-                  {categories.map((cat) => {
-                    const active = selectedCategoryId === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setSelectedCategoryId(cat.id)}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: "var(--cust-secondary)",
-                                color: "#ffffff",
-                              }
-                            : undefined
-                        }
-                        className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                          active
-                            ? "border-transparent"
-                            : "border-black/15 opacity-80"
-                        }`}
-                      >
-                        {cat.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="flex gap-2 overflow-x-auto pb-0.5">
+                {FOOD_FILTERS.map((f) => {
+                  const active = foodFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFoodFilter(active ? "all" : f.id)}
+                      className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active ? "" : "border-black/15"
+                      }`}
+                      style={
+                        active
+                          ? {
+                              borderColor: "var(--cust-primary)",
+                              backgroundColor: "color-mix(in srgb, var(--cust-primary) 10%, transparent)",
+                            }
+                          : undefined
+                      }
+                    >
+                      <FoodMark type={f.id} />
+                      {f.label}
+                      {active && <Icon name="close" className="size-3 opacity-70" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {filteredItems.length === 0 ? (
@@ -508,29 +516,25 @@ export default function BranchMenuPage() {
                       if (el) sectionRefs.current.set(section.key, el);
                       else sectionRefs.current.delete(section.key);
                     }}
-                    className="flex flex-col gap-3"
+                    className="rounded-3xl border border-black/10 px-4 pt-4 shadow-sm"
+                    style={{ backgroundColor: "var(--cust-surface)" }}
                   >
-                    <div className="flex items-center gap-3 px-1">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: "var(--cust-primary)" }}
-                      />
-                      <h2 className="text-sm font-extrabold uppercase tracking-wider">
-                        {section.label}
-                      </h2>
-                      <span className="rounded-full border border-black/15 px-2 py-0.5 text-[10px] font-semibold opacity-70">
-                        {section.items.length}
+                    <h2 className="flex items-baseline justify-between gap-3 text-lg font-bold">
+                      {section.label}
+                      <span className="text-xs font-medium opacity-55">
+                        {jumpSections.find((j) => j.key === section.key)?.count ??
+                          section.items.length}{" "}
+                        items
                       </span>
-                      <div className="h-px flex-1 bg-black/10" />
-                    </div>
+                    </h2>
 
-                    <div className="flex flex-col gap-3">
+                    <div className="flex flex-col">
                       {section.items.map((item) => (
                         <DishCard
                           key={item.id}
                           item={item}
                           orderingEnabled={orderingEnabled}
-                          cartQty={getCartQtyForItem(item.id)}
+                          cartQty={qtyByItem.get(item.id) ?? 0}
                           onReadMore={openDish}
                           onQuickAdd={handleQuickAdd}
                           onIncrement={handleQuickAdd}
@@ -553,6 +557,15 @@ export default function BranchMenuPage() {
               </div>
             )}
           </>
+        )}
+
+        {activeTab === "menu" && (
+          <MenuJumpButton
+            sections={jumpSections}
+            activeKey={scrolledCategory.key}
+            onJump={jumpToSection}
+            raised={cartCount > 0}
+          />
         )}
 
         <FloatingCartBar

@@ -208,6 +208,8 @@ const menuItemSchema = new Schema(
 
 menuItemSchema.index({ adminId: 1, categoryId: 1, name: 1 });
 menuItemSchema.index({ adminId: 1, category: 1, name: 1 });
+// POS menu: available items of one branch, by name.
+menuItemSchema.index({ adminId: 1, branchId: 1, isAvailable: 1, name: 1 });
 
 menuItemSchema.methods.toClient = function toClient() {
     return {

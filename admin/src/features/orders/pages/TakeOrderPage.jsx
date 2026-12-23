@@ -8,33 +8,23 @@ import Modal from "../../../components/ui/Modal";
 import PageHeader from "../../../components/ui/PageHeader";
 import Spinner from "../../../components/ui/Spinner";
 import StatusBadge from "../../../components/ui/StatusBadge";
-import apiClient, { resolveMediaUrl } from "../../../lib/apiClient";
+import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
+import PosMenu from "../components/PosMenu";
+import { formatCurrency, getDisplayPrice, getOfferPrice } from "../posMenuUtils";
 
-function getOfferPrice(price, discount) {
-  if (!discount?.enabled || !discount.value) return price;
-  const now = Date.now();
-  if (discount.startsAt && now < new Date(discount.startsAt).getTime()) return price;
-  if (discount.endsAt && now > new Date(discount.endsAt).getTime()) return price;
-  if (discount.type === "percentage") {
-    return Math.max(0, Math.round(price * (1 - discount.value / 100)));
-  }
-  return Math.max(0, price - discount.value);
-}
+const POS = "/api/v1/admin/orders/pos-context";
+const EMPTY = [];
 
-function getDisplayPrice(item) {
-  const variants = Array.isArray(item.variants) ? item.variants : [];
-  const base =
-    variants.length > 0
-      ? (variants.find((v) => v.isDefault) ?? variants[0]).price
-      : item.price ?? 0;
-  return getOfferPrice(base, item.discount);
-}
+// Menu per branch for this browser session: opening Take Order again shows the
+// menu at once and refreshes it quietly in the background.
+const menuCache = new Map();
 
-function formatCurrency(val) {
-  const n = Number(val) || 0;
-  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+function posUrl(view, branchId) {
+  const params = new URLSearchParams({ view });
+  if (branchId) params.set("branchId", branchId);
+  return `${POS}?${params.toString()}`;
 }
 
 export default function TakeOrderPage() {
@@ -49,13 +39,14 @@ export default function TakeOrderPage() {
       (user.permissions.includes("*") || user.permissions.includes("billing.collect")));
 
   const [branchId, setBranchId] = useState("");
-  const [context, setContext] = useState(null);
+  const [context, setContext] = useState(null); // tables + running orders
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [menu, setMenu] = useState(() => menuCache.get("") ?? null);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [menuError, setMenuError] = useState("");
 
   const [selectedTable, setSelectedTable] = useState(null);
-  const [selectedCategoryId, setSelectedCategoryId] = useState("all");
-  const [search, setSearch] = useState("");
   const [cart, setCart] = useState([]);
   const cartRef = useRef(null);
   const [customerName, setCustomerName] = useState("");
@@ -72,48 +63,62 @@ export default function TakeOrderPage() {
   const [optionCustomizations, setOptionCustomizations] = useState({});
   const [optionNotes, setOptionNotes] = useState("");
 
+  /** Menu for a branch: cached copy first, then a fresh one from the API. */
+  const loadMenu = useCallback(async (targetBranchId = "") => {
+    const cached = menuCache.get(targetBranchId);
+    if (cached) setMenu(cached);
+    setMenuLoading(true);
+    setMenuError("");
+    try {
+      const res = await apiClient.get(posUrl("menu", targetBranchId));
+      const next = { categories: res?.categories ?? [], items: res?.items ?? [] };
+      menuCache.set(targetBranchId, next);
+      if (res?.selectedBranch?.id) menuCache.set(res.selectedBranch.id, next);
+      setMenu(next);
+    } catch (err) {
+      setMenuError(err?.message || "Couldn't load the menu.");
+    } finally {
+      setMenuLoading(false);
+    }
+  }, []);
+
+  /** Tables and running orders: small and fast, shown first. */
   const loadContext = useCallback(async (targetBranchId = branchId) => {
     setLoading(true);
     setError("");
     try {
-      const qs = targetBranchId
-        ? `?branchId=${encodeURIComponent(targetBranchId)}`
-        : "";
-      const res = await apiClient.get(`/api/v1/admin/orders/pos-context${qs}`);
+      const res = await apiClient.get(posUrl("tables", targetBranchId));
       setContext(res);
       if (!targetBranchId && res?.selectedBranch?.id) {
         setBranchId(res.selectedBranch.id);
       }
     } catch (err) {
-      setError(err?.message || "Couldn't load tables and menu.");
+      setError(err?.message || "Couldn't load tables.");
     } finally {
       setLoading(false);
     }
   }, [branchId]);
 
+  // Tables and menu load side by side; the menu is ready before a table is picked.
   useEffect(() => {
-    loadContext();
-  }, [loadContext]);
+    loadContext("");
+    loadMenu("");
+    // Initial load only; branch changes go through changeBranch().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const branches = context?.branches ?? [];
-  const availableTables = context?.availableTables ?? [];
-  const occupiedTables = context?.occupiedTables ?? [];
-  const categories = context?.categories ?? [];
-  const items = useMemo(() => context?.items ?? [], [context]);
+  const changeBranch = (nextBranchId) => {
+    setBranchId(nextBranchId);
+    setMenu(menuCache.get(nextBranchId) ?? null);
+    loadContext(nextBranchId);
+    loadMenu(nextBranchId);
+  };
 
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (selectedCategoryId !== "all" && item.categoryId !== selectedCategoryId) {
-        return false;
-      }
-      if (q) {
-        const hay = `${item.name} ${item.category} ${item.description}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [items, selectedCategoryId, search]);
+  const branches = context?.branches ?? EMPTY;
+  const availableTables = context?.availableTables ?? EMPTY;
+  const occupiedTables = context?.occupiedTables ?? EMPTY;
+  const categories = menu?.categories ?? EMPTY;
+  const items = menu?.items ?? EMPTY;
 
   const cartSubtotal = useMemo(
     () => cart.reduce((sum, entry) => sum + entry.unitPrice * entry.quantity, 0),
@@ -139,7 +144,7 @@ export default function TakeOrderPage() {
       : Math.min(cartSubtotal, val);
   }, [canApplyDiscount, discountType, discountValue, cartSubtotal]);
 
-  const openItemPicker = (item) => {
+  const openItemPicker = useCallback((item) => {
     const variants = Array.isArray(item.variants) ? item.variants : [];
     const groups = Array.isArray(item.customizationGroups)
       ? item.customizationGroups
@@ -182,7 +187,7 @@ export default function TakeOrderPage() {
     setOptionVariant(defVariant?.name || "");
     setOptionCustomizations(initCustom);
     setOptionNotes("");
-  };
+  }, []);
 
   const confirmOptionItem = () => {
     if (!optionItem) return;
@@ -244,7 +249,7 @@ export default function TakeOrderPage() {
   };
 
   /** "−" on a dish card: removes one of the most recently added entry for it. */
-  const decrementItem = (itemId) => {
+  const decrementItem = useCallback((itemId) => {
     setCart((prev) => {
       let idx = -1;
       for (let i = prev.length - 1; i >= 0; i--) {
@@ -258,7 +263,7 @@ export default function TakeOrderPage() {
         .map((c, i) => (i === idx ? { ...c, quantity: c.quantity - 1 } : c))
         .filter((c) => c.quantity > 0);
     });
-  };
+  }, []);
 
   const handlePlaceOrder = async () => {
     if (!selectedTable || cart.length === 0) return;
@@ -283,6 +288,7 @@ export default function TakeOrderPage() {
         })),
       });
       window.dispatchEvent(new CustomEvent("rms:orders-updated"));
+      menuCache.delete(branchId); // popularity counts changed
       navigate("/orders");
     } catch (err) {
       setSubmitError(err?.message || "Couldn't place order.");
@@ -305,10 +311,7 @@ export default function TakeOrderPage() {
             {branches.length > 1 && !selectedTable && (
               <select
                 value={branchId}
-                onChange={(e) => {
-                  setBranchId(e.target.value);
-                  loadContext(e.target.value);
-                }}
+                onChange={(e) => changeBranch(e.target.value)}
                 aria-label="Select branch"
                 className="h-9 rounded-full border border-subtle bg-card px-3 text-xs font-medium text-primary outline-none"
               >
@@ -332,7 +335,14 @@ export default function TakeOrderPage() {
                 Change Table
               </Button>
             )}
-            <Button variant="secondary" size="sm" onClick={() => loadContext()}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                loadContext();
+                loadMenu(branchId);
+              }}
+            >
               Refresh
             </Button>
           </div>
@@ -455,141 +465,18 @@ export default function TakeOrderPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)]">
-          {/* Left: Menu (most frequently ordered items at top) */}
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="relative flex-1">
-                <Icon
-                  name="search"
-                  className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-secondary"
-                />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search dishes…"
-                  className={cx(inputBase, inputState(false), "h-11 pl-10 pr-4")}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryId("all")}
-                className={cx(
-                  "rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                  selectedCategoryId === "all"
-                    ? "border-accent/50 bg-accent/15 text-accent"
-                    : "border-subtle bg-card text-secondary hover:text-primary",
-                )}
-              >
-                Most Frequent &amp; All
-              </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={cx(
-                    "rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                    selectedCategoryId === cat.id
-                      ? "border-accent/50 bg-accent/15 text-accent"
-                      : "border-subtle bg-card text-secondary hover:text-primary",
-                  )}
-                >
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {filteredItems.map((item) => {
-                const price = getDisplayPrice(item);
-                const imgSrc = resolveMediaUrl(item.imageUrl);
-                const qty = qtyByItem.get(item.id) ?? 0;
-                return (
-                  <DashboardCard
-                    key={item.id}
-                    padding="none"
-                    className="flex flex-col overflow-hidden"
-                  >
-                    {imgSrc && (
-                      <div className="relative aspect-[16/9] w-full bg-card-2">
-                        <img
-                          src={imgSrc}
-                          alt={item.name}
-                          className="size-full object-cover"
-                        />
-                        {item.orderCount > 0 && (
-                          <span className="absolute left-2.5 top-2.5 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                            Popular · {item.orderCount}×
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <div className="flex flex-1 flex-col gap-2 p-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-primary">
-                            {item.name}
-                          </p>
-                          {!imgSrc && item.orderCount > 0 && (
-                            <p className="text-[10px] font-semibold text-accent">
-                              Popular · Ordered {item.orderCount}×
-                            </p>
-                          )}
-                          {item.category && (
-                            <p className="text-[11px] text-secondary">{item.category}</p>
-                          )}
-                        </div>
-                        <span className="shrink-0 text-sm font-bold text-primary">
-                          {formatCurrency(price)}
-                        </span>
-                      </div>
-
-                      <div className="mt-auto pt-2">
-                        {qty === 0 ? (
-                          <Button
-                            size="sm"
-                            className="w-full"
-                            onClick={() => openItemPicker(item)}
-                          >
-                            + Add
-                          </Button>
-                        ) : (
-                          <div className="flex h-9 w-full items-center justify-between overflow-hidden rounded-full border border-accent/50 bg-accent/10">
-                            <button
-                              type="button"
-                              aria-label={`Remove one ${item.name}`}
-                              onClick={() => decrementItem(item.id)}
-                              className="m-1 flex h-7 w-10 items-center justify-center rounded-full bg-accent text-base font-bold leading-none text-white transition-transform hover:brightness-110 active:scale-95"
-                            >
-                              −
-                            </button>
-                            <span
-                              aria-live="polite"
-                              className="text-sm font-bold text-primary"
-                            >
-                              {qty} added
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Add one more ${item.name}`}
-                              onClick={() => openItemPicker(item)}
-                              className="m-1 flex h-7 w-10 items-center justify-center rounded-full bg-accent text-base font-bold leading-none text-white transition-transform hover:brightness-110 active:scale-95"
-                            >
-                              +
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </DashboardCard>
-                );
-              })}
-            </div>
-          </div>
+          {/* Left: Menu, grouped by category, with a floating "Menu" jump button */}
+          <PosMenu
+            items={items}
+            categories={categories}
+            loading={menuLoading}
+            error={menuError}
+            onRetry={() => loadMenu(branchId)}
+            qtyByItem={qtyByItem}
+            onAdd={openItemPicker}
+            onRemove={decrementItem}
+            raiseMenuButton={cartCount > 0}
+          />
 
           {/* Right: Order Cart + Optional Customer Info */}
           <DashboardCard

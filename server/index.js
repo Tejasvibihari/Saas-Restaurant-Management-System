@@ -1,4 +1,5 @@
 import bodyParser from 'body-parser'
+import compression from 'compression'
 import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +14,8 @@ import { UPLOADS_ROOT } from './src/services/upload.service.js'
 const app = express()
 
 app.use(corsMiddleware)
+// Gzip JSON responses: the menu and POS payloads shrink ~5-8x on mobile data.
+app.use(compression({ threshold: 1024 }))
 app.use(bodyParser.json({ limit: '15mb' }))
 app.use(bodyParser.urlencoded({ extended: false, limit: '15mb' }))
 
@@ -25,9 +28,11 @@ app.use(
         response.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
         next()
     },
-    express.static(UPLOADS_ROOT),
+    // Uploaded file names carry a random UUID and never change, so phones and
+    // browsers may keep them; dish photos then load instantly on the next visit.
+    express.static(UPLOADS_ROOT, { maxAge: '30d', immutable: true }),
 )
-app.use('/food', express.static(ADMIN_FOOD_DIR))
+app.use('/food', express.static(ADMIN_FOOD_DIR, { maxAge: '7d' }))
 app.get('/api/auth/google/callback', googleCallback)
 app.use('/api/v1', routes)
 app.use((error, request, response, next) => {

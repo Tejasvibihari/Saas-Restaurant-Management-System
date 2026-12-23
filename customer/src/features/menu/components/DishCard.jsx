@@ -1,17 +1,16 @@
-import Button from "../../../components/ui/Button";
-import Card from "../../../components/ui/Card";
+import { memo } from "react";
 import Icon from "../../../components/ui/Icon";
-import StatusBadge from "../../../components/ui/StatusBadge";
 import { resolveMediaUrl } from "../../../lib/apiClient";
 import { getDishPricing } from "../menuPricing";
+import FoodMark from "./FoodMark";
 
-const FOOD_DOT = {
-  veg: { border: "border-emerald-600", dot: "bg-emerald-600" },
-  non_veg: { border: "border-red-600", dot: "bg-red-600" },
-  egg: { border: "border-amber-500", dot: "bg-amber-500" },
-};
-
-export default function DishCard({
+/**
+ * One dish in the menu list: photo on the left, name and price in the middle,
+ * an outlined ADD button on the right ("customisable" under it when the dish
+ * has sizes or add-ons). Tapping the photo or name opens the dish details.
+ * Memoised: adding one dish to the cart only redraws that dish.
+ */
+function DishCard({
   item,
   orderingEnabled = true,
   cartQty = 0,
@@ -21,144 +20,116 @@ export default function DishCard({
   onDecrement,
 }) {
   const pricing = getDishPricing(item);
-  const food = FOOD_DOT[item.foodType] ?? FOOD_DOT.veg;
   const unavailable = item.isAvailable === false;
   const needsCustomization =
     (item.variants?.length ?? 0) > 1 ||
     (item.customizationGroups?.length ?? 0) > 0;
+  const add = () => (needsCustomization ? onReadMore(item) : onQuickAdd?.(item));
 
   return (
-    <Card
-      className={`flex gap-4 p-4 transition-opacity ${
-        unavailable ? "opacity-65" : ""
+    <article
+      className={`flex items-start gap-3.5 border-b border-black/[0.07] py-4 last:border-b-0 ${
+        unavailable ? "opacity-60" : ""
       }`}
     >
-      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`flex size-4 shrink-0 items-center justify-center rounded-sm border ${food.border}`}
-            >
-              <span className={`size-2 rounded-full ${food.dot}`} />
-            </span>
-
-            {item.isCombo && (
-              <StatusBadge tone="secondary" className="px-2 py-0.5 text-[10px]">
-                Combo
-              </StatusBadge>
-            )}
-
-            {pricing.offerBadge && (
-              <StatusBadge tone="primary" className="px-2 py-0.5 text-[10px]">
-                {pricing.offerBadge}
-              </StatusBadge>
-            )}
-
-            {unavailable && (
-              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-600">
-                Out of Stock
-              </span>
-            )}
-          </div>
-
-          <h3 className="mt-1.5 text-base font-bold leading-snug">
-            {item.name}
-          </h3>
-
-          <div className="mt-1 flex items-baseline gap-2">
-            <span
-              className="text-sm font-extrabold"
-              style={{ color: "var(--cust-primary)" }}
-            >
-              ₹{pricing.finalPrice}
-            </span>
-            {pricing.activeOffer && pricing.basePrice > pricing.finalPrice && (
-              <span className="text-xs line-through opacity-55">
-                ₹{pricing.basePrice}
-              </span>
-            )}
-            {pricing.hasVariants && (
-              <span className="text-[11px] opacity-65">onwards</span>
-            )}
-          </div>
-
-          {item.description && (
-            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed opacity-75">
-              {item.description}
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => onReadMore(item)}
-            className="text-xs font-bold underline-offset-4 hover:underline"
-            style={{ color: "var(--cust-primary)" }}
-          >
-            Read more
-          </button>
-          <span className="inline-flex items-center gap-1 text-[11px] opacity-60">
-            <Icon name="clock" className="size-3" />
-            {item.prepTimeMinutes || 15}m
-          </span>
-        </div>
-      </div>
-
-      <div className="flex shrink-0 flex-col items-center gap-2">
+      <button
+        type="button"
+        onClick={() => onReadMore(item)}
+        aria-label={`View ${item.name}`}
+        className="relative size-[88px] shrink-0 overflow-hidden rounded-2xl bg-black/[0.04]"
+      >
         {item.imageUrl ? (
           <img
             src={resolveMediaUrl(item.imageUrl)}
-            alt={item.name}
+            alt=""
             loading="lazy"
-            className="size-24 rounded-2xl object-cover sm:size-26"
+            decoding="async"
+            className="size-full object-cover"
           />
         ) : (
-          <div className="flex size-24 items-center justify-center rounded-2xl border border-black/10 bg-black/[0.03] opacity-40 sm:size-26">
+          <span className="flex size-full items-center justify-center opacity-35">
             <Icon name="utensils" className="size-7" />
-          </div>
+          </span>
         )}
+        <span className="absolute left-1.5 top-1.5">
+          <FoodMark type={item.foodType} />
+        </span>
+      </button>
 
-        {orderingEnabled && !unavailable && (
-          cartQty > 0 ? (
+      <div className="min-w-0 flex-1">
+        <button type="button" onClick={() => onReadMore(item)} className="block text-left">
+          <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug">{item.name}</h3>
+        </button>
+        <div className="mt-1 flex items-baseline gap-2">
+          <span className="text-sm font-semibold">₹{pricing.finalPrice}</span>
+          {pricing.activeOffer && pricing.basePrice > pricing.finalPrice && (
+            <span className="text-xs line-through opacity-50">₹{pricing.basePrice}</span>
+          )}
+          {pricing.hasVariants && <span className="text-[11px] opacity-60">onwards</span>}
+        </div>
+        {(pricing.offerBadge || item.isCombo) && (
+          <p className="mt-1 text-[11px] font-semibold" style={{ color: "var(--cust-primary)" }}>
+            {[item.isCombo ? "Combo" : "", pricing.offerBadge || ""].filter(Boolean).join(" · ")}
+          </p>
+        )}
+        {item.description && (
+          <p className="mt-1 line-clamp-2 text-xs leading-relaxed opacity-60">
+            {item.description}
+          </p>
+        )}
+        {unavailable && (
+          <p className="mt-1 text-[11px] font-semibold text-red-600">Out of stock</p>
+        )}
+      </div>
+
+      {orderingEnabled && !unavailable && (
+        <div className="flex w-[96px] shrink-0 flex-col items-center gap-1 pt-0.5">
+          {cartQty > 0 ? (
             <div
-              style={{ backgroundColor: "var(--cust-primary)", color: "#ffffff" }}
-              className="flex h-8 w-full items-center justify-between rounded-full px-1.5 text-xs font-bold shadow-sm"
+              className="flex h-9 w-full items-center justify-between rounded-lg text-sm font-bold text-white shadow-sm"
+              style={{ backgroundColor: "var(--cust-primary)" }}
             >
               <button
                 type="button"
-                aria-label={`Decrease quantity of ${item.name}`}
+                aria-label={`Remove one ${item.name}`}
                 onClick={() => onDecrement?.(item)}
-                className="flex size-6 items-center justify-center rounded-full hover:bg-white/15"
+                className="flex h-full w-8 items-center justify-center rounded-l-lg text-lg active:bg-black/10"
               >
                 −
               </button>
-              <span className="px-1 text-center">{cartQty}</span>
+              <span aria-live="polite">{cartQty}</span>
               <button
                 type="button"
-                aria-label={`Increase quantity of ${item.name}`}
-                onClick={() =>
-                  needsCustomization ? onReadMore(item) : onIncrement?.(item)
-                }
-                className="flex size-6 items-center justify-center rounded-full hover:bg-white/15"
+                aria-label={`Add one more ${item.name}`}
+                onClick={() => (needsCustomization ? onReadMore(item) : onIncrement?.(item))}
+                className="flex h-full w-8 items-center justify-center rounded-r-lg text-lg active:bg-black/10"
               >
                 +
               </button>
             </div>
           ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              className="h-8 w-full px-3 text-xs"
-              onClick={() =>
-                needsCustomization ? onReadMore(item) : onQuickAdd?.(item)
-              }
+            <button
+              type="button"
+              onClick={add}
+              aria-label={`Add ${item.name}`}
+              className="relative h-9 w-full rounded-lg border text-sm font-bold uppercase tracking-wide shadow-sm transition-transform active:scale-[0.96]"
+              style={{
+                borderColor: "var(--cust-primary)",
+                color: "var(--cust-primary)",
+                backgroundColor: "var(--cust-surface)",
+              }}
             >
-              {needsCustomization ? "Customize" : "+ Add"}
-            </Button>
-          )
-        )}
-      </div>
-    </Card>
+              Add
+              <span className="absolute right-1.5 top-0.5 text-xs leading-none">+</span>
+            </button>
+          )}
+          {needsCustomization && (
+            <span className="text-[10px] opacity-55">customisable</span>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
+
+export default memo(DishCard);

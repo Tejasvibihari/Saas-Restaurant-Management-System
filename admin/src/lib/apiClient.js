@@ -88,6 +88,10 @@ async function request(path, { method = "GET", body, headers } = {}) {
     );
   }
 
+  // The API renews a session token that is more than a day old.
+  const renewed = response.headers.get("x-session-token");
+  if (renewed) setAuthToken(renewed);
+
   let data = null;
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
@@ -95,8 +99,9 @@ async function request(path, { method = "GET", body, headers } = {}) {
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
+    if (response.status === 401 && token) {
       setAuthToken("");
+      window.dispatchEvent(new CustomEvent("rms:session-expired"));
     }
     const message =
       (typeof data?.message === "string" && data.message) ||

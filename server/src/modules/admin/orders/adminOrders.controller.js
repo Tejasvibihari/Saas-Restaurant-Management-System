@@ -66,6 +66,7 @@ export async function getPosContext(request, response) {
         request.admin._id,
         request.query.branchId,
         getActorBranchId(request),
+        { view: request.query.view },
     )
     response.json(context)
 }

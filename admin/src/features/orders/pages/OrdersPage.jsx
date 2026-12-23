@@ -14,6 +14,7 @@ import useTables from "../../tables/hooks/useTables";
 import ThermalInvoiceModal from "../components/ThermalInvoiceModal";
 import { markOrderPrinted, printKot, readLedger } from "../../printing/kotPrint";
 import { KOT_MODES, useKotSettings } from "../../printing/kotSettings";
+import useVisiblePolling from "../../../hooks/useVisiblePolling";
 
 const STATUS_TABS = [
   { id: "active", label: "Active Orders" },
@@ -102,14 +103,14 @@ export default function OrdersPage() {
   useEffect(() => {
     setLoading(true);
     loadOrders();
-    const timer = setInterval(loadOrders, 4000);
     const onOrdersUpdated = () => loadOrders();
     window.addEventListener("rms:orders-updated", onOrdersUpdated);
     return () => {
-      clearInterval(timer);
       window.removeEventListener("rms:orders-updated", onOrdersUpdated);
     };
   }, [loadOrders]);
+  // New orders also arrive through the notification poll ("rms:orders-updated").
+  useVisiblePolling(loadOrders, 5000);
 
   const handleStatusChange = async (order, nextStatus) => {
     setActionError("");

@@ -3,8 +3,7 @@ import { jwtSecret } from '../config/env.js'
 import Admin from '../models/admin/admin.model.js'
 import BranchManager from '../models/admin/branchManager.model.js'
 import BranchStaff from '../models/admin/branchStaff.model.js'
-
-const AUTH_COOKIE = 'adminToken'
+import { AUTH_COOKIE, renewSessionIfStale } from '../utils/sessionToken.js'
 
 function getAuthToken(request) {
     const authHeader = request.headers.authorization
@@ -63,6 +62,7 @@ async function resolveSession(request, response) {
         return null
     }
 
+    request.sessionPayload = payload
     const userType = payload.userType || 'admin'
 
     if (userType === 'admin' && payload.role === 'admin') {
@@ -148,6 +148,7 @@ export async function requireSession(request, response, next) {
     if (request.superActing) return next()
     const session = await resolveSession(request, response)
     if (!session) return undefined
+    renewSessionIfStale(request, response, request.sessionPayload)
 
     request.admin = session.admin
     request.authUser = session.authUser
@@ -168,6 +169,7 @@ export async function requireAdmin(request, response, next) {
             .status(403)
             .json({ message: 'Only the restaurant owner can access this section.' })
     }
+    renewSessionIfStale(request, response, request.sessionPayload)
 
     request.admin = session.admin
     request.authUser = session.authUser

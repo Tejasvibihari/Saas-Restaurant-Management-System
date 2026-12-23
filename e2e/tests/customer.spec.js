@@ -5,10 +5,8 @@ const menuUrl = (seed, table, type) =>
 
 /** Adds a dish to the cart from its menu card. */
 async function addDish(page, name) {
-    // nearest ancestor of the dish heading that has an "+ Add" button = that dish's card
-    await page.getByRole('heading', { name, level: 3 }).first()
-        .locator('xpath=ancestor::div[.//button[normalize-space()="+ Add"]][1]')
-        .getByRole('button', { name: '+ Add' }).first().click()
+    // Each dish's ADD button is named after the dish.
+    await page.getByRole('button', { name: `Add ${name}`, exact: true }).first().click()
 }
 
 async function openCart(page) {

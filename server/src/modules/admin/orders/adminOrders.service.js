@@ -307,52 +307,93 @@ async function resolveTargetBranch(adminId, requestedBranchId, actorBranchId = n
     return main
 }
 
-export async function getPosContext(adminId, branchId, actorBranchId = null) {
-    const branches = await Branch.find({
-        adminId,
-        ...(actorBranchId ? { _id: actorBranchId } : {}),
-    })
-        .select('name isMainBranch status')
-        .sort({ isMainBranch: -1, createdAt: 1 })
-        .lean()
+// "Popular" ranking for the POS menu. Counting every order a branch ever took
+// got slower as order history grew and ran on each POS load (and every 4s on
+// the table status screens), so it counts the last 60 days and is cached.
+const POPULARITY_WINDOW_DAYS = 60
+const POPULARITY_TTL_MS = 10 * 60 * 1000
+const popularityCache = new Map() // branchId -> { at, map }
 
-    const branch = await resolveTargetBranch(adminId, branchId, actorBranchId)
+async function getItemPopularity(adminId, branchId) {
+    const key = String(branchId)
+    const hit = popularityCache.get(key)
+    if (hit && Date.now() - hit.at < POPULARITY_TTL_MS) return hit.map
 
-    const [tables, activeOrders, categories, menuItems, itemFreq] = await Promise.all([
-        Table.find({ adminId, branchId: branch._id, orderType: 'dine_in' })
-            .sort({ tableNumber: 1 })
-            .lean(),
-        Order.find({
+    const since = new Date(Date.now() - POPULARITY_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+    const rows = await Order.aggregate([
+        {
+            $match: {
+                adminId,
+                branchId,
+                createdAt: { $gte: since },
+                status: { $ne: 'cancelled' },
+            },
+        },
+        { $project: { items: { menuItemId: 1, quantity: 1 } } },
+        { $unwind: '$items' },
+        { $group: { _id: '$items.menuItemId', count: { $sum: '$items.quantity' } } },
+    ])
+    const map = new Map(rows.map((r) => [String(r._id), r.count || 0]))
+    popularityCache.set(key, { at: Date.now(), map })
+    if (popularityCache.size > 2000) {
+        popularityCache.delete(popularityCache.keys().next().value)
+    }
+    return map
+}
+
+/**
+ * Tables, running orders and the menu for the POS screens.
+ * `view`: "tables" (tables + running orders only: what the table status
+ * screens poll), "menu" (categories + items only) or anything else for both.
+ */
+export async function getPosContext(adminId, branchId, actorBranchId = null, { view } = {}) {
+    const wantTables = view !== 'menu'
+    const wantMenu = view !== 'tables'
+
+    const [branches, branch] = await Promise.all([
+        Branch.find({
             adminId,
-            branchId: branch._id,
-            sessionClosed: false,
-            status: { $nin: ['completed', 'cancelled'] },
+            ...(actorBranchId ? { _id: actorBranchId } : {}),
         })
-            .select('tableId orderNumber status totalAmount items customerName customerPhone createdAt')
-            .sort({ createdAt: -1 })
+            .select('name isMainBranch status')
+            .sort({ isMainBranch: -1, createdAt: 1 })
             .lean(),
-        MenuCategory.find({ adminId, branchId: branch._id, isActive: { $ne: false } })
-            .sort({ sortOrder: 1, name: 1 })
-            .lean(),
-        MenuItem.find({ adminId, branchId: branch._id, isAvailable: true })
-            .sort({ name: 1 })
-            .lean(),
-        Order.aggregate([
-            {
-                $match: {
-                    adminId: branch.adminId,
-                    branchId: branch._id,
-                    status: { $ne: 'cancelled' },
-                },
-            },
-            { $unwind: '$items' },
-            {
-                $group: {
-                    _id: '$items.menuItemId',
-                    count: { $sum: '$items.quantity' },
-                },
-            },
-        ]),
+        resolveTargetBranch(adminId, branchId, actorBranchId),
+    ])
+
+    const [tables, activeOrders, categories, menuItems, freqMap] = await Promise.all([
+        wantTables
+            ? Table.find({ adminId, branchId: branch._id, orderType: 'dine_in' })
+                  .select('tableNumber area capacity label status')
+                  .sort({ tableNumber: 1 })
+                  .lean()
+            : [],
+        wantTables
+            ? Order.find({
+                  adminId,
+                  branchId: branch._id,
+                  sessionClosed: false,
+                  status: { $nin: ['completed', 'cancelled'] },
+              })
+                  .select('tableId orderNumber status totalAmount items customerName customerPhone createdAt')
+                  .sort({ createdAt: -1 })
+                  .lean()
+            : [],
+        wantMenu
+            ? MenuCategory.find({ adminId, branchId: branch._id, isActive: { $ne: false } })
+                  .select('name sortOrder')
+                  .sort({ sortOrder: 1, name: 1 })
+                  .lean()
+            : [],
+        wantMenu
+            ? MenuItem.find({ adminId, branchId: branch._id, isAvailable: true })
+                  .select(
+                      'name description categoryId foodType price imageUrl variants customizationGroups discount isCombo',
+                  )
+                  .sort({ name: 1 })
+                  .lean()
+            : [],
+        wantMenu ? getItemPopularity(branch.adminId, branch._id) : new Map(),
     ])
 
     const activeByTable = new Map()
@@ -404,7 +445,6 @@ export async function getPosContext(adminId, branchId, actorBranchId = null) {
         else availableTables.push(entry)
     }
 
-    const freqMap = new Map(itemFreq.map((f) => [String(f._id), f.count || 0]))
     const catMap = new Map(categories.map((c) => [String(c._id), c.name]))
 
     const items = menuItems
@@ -435,10 +475,14 @@ export async function getPosContext(adminId, branchId, actorBranchId = null) {
             id: String(branch._id),
             name: branch.name,
         },
-        availableTables,
-        occupiedTables,
-        categories: categories.map((c) => ({ id: String(c._id), name: c.name })),
-        items,
+        view: wantTables && wantMenu ? 'full' : wantTables ? 'tables' : 'menu',
+        ...(wantTables ? { availableTables, occupiedTables } : {}),
+        ...(wantMenu
+            ? {
+                  categories: categories.map((c) => ({ id: String(c._id), name: c.name })),
+                  items,
+              }
+            : {}),
     }
 }
 
@@ -558,7 +602,7 @@ export async function createManualOrder(
     const customerPhone = String(body.customerPhone ?? '').replace(/\D/g, '').slice(-15)
 
     const adminSetting = await AdminSetting.findOne({ adminId })
-        .select('operations')
+        .select('operations billing.gstEnabled')
         .lean()
 
     let discountAmount = 0
@@ -704,7 +748,7 @@ export async function applyManualDiscount(
               ? Math.round((subtotal * discountValue) / 100)
               : Math.min(subtotal, discountValue)
 
-    const adminSetting = await AdminSetting.findOne({ adminId }).select('operations').lean()
+    const adminSetting = await AdminSetting.findOne({ adminId }).select('operations billing.gstEnabled').lean()
     const charges = computeOrderCharges(subtotal, order.orderType, adminSetting, discountAmount)
     Object.assign(order, charges)
     order.manualDiscountType = discountValue > 0 ? discountType : ''

@@ -114,12 +114,12 @@ test('QR scans and dish views reach the super admin; a page reload is not a scan
     await openMenu(customer)
 
     const viewed = customer.waitForResponse((r) => isEvent('dish_view')(r.request()))
-    await customer.getByRole('button', { name: 'Read more' }).first().click()
+    await customer.getByRole('button', { name: /^View / }).first().click()
     expect((await viewed).status()).toBe(204)
 
     await customer.reload()
     await openMenu(customer)
-    await expect(customer.getByRole('button', { name: 'Read more' }).first()).toBeVisible()
+    await expect(customer.getByRole('button', { name: /^View / }).first()).toBeVisible()
     expect(sent).toEqual(['scan', 'dish_view'])
     expect(await scans()).toBe(before + 1)
 

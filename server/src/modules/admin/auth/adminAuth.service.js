@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
+import { signSessionToken } from '../../../utils/sessionToken.js'
 import {
     googleAllowedClientIds,
     googleClientId,
@@ -33,10 +34,7 @@ function ensureJwtSecret() {
 }
 
 function createToken(admin) {
-    return jwt.sign({ role: admin.role }, jwtSecret, {
-        subject: admin.id,
-        expiresIn: '7d',
-    })
+    return signSessionToken({ role: admin.role }, admin.id)
 }
 
 function validateEmail(email) {
@@ -474,15 +472,14 @@ export async function authenticateStaffOrManager({ phone, pin }) {
         staff.lastLoginAt = new Date()
         await staff.save()
 
-        const token = jwt.sign(
+        const token = signSessionToken(
             {
                 role: staff.role,
                 userType: 'staff',
                 adminId: String(staff.adminId),
                 branchId: String(staff.branchId),
             },
-            jwtSecret,
-            { subject: staff.id, expiresIn: '7d' },
+            staff.id,
         )
 
         return {
@@ -507,15 +504,14 @@ export async function authenticateStaffOrManager({ phone, pin }) {
         manager.inviteStatus = 'accepted'
         await manager.save()
 
-        const token = jwt.sign(
+        const token = signSessionToken(
             {
                 role: manager.role,
                 userType: 'branch_manager',
                 adminId: String(manager.adminId),
                 branchId: String(manager.branchId),
             },
-            jwtSecret,
-            { subject: manager.id, expiresIn: '7d' },
+            manager.id,
         )
 
         return {
@@ -732,7 +728,8 @@ export async function changeOwnPin(request, { currentPin, newPin } = {}) {
     if (!account) throw new HttpError(404, 'Account not found.')
 
     if (!account.pinHash || !(await bcrypt.compare(cur, account.pinHash))) {
-        throw new HttpError(401, 'Current PIN is incorrect.')
+        // 400, not 401: a wrong PIN must not look like an expired session.
+        throw new HttpError(400, 'Current PIN is incorrect.')
     }
 
     account.pinHash = await bcrypt.hash(next, SALT_ROUNDS)

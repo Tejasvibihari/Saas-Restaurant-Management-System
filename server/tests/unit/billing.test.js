@@ -20,6 +20,14 @@ describe('computeOrderCharges', () => {
         })
     })
 
+    it('plain (non-GST) bill charges no tax even when a rate is set', () => {
+        const r = computeOrderCharges(1000, 'dine_in', { operations: { defaultTaxRate: 5, taxInclusivePricing: true }, billing: { gstEnabled: false } })
+        expect(r.taxRate).toBe(0)
+        expect(r.taxInclusive).toBe(false)
+        expect(r.taxAmount).toBe(0)
+        expect(r.totalAmount).toBe(1000)
+    })
+
     it('exclusive tax is added on top', () => {
         const r = computeOrderCharges(1000, 'dine_in', ops({ defaultTaxRate: 5 }))
         expect(r.taxAmount).toBe(50)

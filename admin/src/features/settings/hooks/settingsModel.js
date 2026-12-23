@@ -83,6 +83,24 @@ export const DEFAULTS = {
     invoicePrefix: "INV",
     receiptFooter: "Thank you for dining with us!",
     receiptNameDisplay: "both",
+    gstEnabled: true,
+    gstDisplay: "split",
+    invoiceTitle: "",
+    fssaiNumber: "",
+    customFields: [],
+    show: {
+      gstin: true,
+      fssai: true,
+      address: true,
+      phone: true,
+      customerName: true,
+      customerPhone: false,
+      orderNumber: true,
+      tableNumber: true,
+      customizations: true,
+      paymentInfo: true,
+      footer: true,
+    },
   },
 };
 
@@ -138,6 +156,11 @@ export function toDraft(settings) {
 function sameValue(a, b) {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  // Lists of objects (e.g. custom invoice lines) are compared by content.
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((k) => sameValue(a[k], b[k]));
   }
   return a === b;
 }
@@ -219,6 +242,28 @@ export function validateDraft(draft, changedPaths) {
     const mins = Number(getIn(draft, "operations.defaultPrepTimeMinutes"));
     if (!Number.isInteger(mins) || mins < 1 || mins > 240) {
       errors["operations.defaultPrepTimeMinutes"] = "Enter a whole number between 1 and 240 mins.";
+    }
+  }
+
+  if (check.has("billing.fssaiNumber")) {
+    const v = String(getIn(draft, "billing.fssaiNumber") ?? "").trim();
+    if (v && !/^\d{14}$/.test(v)) {
+      errors["billing.fssaiNumber"] = "FSSAI licence numbers have 14 digits.";
+    }
+  }
+
+  if (check.has("billing.businessTaxId")) {
+    const v = String(getIn(draft, "billing.businessTaxId") ?? "").trim().toUpperCase();
+    const gst = getIn(draft, "billing.gstEnabled") !== false;
+    if (gst && v && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(v)) {
+      errors["billing.businessTaxId"] = "Enter a valid 15-character GSTIN (e.g. 22AAAAA0000A1Z5).";
+    }
+  }
+
+  if (check.has("billing.customFields")) {
+    const list = getIn(draft, "billing.customFields") ?? [];
+    if (list.some((f) => !String(f.label ?? "").trim() || !String(f.value ?? "").trim())) {
+      errors["billing.customFields"] = "Give every extra line a label and a value, or remove it.";
     }
   }
 

@@ -100,6 +100,24 @@ function validateFields(value, prefix) {
             throw new HttpError(400, `Invalid value for setting "${path}".`)
         }
 
+        if (path === 'billing.customFields') {
+            const ok =
+                Array.isArray(fieldValue) &&
+                fieldValue.length <= 6 &&
+                fieldValue.every(
+                    (f) =>
+                        isPlainObject(f) &&
+                        typeof (f.label ?? '') === 'string' &&
+                        typeof (f.value ?? '') === 'string',
+                )
+            if (!ok) {
+                throw new HttpError(
+                    400,
+                    'Custom invoice lines must be a list of at most 6 { label, value } entries.',
+                )
+            }
+        }
+
         fieldCount += 1
     }
 

@@ -11,6 +11,7 @@ import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
 import useAuth from "../../auth/hooks/useAuth";
 import { canAccessPath } from "../../auth/permissions";
+import useVisiblePolling from "../../../hooks/useVisiblePolling";
 
 function formatCurrency(val) {
   const n = Number(val) || 0;
@@ -39,9 +40,10 @@ export default function TableStatusPage() {
     async (targetBranchId = branchId) => {
       setError("");
       try {
+        // Tables and running orders only: the menu is not needed here.
         const qs = targetBranchId
-          ? `?branchId=${encodeURIComponent(targetBranchId)}`
-          : "";
+          ? `?view=tables&branchId=${encodeURIComponent(targetBranchId)}`
+          : "?view=tables";
         const res = await apiClient.get(`/api/v1/admin/orders/pos-context${qs}`);
         setContext(res);
         if (!targetBranchId && res?.selectedBranch?.id) {
@@ -58,14 +60,13 @@ export default function TableStatusPage() {
 
   useEffect(() => {
     loadTables();
-    const timer = setInterval(() => loadTables(), 4000);
     const onUpdated = () => loadTables();
     window.addEventListener("rms:orders-updated", onUpdated);
     return () => {
-      clearInterval(timer);
       window.removeEventListener("rms:orders-updated", onUpdated);
     };
   }, [loadTables]);
+  useVisiblePolling(loadTables, 5000);
 
   const branches = context?.branches ?? [];
   const availableTables = useMemo(() => context?.availableTables ?? [], [context]);

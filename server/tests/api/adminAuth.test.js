@@ -443,10 +443,10 @@ describe('PATCH /admin/auth/change-pin', () => {
         expect((await asUser(token).patch(`${AUTH}/change-pin`).send({ currentPin: PIN, newPin: '111222' })).status).toBe(200)
     })
 
-    it('401 wrong current PIN; 400 malformed PINs; 403 for owners; 401 without session', async () => {
+    it('400 wrong current PIN (not 401: that would sign the user out); 400 malformed PINs; 403 for owners; 401 without session', async () => {
         const { admin, branch, token: ownerTok } = await createRestaurant()
         const { token } = await createStaff(admin, branch)
-        expect((await asUser(token).patch(`${AUTH}/change-pin`).send({ currentPin: '999999', newPin: '111222' })).status).toBe(401)
+        expect((await asUser(token).patch(`${AUTH}/change-pin`).send({ currentPin: '999999', newPin: '111222' })).status).toBe(400)
         expect((await asUser(token).patch(`${AUTH}/change-pin`).send({ currentPin: '1', newPin: '111222' })).status).toBe(400)
         expect((await asUser(token).patch(`${AUTH}/change-pin`).send({ currentPin: PIN, newPin: '12ab56' })).status).toBe(400)
         expect((await asUser(ownerTok).patch(`${AUTH}/change-pin`).send({ currentPin: PIN, newPin: '111222' })).status).toBe(403)

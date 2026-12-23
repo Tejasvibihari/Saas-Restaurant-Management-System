@@ -79,6 +79,18 @@ describe('GET /admin/orders/pos-context and /customers', () => {
         expect(JSON.stringify(res.body)).toMatch(/T1/)
     })
 
+    it('pos-context view=tables skips the menu; view=menu skips the tables', async () => {
+        const s = await shop()
+        const tables = await asUser(s.token).get(`${O}/pos-context?view=tables`)
+        expect(tables.status).toBe(200)
+        expect(tables.body.items).toBeUndefined()
+        expect(JSON.stringify(tables.body.availableTables)).toMatch(/T1/)
+        const menu = await asUser(s.token).get(`${O}/pos-context?view=menu`)
+        expect(menu.status).toBe(200)
+        expect(menu.body.availableTables).toBeUndefined()
+        expect(JSON.stringify(menu.body.items)).toMatch(/Dosa/)
+    })
+
     it('pos-context for another tenant\'s branch → 404', async () => {
         const A = await shop()
         const B = await shop()

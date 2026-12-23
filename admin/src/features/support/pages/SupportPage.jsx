@@ -5,6 +5,7 @@ import PageHeader from "../../../components/ui/PageHeader";
 import Spinner from "../../../components/ui/Spinner";
 import apiClient from "../../../lib/apiClient";
 import cx from "../../../lib/cx";
+import useVisiblePolling from "../../../hooks/useVisiblePolling";
 
 function formatTime(iso) {
   if (!iso) return "";
@@ -46,9 +47,8 @@ export default function SupportPage() {
 
   useEffect(() => {
     loadSupport();
-    const timer = setInterval(() => loadSupport({ silent: true }), 4000);
-    return () => clearInterval(timer);
   }, [loadSupport]);
+  useVisiblePolling(() => loadSupport({ silent: true }), 4000);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });

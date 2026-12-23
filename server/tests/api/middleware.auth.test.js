@@ -262,3 +262,41 @@ describe('requireSuperAdmin', () => {
         expect(res.status).toBe(401)
     })
 })
+
+describe('sliding session renewal', () => {
+    it('a fresh token is not renewed', async () => {
+        const { admin } = await createRestaurant()
+        const res = await asUser(ownerToken(admin)).get('/admin/auth/me')
+        expect(res.status).toBe(200)
+        expect(res.headers['x-session-token']).toBeUndefined()
+    })
+
+    it('a token older than a day comes back renewed for a year, with the same identity', async () => {
+        const { admin } = await createRestaurant()
+        const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60
+        const old = jwt.sign({ role: 'admin', iat: twoDaysAgo }, SECRET(), { subject: String(admin._id), expiresIn: '7d' })
+        const res = await asUser(old).get('/admin/auth/me')
+        expect(res.status).toBe(200)
+        const renewed = res.headers['x-session-token']
+        expect(typeof renewed).toBe('string')
+        const payload = jwt.verify(renewed, SECRET())
+        expect(payload.sub).toBe(String(admin._id))
+        expect(payload.role).toBe('admin')
+        expect(payload.exp - payload.iat).toBeGreaterThanOrEqual(364 * 24 * 60 * 60)
+        expect((await asUser(renewed).get('/admin/auth/me')).status).toBe(200)
+    })
+
+    it('staff claims survive renewal', async () => {
+        const { admin, branch } = await createRestaurant()
+        const { staff } = await createStaff(admin, branch)
+        const old = jwt.sign(
+            { role: staff.role, userType: 'staff', adminId: String(admin._id), branchId: String(branch._id), iat: Math.floor(Date.now() / 1000) - 3 * 86400 },
+            SECRET(),
+            { subject: String(staff._id), expiresIn: '7d' },
+        )
+        const res = await asUser(old).get('/admin/auth/me')
+        expect(res.status).toBe(200)
+        const payload = jwt.verify(res.headers['x-session-token'], SECRET())
+        expect(payload).toMatchObject({ userType: 'staff', branchId: String(branch._id), adminId: String(admin._id), sub: String(staff._id) })
+    })
+})

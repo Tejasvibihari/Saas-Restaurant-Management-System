@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import Button from "../../../components/ui/Button";
 import { inputBase, inputState } from "../../../components/ui/inputStyles";
 import apiClient from "../../../lib/apiClient";
+import PasswordInput from "../../../components/ui/PasswordInput";
 import cx from "../../../lib/cx";
 import { resolveRedirectPath } from "../authRedirect";
 import AuthShell from "../components/AuthShell";
@@ -30,7 +31,6 @@ export default function LoginPage() {
   const [newSecret, setNewSecret] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [notice, setNotice] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(() => searchParams.get("error") ?? "");
 
@@ -321,8 +321,7 @@ export default function LoginPage() {
                   <label className="mb-1.5 block text-[13px] font-medium text-primary">
                     New Password (min 8 chars)
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     value={newSecret}
                     onChange={(e) => setNewSecret(e.target.value)}
                     placeholder="Enter new strong password"
@@ -377,8 +376,7 @@ export default function LoginPage() {
                   <label className="mb-1.5 block text-[13px] font-medium text-primary">
                     New 6-digit PIN
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     inputMode="numeric"
                     maxLength={6}
                     value={newSecret}
@@ -418,24 +416,14 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label
-                  htmlFor={passwordId}
-                  className="text-[13px] font-medium text-primary"
-                >
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  className="text-xs font-medium text-secondary transition-colors hover:text-primary"
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-              <input
+              <label
+                htmlFor={passwordId}
+                className="mb-1.5 block text-[13px] font-medium text-primary"
+              >
+                Password
+              </label>
+              <PasswordInput
                 id={passwordId}
-                type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 placeholder="Enter your password"
                 value={password}
@@ -471,9 +459,8 @@ export default function LoginPage() {
               >
                 6-digit PIN
               </label>
-              <input
+              <PasswordInput
                 id={pinId}
-                type="password"
                 inputMode="numeric"
                 maxLength={6}
                 placeholder="••••••"

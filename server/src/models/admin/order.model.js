@@ -103,6 +103,20 @@ const orderSchema = new Schema(
             branchName: { type: String, trim: true, default: '' },
             branchAddress: { type: String, trim: true, default: '' },
             branchPhone: { type: String, trim: true, default: '' },
+            /* Snapshot of Settings > Billing when the invoice was issued. */
+            gstEnabled: { type: Boolean, default: true },
+            fssaiNumber: { type: String, trim: true, default: '' },
+            invoiceTitle: { type: String, trim: true, default: '' },
+            customFields: {
+                type: [
+                    {
+                        _id: false,
+                        label: { type: String, trim: true, default: '' },
+                        value: { type: String, trim: true, default: '' },
+                    },
+                ],
+                default: [],
+            },
         },
 
         status: {
@@ -156,6 +170,8 @@ const orderSchema = new Schema(
 
 orderSchema.index({ branchId: 1, sessionId: 1, sessionClosed: 1 })
 orderSchema.index({ adminId: 1, branchId: 1, createdAt: -1 })
+// Running orders per branch (POS / table status screens poll this).
+orderSchema.index({ adminId: 1, branchId: 1, sessionClosed: 1, status: 1 })
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema)
 

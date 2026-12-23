@@ -134,6 +134,50 @@ const adminSettingSchema = new Schema(
                 enum: ["both", "restaurant", "branch"],
                 default: "both",
             },
+            /**
+             * GST invoice (tax charged, GSTIN and tax lines printed) or a plain
+             * bill (no tax charged or printed). Defaults to GST so existing
+             * restaurants keep charging the tax rate they configured.
+             */
+            gstEnabled: { type: Boolean, default: true },
+            /** GST line on the bill: CGST + SGST halves, or one "GST" line. */
+            gstDisplay: {
+                type: String,
+                enum: ["split", "single"],
+                default: "split",
+            },
+            /** Optional heading printed above the bill, e.g. "TAX INVOICE". */
+            invoiceTitle: { type: String, trim: true, maxlength: 40, default: "" },
+            fssaiNumber: { type: String, trim: true, maxlength: 20, default: "" },
+            /** Extra lines under the header, e.g. { label: "PAN", value: "ABCDE1234F" }. */
+            customFields: {
+                type: [
+                    {
+                        _id: false,
+                        label: { type: String, trim: true, maxlength: 30, default: "" },
+                        value: { type: String, trim: true, maxlength: 80, default: "" },
+                    },
+                ],
+                default: [],
+                validate: {
+                    validator: (list) => !Array.isArray(list) || list.length <= 6,
+                    message: "Add at most 6 custom invoice lines.",
+                },
+            },
+            /** What the printed bill shows. */
+            show: {
+                gstin: { type: Boolean, default: true },
+                fssai: { type: Boolean, default: true },
+                address: { type: Boolean, default: true },
+                phone: { type: Boolean, default: true },
+                customerName: { type: Boolean, default: true },
+                customerPhone: { type: Boolean, default: false },
+                orderNumber: { type: Boolean, default: true },
+                tableNumber: { type: Boolean, default: true },
+                customizations: { type: Boolean, default: true },
+                paymentInfo: { type: Boolean, default: true },
+                footer: { type: Boolean, default: true },
+            },
         },
     },
     {
